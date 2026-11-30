@@ -560,7 +560,9 @@ async def test_co_issued_bundle_reflects_resubmitted_answers(client: httpx.Async
 # ---------------------------------------------------------------------------
 
 
-def _set_question_ai_references(assessment_id: str, question_key: str, refs: list) -> None:
+def _set_question_ai_references(
+    assessment_id: str, question_key: str, refs: list
+) -> None:
     """Overwrite ai_references on a question_states row (raw SQL, no trigger)."""
     import json
 
@@ -599,7 +601,14 @@ async def test_assessment_files_happy_path(client: httpx.AsyncClient):
     _set_question_ai_references(
         assessment_id,
         qkey,
-        [{"sourceType": "Document", "source": "technical-spec.pdf", "quote": "sample quote", "location": "p.3"}],
+        [
+            {
+                "sourceType": "Document",
+                "source": "technical-spec.pdf",
+                "quote": "sample quote",
+                "location": "p.3",
+            }
+        ],
     )
 
     r = await client.get(
