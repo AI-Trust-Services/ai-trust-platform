@@ -28,6 +28,11 @@ interface AssessmentCtx {
   solverResult: ResolveResponse | null;
   // Trigger a fresh solver call. Pass the fresh state from reload() to avoid stale refs.
   fetchSolverResult: (s?: AssessmentState) => Promise<void>;
+  // #481 — Compliance-Officer per-question answer overrides, held session-local and
+  // NEVER written to question_states (the cycle is locked for the CO). They feed the
+  // resolver as `answers` overrides and are sent with the issue call for the dossier.
+  coOverrides: Record<string, string[]>;
+  setCoOverride: (questionKey: string, values: string[]) => void;
 }
 
 const Ctx = createContext<AssessmentCtx | null>(null);
@@ -193,6 +198,11 @@ export default function AssessmentApp() {
 
   // Hierarchy solver — null until pipeline is done and ≥1 answer is confirmed.
   const [solverResult, setSolverResult] = useState<ResolveResponse | null>(null);
+  // #481 — CO per-question answer overrides (session-local). A ref mirrors the state
+  // so fetchSolverResult reads the freshest map without being recreated each change.
+  const [coOverrides, setCoOverrides] = useState<Record<string, string[]>>({});
+  const coOverridesRef = useRef(coOverrides);
+  coOverridesRef.current = coOverrides;
   // stateRef lets fetchSolverResult read the latest state without being recreated
   // on every state update (avoids re-triggering effects that depend on it).
   const stateRef = useRef(state);
@@ -220,12 +230,27 @@ export default function AssessmentApp() {
         answers[q.question_key] = [q.answer];
       }
     }
+    // Overlay the CO's per-question overrides (win on conflict) so the preview the
+    // CO sees reflects their edits on top of the owner's submitted answers.
+    Object.assign(answers, coOverridesRef.current);
     try {
       setSolverResult(await api.resolveClassification(id, Object.keys(answers).length ? { answers } : {}));
     } catch {
       // best-effort — panel stays empty on error
     }
   }, [id]);
+
+  // Set a CO override and immediately re-solve with the fresh map. Writing the ref
+  // before the fetch keeps it from reading a stale value (state update is async).
+  const setCoOverride = useCallback(
+    (questionKey: string, values: string[]) => {
+      const next = { ...coOverridesRef.current, [questionKey]: values };
+      coOverridesRef.current = next;
+      setCoOverrides(next);
+      void fetchSolverResult();
+    },
+    [fetchSolverResult],
+  );
 
   // Initial solver call once the prefill pipeline finishes and answers exist.
   const initialSolverDone = useRef(false);
@@ -290,7 +315,7 @@ export default function AssessmentApp() {
   }
 
   return (
-    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult }}>
+    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride }}>
       <div className="flex h-full flex-col">
         {state.prefill_failed && (
           <div className="flex shrink-0 items-center gap-2 border-b border-[#fca5a5]/40 bg-[#fef2f2] px-6 py-2 text-sm text-[#991b1b]">
@@ -323,6 +348,8 @@ export default function AssessmentApp() {
             locked={!state.editable}
             basePath={basePath}
             currentAnswers={currentAnswers}
+            canIssue={can("systems:approve") && state.status_label === "locked"}
+            onIssue={() => navigate(`/systems/${id}/assessment/issue`)}
           />
           {/* When the advisor is expanded it covers the whole middle region
               (everything right of the question-list sidebar), so hide main. */}

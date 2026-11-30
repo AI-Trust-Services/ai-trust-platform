@@ -74,7 +74,7 @@ function ConfidenceIndicator({
 export default function QuestionView() {
   const { id, questionKey } = useParams();
   const navigate = useNavigate();
-  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult } = useAssessment();
+  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride } = useAssessment();
 
   // Trigger the lazy user-map fetch on first QuestionView mount. AssessmentApp
   // guards with a ref so this is a no-op on every subsequent question navigation.
@@ -126,6 +126,11 @@ export default function QuestionView() {
   // (no systems:approve) instead greys the indicator out once the AI answer is
   // overridden.
   const isComplianceReviewer = can("systems:approve");
+  // #481 — CO per-question review/edit mode: the compliance reviewer, on the LIVE
+  // submitted (locked) cycle, may adjust answers without the assessment being
+  // `editable` for the owner. Historical ("View results") cycles stay read-only.
+  const isHistoricalView = basePath.includes("/assessment/view/");
+  const coReviewMode = isComplianceReviewer && !isHistoricalView && state.status_label === "locked";
   // Provenance line under the input. `answer_source` is seeded "ai_prefilled" for
   // EVERY question at /open, so it alone does not mean the AI answered this one —
   // an unanswered question would otherwise claim "Pre-filled AI answer" (#383).
@@ -365,6 +370,44 @@ export default function QuestionView() {
     return raw;
   };
 
+  // #481 — value arrays used by the CO review mode: parse a raw stored answer
+  // (PREDEFINED value / MULTISELECT JSON array / DESCRIPTIVE text) into a value list.
+  const parseAnswerValues = (raw: string | null | undefined): string[] => {
+    if (!raw) return [];
+    if (isMultiselect(def)) {
+      try {
+        const a = JSON.parse(raw) as string[];
+        return Array.isArray(a) ? a : [raw];
+      } catch {
+        return [raw];
+      }
+    }
+    return [raw];
+  };
+  const ownerValues = parseAnswerValues(qState?.answer);
+  const aiValues = parseAnswerValues(qState?.ai_original_answer);
+  // The CO's working value = their override if set, else the owner's submitted answer.
+  const coValue = coOverrides[questionKey] ?? ownerValues;
+  // Display name of the AI System owner, for the per-option provenance marker.
+  const ownerName = state.owner_username ? displayName(state.owner_username) : "Owner";
+  // Per-option provenance markers (CO review mode): an initials circle like the
+  // landing page — "AI" for the AI suggestion, the owner's initials for the owner's
+  // submitted answer; the full label shows on hover.
+  const sourceMarkers = (val: string) => (
+    <span className="ml-2 inline-flex items-center gap-1">
+      {aiValues.includes(val) && (
+        <span title="AI">
+          <InitialsAvatar name="AI" className="size-5 text-[9px]" />
+        </span>
+      )}
+      {ownerValues.includes(val) && (
+        <span title={ownerName}>
+          <InitialsAvatar name={ownerName} className="size-5 text-[9px]" />
+        </span>
+      )}
+    </span>
+  );
+
   return (
     <div className="mx-auto max-w-3xl px-8 py-8">
       <div className="rounded-xl border border-border bg-card p-6">
@@ -435,7 +478,15 @@ export default function QuestionView() {
               block on ai_original_answer avoids a misleading "AI suggested answer /
               Not answered by AI" card when the owner manually filled a question the
               AI skipped (answer_source flips to manual even with no AI original). */}
-        {!changedFromAi ? (
+        {coReviewMode ? (
+          <div className="mt-3">
+            <ConfidenceIndicator
+              level={qState?.confidence ?? null}
+              references={qState?.ai_references?.length ?? 0}
+              onClick={() => setConfModalOpen(true)}
+            />
+          </div>
+        ) : !changedFromAi ? (
           <div className="mt-3">
             <ConfidenceIndicator
               level={qState?.confidence ?? null}
@@ -476,7 +527,73 @@ export default function QuestionView() {
         )}
 
         <div className="mt-5 space-y-2">
-          {isPredefined(def) ? (
+          {coReviewMode ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-[#eaecee] px-3 py-1 text-xs font-medium text-[#556b82]">
+                  Compliance Officer
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  Confirm or adjust the answer — this updates the preliminary classification.
+                </span>
+              </div>
+              {isPredefined(def) ? (
+                def.allowedAnswers.map((opt) => (
+                  <label key={opt} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name={questionKey}
+                      checked={coValue[0] === opt}
+                      onChange={() => setCoOverride(questionKey, [opt])}
+                    />
+                    <span>{optionLabel(opt)}</span>
+                    {sourceMarkers(opt)}
+                  </label>
+                ))
+              ) : isMultiselect(def) ? (
+                def.allowedAnswers.map((opt) => (
+                  <label key={opt.value} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={coValue.includes(opt.value)}
+                      onChange={() => {
+                        const next = coValue.includes(opt.value)
+                          ? coValue.filter((v) => v !== opt.value)
+                          : [...coValue, opt.value];
+                        setCoOverride(questionKey, next);
+                      }}
+                    />
+                    <span>{opt.label}</span>
+                    {sourceMarkers(opt.value)}
+                  </label>
+                ))
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex flex-col gap-2 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <span title="AI">
+                        <InitialsAvatar name="AI" className="size-5 text-[9px]" />
+                      </span>
+                      <span>{formatAnswerForDisplay(qState?.ai_original_answer ?? null)}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span title={ownerName}>
+                        <InitialsAvatar name={ownerName} className="size-5 text-[9px]" />
+                      </span>
+                      <span>{formatAnswerForDisplay(qState?.answer ?? null)}</span>
+                    </div>
+                  </div>
+                  <textarea
+                    className="min-h-24 w-full rounded-md border border-border p-3 text-sm"
+                    value={answer === "NOT_ENOUGH_INFORMATION" ? "" : answer}
+                    onChange={(e) => setAnswer(e.target.value)}
+                    onBlur={() => setCoOverride(questionKey, [answer])}
+                    placeholder="Enter your answer"
+                  />
+                </div>
+              )}
+            </>
+          ) : isPredefined(def) ? (
             def.allowedAnswers.map((opt) => (
               <label key={opt} className="flex cursor-pointer items-center gap-2 text-sm">
                 <input
@@ -518,7 +635,7 @@ export default function QuestionView() {
               placeholder="Enter your answer"
             />
           )}
-          <p className="text-xs text-muted-foreground">{answerSourceLabel}</p>
+          {!coReviewMode && <p className="text-xs text-muted-foreground">{answerSourceLabel}</p>}
         </div>
 
         {changedFromAi && !hasQualifyingComment && canEdit && (
@@ -598,16 +715,18 @@ export default function QuestionView() {
           >
             Next
           </button>
-          <button
-            onClick={onConfirm}
-            disabled={confirmDisabled}
-            className={cn(
-              "rounded-md px-4 py-1.5 text-sm font-semibold text-white",
-              confirmDisabled ? "cursor-not-allowed bg-[#9db4f5]" : "bg-[#1147E9] hover:bg-[#0d39c4]",
-            )}
-          >
-            Confirm
-          </button>
+          {coReviewMode ? null : (
+            <button
+              onClick={onConfirm}
+              disabled={confirmDisabled}
+              className={cn(
+                "rounded-md px-4 py-1.5 text-sm font-semibold text-white",
+                confirmDisabled ? "cursor-not-allowed bg-[#9db4f5]" : "bg-[#1147E9] hover:bg-[#0d39c4]",
+              )}
+            >
+              Confirm
+            </button>
+          )}
         </div>
       </div>
 

@@ -35,6 +35,8 @@ export function AssessmentSidebar({
   locked = false,
   basePath,
   currentAnswers,
+  canIssue = false,
+  onIssue,
 }: {
   state: AssessmentState;
   activeQuestionKey?: string;
@@ -43,6 +45,11 @@ export function AssessmentSidebar({
   locked?: boolean;
   basePath: string;
   currentAnswers: Record<string, string | null>;
+  // #498/#481 — when the viewer is the CO on a submitted (locked, not yet approved)
+  // cycle, the sidebar offers the "Issue a Risk Classification" entry instead of the
+  // owner-facing "awaiting review" status line.
+  canIssue?: boolean;
+  onIssue?: () => void;
 }) {
   const { id } = useParams();
   const stateByKey = useMemo(
@@ -251,11 +258,22 @@ export function AssessmentSidebar({
 
       <div className="border-t border-border p-4">
         {locked ? (
-          <p className="rounded-md bg-[var(--muted)]/60 px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-            {state.status_label === "approved"
-              ? "Approved — risk classification issued"
-              : "Submitted — awaiting Compliance Officer review"}
-          </p>
+          state.status_label === "approved" ? (
+            <p className="rounded-md bg-[var(--muted)]/60 px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+              Approved — risk classification issued
+            </p>
+          ) : canIssue ? (
+            <button
+              onClick={onIssue}
+              className="w-full rounded-md bg-[#1147E9] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0d39c4]"
+            >
+              Issue a Risk Classification
+            </button>
+          ) : (
+            <p className="rounded-md bg-[var(--muted)]/60 px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+              Submitted — awaiting Compliance Officer review
+            </p>
+          )
         ) : (
           <button
             onClick={onFinalize}

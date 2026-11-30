@@ -21,15 +21,30 @@ const ISSUABLE: { value: string; label: string }[] = [
   { value: "prohibited", label: "Prohibited practice" },
 ];
 
-/** #348 — Compliance Officer "Issue a Risk Classification" end view. */
+// Org roles the CO may confirm/adjust (#498). Must mirror ISSUABLE_ROLES in the
+// backend schema (ai-system-registry/backend/app/schemas/assessment.py).
+const ROLE_OPTIONS: { value: string; label: string }[] = [
+  { value: "provider", label: "Provider" },
+  { value: "deployer", label: "Deployer" },
+  { value: "both", label: "Provider & Deployer" },
+  { value: "importer", label: "Importer" },
+  { value: "distributor", label: "Distributor" },
+  { value: "authorised_representative", label: "Authorised representative" },
+];
+
+/** #348 / #498 — Compliance Officer "Issue a Risk Classification" end view. */
 export default function CoIssueView() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { solverResult } = useAssessment();
+  const { state, solverResult, coOverrides } = useAssessment();
 
   const [tier, setTier] = useState<string>("");
   const [coTouched, setCoTouched] = useState(false);
   const [transparency, setTransparency] = useState(false);
+  // Org role (#498). Separate touched-guard so the solver/state prefill doesn't
+  // clobber a manual CO choice.
+  const [orgRole, setOrgRole] = useState<string>("");
+  const [roleTouched, setRoleTouched] = useState(false);
 
   // Prefill the dropdown from the solver once it arrives — but only if the CO
   // hasn't manually selected a tier yet. Once-Initializer can't do this because
@@ -42,6 +57,16 @@ export default function CoIssueView() {
     // TRANSPARENCY label into the checkbox (null = not assessed → leave off).
     setTransparency(solverResult.transparency?.result ?? false);
   }, [solverResult, coTouched]);
+
+  // Prefill the role dropdown from the role resolved during prefill (state.org_role),
+  // unless the CO has already chosen one. "pending"/null leaves it unselected so the
+  // required-field gate forces a deliberate pick.
+  useEffect(() => {
+    if (roleTouched) return;
+    const r = state.org_role;
+    if (r && r !== "pending") setOrgRole(r);
+  }, [state.org_role, roleTouched]);
+
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,7 +77,8 @@ export default function CoIssueView() {
   // Transparency is allowed for all tiers except prohibited.
   const transparencyAllowed = tier !== "" && tier !== "prohibited";
 
-  const issueEnabled = !busy && !!tier && confirmed;
+  // Role + tier are required; transparency is optional.
+  const issueEnabled = !busy && !!tier && !!orgRole && confirmed;
   const rejectEnabled = !busy && note.trim().length > 0;
 
   const doIssue = async () => {
@@ -63,6 +89,10 @@ export default function CoIssueView() {
       await api.issueClassification(id, {
         tier,
         transparency: transparencyAllowed && transparency,
+        org_role: orgRole || undefined,
+        // #481: the CO's per-question answer edits (deltas) — persisted into the
+        // co_issued dossier bundle for audit traceability. Empty = no edits.
+        co_answers: Object.keys(coOverrides).length ? coOverrides : undefined,
         note: note.trim() || undefined,
         confirmed,
       });
@@ -88,28 +118,56 @@ export default function CoIssueView() {
     }
   };
 
+  const selectCls =
+    "mt-2 w-full max-w-sm rounded-md border border-border bg-background p-2 text-sm";
+
   return (
     <div className="mx-auto max-w-3xl px-8 py-8">
       <p className="text-sm text-muted-foreground">EU AI Act Compliance</p>
-      <h1 className="mt-1 text-3xl font-bold">Issue a Risk Classification</h1>
+      <h1 className="mt-1 text-3xl font-bold">Issue a risk classification</h1>
       <p className="mt-3 text-muted-foreground">
         Once you have reviewed all questions and documentation, please issue a risk classification to the Owner and
         contributors of this AI System.
       </p>
 
-      {/* Solver result — read-only for the CO */}
+      {/* Preliminary (solver) result — read-only for the CO, with the #498 heading + role. */}
       <div className="mt-6">
-        <SolverPanel solverResult={solverResult} />
+        <SolverPanel solverResult={solverResult} heading role={orgRole || state.org_role} />
       </div>
 
-      {/* CO classification panel */}
+      {/* CO classification panel — "Confirm or adjust the assessment outcomes" (#498) */}
       <div className="mt-4 rounded-xl border border-border bg-card p-6">
         <span className="rounded-full bg-[#eaecee] px-3 py-1 text-xs font-medium text-[#556b82]">
           Compliance Officer
         </span>
-        <p className="mt-4 text-sm font-medium">Select a final risk classification to issue:</p>
+        <h2 className="mt-4 text-xl font-bold">Confirm or adjust the assessment outcomes</h2>
+
+        {/* Org role — required */}
+        <label className="mt-5 block text-sm font-medium">
+          Confirm the organization&rsquo;s role <span className="text-[var(--danger-fg)]">*</span>
+        </label>
         <select
-          className="mt-2 w-full max-w-sm rounded-md border border-border p-2 text-sm"
+          className={selectCls}
+          value={orgRole}
+          onChange={(e) => {
+            setRoleTouched(true);
+            setOrgRole(e.target.value);
+          }}
+        >
+          <option value="">Select a role</option>
+          {ROLE_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+
+        {/* Risk classification — required */}
+        <label className="mt-5 block text-sm font-medium">
+          Select a final risk classification to issue: <span className="text-[var(--danger-fg)]">*</span>
+        </label>
+        <select
+          className={selectCls}
           value={tier}
           onChange={(e) => {
             setCoTouched(true);
@@ -124,49 +182,51 @@ export default function CoIssueView() {
             </option>
           ))}
         </select>
-        {/* Transparency obligations (Art. 50) — allowed for all tiers except prohibited */}
-        {transparencyAllowed && (
-          <label className="mt-3 flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={transparency}
-              onChange={(e) => {
-                setCoTouched(true);
-                setTransparency(e.target.checked);
-              }}
-            />
-            <span>Also issue transparency obligations (Art. 50)</span>
-          </label>
-        )}
-      </div>
 
-      {/* Covering note */}
-      <div className="mt-4">
-        <p className="text-sm font-medium">Leave a comment</p>
+        {/* Transparency obligations (Art. 50) — optional, not available for prohibited */}
+        <label className="mt-5 block text-sm font-medium">Add transparency obligations (Optional)</label>
+        <select
+          className={cn(selectCls, !transparencyAllowed && "opacity-60")}
+          value={transparencyAllowed && transparency ? "transparency" : "none"}
+          disabled={!transparencyAllowed}
+          onChange={(e) => {
+            setCoTouched(true);
+            setTransparency(e.target.value === "transparency");
+          }}
+        >
+          <option value="none">No transparency obligations</option>
+          <option value="transparency">Transparency Obligations</option>
+        </select>
+        {!transparencyAllowed && tier === "prohibited" && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Transparency obligations cannot be issued alongside a prohibited practice.
+          </p>
+        )}
+
+        {/* Covering note */}
+        <label className="mt-5 block text-sm font-medium">Leave a comment (Optional)</label>
         <textarea
           className="mt-2 min-h-28 w-full rounded-md border border-border p-3 text-sm"
           placeholder="Enter your text here"
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
-        <p className="mt-1 text-xs text-muted-foreground">
-          Optional when issuing a classification; required when returning to the owner.
-        </p>
       </div>
 
       {/* Confirmation checkbox — gates Issue */}
       <label className="mt-4 flex items-center gap-2 rounded-md border border-border p-4 text-sm">
         <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
         <span>
-          I confirm I have reviewed all assessment questions and documentation and that the issued risk classification
-          accurately reflects the properties of this AI System.
+          I confirm I have reviewed all assessment questions and that the issued risk classification accurately
+          reflects the properties of this AI System.
         </span>
       </label>
 
       {error && <p className="mt-3 text-sm text-[var(--danger-fg)]">{error}</p>}
 
       {/* Bottom bar */}
-      <div className="mt-6 flex items-center justify-between">
+      <p className="mt-6 text-sm font-medium text-muted-foreground">Assessment finalization actions:</p>
+      <div className="mt-2 flex items-center justify-between">
         <button
           onClick={() => navigate(`/systems/${id}/assessment/q/${lastQuestionKey}`)}
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"

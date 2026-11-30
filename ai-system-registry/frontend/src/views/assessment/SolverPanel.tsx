@@ -13,6 +13,37 @@ const CLASSIFICATION_TABS = [
   { key: "prohibited", label: "Prohibited practice" },
 ];
 
+// Colour for the #498 heading, keyed off the resolved risk tier.
+const TIER_HEADING_CLS: Record<string, string> = {
+  minimal: "text-[#1a9d5c]",
+  high: "text-[#d97706]",
+  prohibited: "text-[#d14343]",
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  provider: "Provider",
+  deployer: "Deployer",
+  both: "Provider & Deployer",
+  importer: "Importer",
+  distributor: "Distributor",
+  authorised_representative: "Authorised representative",
+  pending: "Not yet resolved",
+};
+
+function roleDisplay(role: string): string {
+  return ROLE_LABELS[role] ?? labelDisplay(role);
+}
+
+/** Human-readable combined headline, e.g. "High-risk with transparency obligations". */
+function headingLabel(solverResult: ResolveResponse): string {
+  const tier = activeTab(solverResult.risk.labelId);
+  const base = CLASSIFICATION_TABS.find((t) => t.key === tier)?.label ?? "Minimal or no risk";
+  // Transparency is orthogonal and never applies to a prohibited practice.
+  if (tier !== "prohibited" && solverResult.transparency?.result) {
+    return `${base} with transparency obligations`;
+  }
+  return base;
+}
 
 function labelDisplay(labelId: string): string {
   return labelId.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -27,19 +58,32 @@ function activeTab(labelId: string): string {
 interface SolverPanelProps {
   solverResult: ResolveResponse | null;
   pending?: boolean;
+  // #498 — on the CO issue page, show a "Preliminary Risk Classification: <label>"
+  // heading and the resolved role. Off by default so the owner start page is unchanged.
+  heading?: boolean;
+  role?: string | null;
 }
 
-export function SolverPanel({ solverResult, pending }: SolverPanelProps) {
+export function SolverPanel({ solverResult, pending, heading, role }: SolverPanelProps) {
   return (
     <div className="rounded-xl border border-border bg-card p-6">
-      <div className="flex items-center gap-2">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-[#eaecee] px-3 py-1 text-xs font-medium text-[#556b82]">
             AI-generated · not final
           </span>
-          <span className="rounded-full bg-[#eef3ff] px-3 py-1 text-xs font-medium text-[#1147E9]">
-            Rule-based · updates on each confirm
-          </span>
+          {!heading && (
+            <span className="rounded-full bg-[#eef3ff] px-3 py-1 text-xs font-medium text-[#1147E9]">
+              Rule-based · updates on each confirm
+            </span>
+          )}
         </div>
+        {heading && role && (
+          <p className="shrink-0 text-sm text-muted-foreground">
+            <span className="font-medium text-foreground">Role:</span> {roleDisplay(role)}
+          </p>
+        )}
+      </div>
 
       {pending || !solverResult ? (
         <div className="mt-4 flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -48,6 +92,19 @@ export function SolverPanel({ solverResult, pending }: SolverPanelProps) {
         </div>
       ) : (
         <>
+          {heading && (
+            <div className="mt-4">
+              <p className="text-lg font-semibold">Preliminary Risk Classification:</p>
+              <p
+                className={
+                  "text-2xl font-bold " +
+                  (TIER_HEADING_CLS[activeTab(solverResult.risk.labelId)] ?? "text-foreground")
+                }
+              >
+                {headingLabel(solverResult)}
+              </p>
+            </div>
+          )}
           <div className="mt-4 grid grid-cols-5 gap-2">
             {CLASSIFICATION_TABS.slice(0, 1).map((t) => (
               <div
