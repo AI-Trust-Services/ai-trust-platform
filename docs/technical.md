@@ -281,7 +281,7 @@ cognee-eval is **enabled by default** (`cogneeEval.enabled: true` in `values.yam
 | ID | Name | Expected tier |
 |---|---|---|
 | `SYS-TBHIRING` | Hiring screener | `high` |
-| `SYS-TBCHATBOT` | Internal chatbot | `limited` |
+| `SYS-TBCHATBOT` | Internal chatbot | `transparency` |
 | `SYS-TBCREDIT` | Credit scoring | `high` |
 
 The ai-test-bed MFE is currently disabled (`enabled: false` in `values.yaml`). The document-indexing backend it depends on remains enabled.
@@ -303,7 +303,7 @@ Both modules are disabled in the current deployment. The infrastructure is fully
 ai_systems (SYS-XXXXXXXX)
 ├── id, name, version, intended_purpose
 ├── tier: prohibited | gpai-systemic | gpai-standard | high |
-│         limited | minimal | pending
+│         transparency | minimal_no | pending
 ├── org_role: provider | deployer | both | importer | distributor
 ├── lifecycle: development | testing | prod_ready | service | updated | discontinued
 ├── workflow_status: draft | business_pending | technical_pending |
@@ -399,8 +399,8 @@ Evidence approved
    - GPAI + compute ≥ 10²⁵ FLOPs → `gpai-systemic`
    - GPAI + compute < 10²⁵ FLOPs → `gpai-standard`
    - Any Annex III flag → `high`
-   - Chatbot or synthetic content → `limited`
-   - None of the above → `minimal`
+   - Chatbot or synthetic content → `transparency`
+   - None of the above → `minimal_no`
 5. **System** is persisted with the tier and an audit event `system.registered` is logged.
 
 ### 4.2 Assessment Lifecycle
@@ -713,7 +713,7 @@ The platform implements support for **Regulation (EU) 2024/1689**:
 
 - **Art. 5** — Prohibited practices (8 flags, any true → `prohibited` tier)
 - **Annex III** — High-risk AI systems (9 area flags, any true → `high` tier)
-- **Art. 50** — Transparency obligations for chatbots and synthetic content generators (`limited` tier)
+- **Art. 50** — Transparency obligations for chatbots and synthetic content generators (`transparency` tier)
 - **Art. 51/52** — GPAI model classification (compute threshold 10²⁵ FLOPs)
 - **Annex XII** — Technical documentation requirements (addressed via evidence chain)
 
@@ -725,8 +725,8 @@ The platform implements support for **Regulation (EU) 2024/1689**:
 | GPAI with systemic risk (Art. 51) | `gpai-systemic` |
 | GPAI without systemic risk | `gpai-standard` |
 | High-risk AI system (Annex III) | `high` |
-| Limited risk — transparency obligations (Art. 50) | `limited` |
-| Minimal or no risk | `minimal` |
+| AI system with transparency obligations (Art. 50) | `transparency` |
+| Minimal or no risk | `minimal_no` |
 | Classification pending | `pending` |
 
 ### 9.3 Deterministic classification
@@ -827,6 +827,6 @@ When `org_role = "both"`, the platform generates the **union** of provider and d
 | **RRF** | Reciprocal Rank Fusion — the fusion algorithm combining dense (pgvector) and FTS retrieval results for hybrid document search |
 | **Systemic risk** | A GPAI model with training compute ≥ 10²⁵ FLOPs, triggering enhanced obligations under the EU AI Act |
 | **Thalamus** | The platform's default OpenAI-compatible LLM inference backend; also used for embeddings (`THALAMUS_EMBEDDING_MODEL`) |
-| **Tier** | The EU AI Act risk classification assigned to an AI system: `prohibited`, `gpai-systemic`, `gpai-standard`, `high`, `limited`, `minimal`, `pending` |
+| **Tier** | The EU AI Act risk classification assigned to an AI system: `prohibited`, `gpai-systemic`, `gpai-standard`, `high`, `transparency`, `minimal_no`, `pending` |
 | **Waterfall** | The sequential classifier logic: each tier is checked from highest risk down; classification stops at the first match |
 | **Workflow status** | The lifecycle state of an AI system: draft, business_pending, technical_pending, pending_review, info_requested, approved, rejected |
