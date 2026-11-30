@@ -136,7 +136,7 @@ export default function Systems() {
   const [roleSel, setRoleSel] = useState<Set<string>>(new Set());
   const [ownerSel, setOwnerSel] = useState<Set<string>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
-  const [indexing, setIndexing] = useState<Record<string, { pct: number; busy: boolean; active: boolean; failed: boolean }>>({});
+  const [indexing, setIndexing] = useState<Record<string, { pct: number; active: boolean; failed: boolean }>>({});
   const [deleteTarget, setDeleteTarget] = useState<AISystem | null>(null);
   const { mayWrite, mayApprove } = useModalControls();
   const showToast = useToast();
@@ -195,13 +195,13 @@ export default function Systems() {
           const docs = await api.listIndexedDocuments(s.id);
           if (docs.length === 0) return null;
           const frac = docs.reduce((a, d) => a + docProgress(d.status, d.stage), 0) / docs.length;
-          // Gate assessments until every document is indexed; keep polling only while
-          // real work is in flight; surface failures separately (a failed doc keeps the
-          // gate closed but must not look like a stalled percentage).
-          const busy = docs.some((d) => d.status !== "indexed");
+          // active/failed drive the Processing column's color + tooltip (assessments are
+          // no longer gated on indexing, #448); keep polling only while real work is in
+          // flight; surface failures separately so a failed doc doesn't look like a
+          // stalled percentage.
           const active = docs.some((d) => d.status === "pending" || d.status === "processing");
           const failed = docs.some((d) => d.status === "failed");
-          return [s.id, { pct: Math.round(frac * 100), busy, active, failed }] as const;
+          return [s.id, { pct: Math.round(frac * 100), active, failed }] as const;
         } catch {
           return null;
         }
@@ -344,10 +344,10 @@ export default function Systems() {
                         const e = indexing[s.id];
                         if (!e) return <span className="text-muted-foreground">—</span>;
                         if (e.failed) return <span className="font-medium text-[var(--danger-fg)]" title="One or more documents failed to process">{e.pct}% · failed</span>;
-                        const indexingTitle = e.busy
-                          ? "Documents are being processed. You can start the assessment once processing is complete. Processed documents are used to pre-fill the compliance questionnaire."
+                        const indexingTitle = e.active
+                          ? "Documents are being processed. You can start the assessment now — processed documents are used to pre-fill the compliance questionnaire."
                           : "All documents processed. Processed documents are used to pre-fill the compliance questionnaire.";
-                        return <span className={cn("font-medium", e.busy ? "text-[var(--brand)]" : "text-[var(--success)]")} title={indexingTitle}>{e.pct}%</span>;
+                        return <span className={cn("font-medium", e.active ? "text-[var(--brand)]" : "text-[var(--success)]")} title={indexingTitle}>{e.pct}%</span>;
                       })()}
                     </TableCell>
                     <TableCell className="text-[13px] text-muted-foreground"><FormattedDate iso={s.created_at} /></TableCell>
@@ -364,8 +364,12 @@ export default function Systems() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem
-                              disabled={indexing[s.id]?.busy}
-                              title={indexing[s.id]?.busy ? "Available once document processing is complete" : undefined}
+                              disabled={action === "start" && mayApprove}
+                              title={
+                                action === "start" && mayApprove
+                                  ? "Compliance Officers cannot start assessments"
+                                  : undefined
+                              }
                               onSelect={() => goToAssessments(s.id, action, assessmentsBySystem[s.id] ?? [], navigate)}>
                               {action === "start" ? <Play /> : <ArrowRight />}
                               {ACTION_LABEL[action]}

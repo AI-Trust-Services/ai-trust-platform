@@ -6,7 +6,7 @@ import type {
   RegisterSystemInput, IndexedDocument, AssessmentRow,
   ComplianceAssessment, AuditEventListResponse,
   AssessmentState, QuestionState, QuestionComment,
-  AdvisorAnswer, ResolveResponse, LabelOverrides,
+  AdvisorAnswer, AssessmentFile, ResolveResponse, LabelOverrides,
 } from "../types"
 
 const API_BASE = import.meta.env.VITE_REGISTRY_API_BASE;
@@ -229,6 +229,10 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ answers, confirmed_keys: confirmedKeys }),
     }),
+  getAssessmentFiles: (systemId: string, assessmentId: string) =>
+    request<AssessmentFile[]>(
+      `/systems/${encodeURIComponent(systemId)}/assessment/files?assessment_id=${encodeURIComponent(assessmentId)}`,
+    ),
 
   // ── Model Cards ────────────────────────────────────────────────────────────
   getModels: () => request<ModelCard[]>("/model-cards?limit=200"),

@@ -578,7 +578,7 @@ export default function QuestionView() {
           {coReviewMode ? (
             <>
               {isPredefined(def) ? (
-                def.allowedAnswers.map((opt) => (
+                def.allowedAnswers.filter((opt) => opt !== "NOT_APPLICABLE").map((opt) => (
                   <label key={opt} className="flex cursor-pointer items-center gap-2 text-sm">
                     <input
                       type="radio"
@@ -632,7 +632,7 @@ export default function QuestionView() {
               )}
             </>
           ) : isPredefined(def) ? (
-            def.allowedAnswers.map((opt) => (
+            def.allowedAnswers.filter((opt) => opt !== "NOT_APPLICABLE").map((opt) => (
               <label key={opt} className="flex cursor-pointer items-center gap-2 text-sm">
                 <input
                   type="radio"
