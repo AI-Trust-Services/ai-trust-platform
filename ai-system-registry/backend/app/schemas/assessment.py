@@ -212,6 +212,10 @@ class AssessmentStateResponse(BaseModel):
     # #481 — the CO's covering comment recorded at /issue (per-cycle); surfaced in the
     # read-only issued-classification view. None until issued.
     co_issued_note: str | None = None
+    # #498 — the question_keys the CO has confirmed while reviewing this (locked)
+    # cycle. Drives the sidebar Complete/Incomplete in CO review mode and the issue
+    # gate (all non-gated questions must be confirmed). Empty for owner/contributor.
+    co_confirmed_keys: list[str] = Field(default_factory=list)
 
 
 class SubmitRequest(BaseModel):
@@ -275,6 +279,10 @@ class CoDraftAnswersRequest(BaseModel):
     Non-destructive — replaces Assessment.co_draft_answers, never question_states."""
 
     answers: dict[str, list[str]] = Field(default_factory=dict)
+    # #498 — the question_keys the CO has confirmed so far this review. Replaces
+    # Assessment.co_confirmed_keys wholesale (the client holds + resends the full
+    # set, like `answers`).
+    confirmed_keys: list[str] = Field(default_factory=list)
 
 
 class RejectRequest(BaseModel):

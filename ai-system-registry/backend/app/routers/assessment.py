@@ -886,6 +886,9 @@ async def _build_state(
         # #481 — the CO's covering comment from /issue (per-cycle), for the read-only
         # "issued classification" view.
         co_issued_note=assessment.co_issued_note,
+        # #498 — the CO's confirm progress for this cycle (drives sidebar
+        # Complete/Incomplete in CO review mode + the issue gate).
+        co_confirmed_keys=assessment.co_confirmed_keys or [],
     )
 
 
@@ -1528,6 +1531,10 @@ async def save_co_draft_answers(
         if assessment is None:
             raise HTTPException(404, "No active assessment cycle")
         assessment.co_draft_answers = body.answers
+        # #498 — persist the CO's confirm progress alongside the draft answers
+        # (filtered to known keys). Replaced wholesale — the client resends the full set.
+        _known = set(ASSESSMENT_QUESTION_KEYS)
+        assessment.co_confirmed_keys = [k for k in body.confirmed_keys if k in _known]
         await session.commit()
         row = await _get_system(session, system_id)
         return await _build_state(session, row, user)
@@ -1582,6 +1589,34 @@ async def issue_classification(
                 403, "Only the assigned compliance officer may issue the classification"
             )
 
+        # #498 — the CO must confirm every applicable (non-gated) question before
+        # issuing, mirroring the owner's submit gate. Gating is evaluated against the
+        # CO's effective review answers (owner-submitted answers overlaid with the
+        # CO's draft overrides) so a question the CO's edits gated out never blocks.
+        assessment = await _current_assessment(session, system_id)
+        if assessment is None:
+            raise HTTPException(404, "No active assessment cycle")
+        states = await _states_by_key(session, assessment.id)
+        effective = _build_answers_dict(states, row)
+        for key, values in (assessment.co_draft_answers or {}).items():
+            if not values:
+                effective[key] = None
+            elif len(values) > 1 or QUESTION_TYPES.get(key) == "MULTISELECT":
+                effective[key] = json.dumps(values)
+            else:
+                effective[key] = values[0]
+        gated = get_all_gated_question_ids(effective)
+        confirmed = set(assessment.co_confirmed_keys or [])
+        missing = [
+            k for k in ASSESSMENT_QUESTION_KEYS if k not in gated and k not in confirmed
+        ]
+        if missing:
+            raise HTTPException(
+                422,
+                "Confirm every question before issuing the classification — "
+                f"{len(missing)} still unconfirmed",
+            )
+
         row.tier = body.tier
         row.co_issued_transparency = bool(body.transparency)
         row.basis = f"Risk classification issued by compliance officer {user}."
@@ -1600,7 +1635,7 @@ async def issue_classification(
         # (provider = the broadest obligation set).
         if row.org_role == "pending":
             row.org_role = "provider"
-        assessment = await _current_assessment(session, system_id)
+        # `assessment` already loaded above for the confirm gate (non-None).
         if assessment is not None:
             assessment.status = "approved"
             assessment.confirmed_by = user
