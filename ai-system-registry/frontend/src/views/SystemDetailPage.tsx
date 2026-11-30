@@ -868,6 +868,7 @@ function AssessmentsTab({
                 </TableRow>
               ) : assessments.map((a) => {
                 const isDraft = ["draft", "questionnaire_pending"].includes(a.status);
+                const isReturned = a.status === "returned";
                 const isUnderReview = ["submitted", "pending_review", "under_review"].includes(a.status);
                 const isApproved = a.status === "approved";
                 const isInactive = a.status === "inactive";
@@ -899,7 +900,7 @@ function AssessmentsTab({
                       )}
                     </TableCell>
                     <TableCell>
-                      {(isUnderReview || isApproved) && (a.tier ?? (isApproved ? system.tier : null)) ? (
+                      {(isUnderReview || isReturned || isApproved) && (a.tier ?? (isApproved ? system.tier : null)) ? (
                         <TierBadge
                           tier={(a.tier ?? system.tier) as typeof system.tier}
                           workflowStatus="approved"
@@ -925,7 +926,7 @@ function AssessmentsTab({
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
-                        {isDraft && (
+                        {(isDraft || isReturned) && (
                           <>
                             <Button
                               size="sm"
@@ -957,7 +958,7 @@ function AssessmentsTab({
                             </DropdownMenu>
                           </>
                         )}
-                        {(isUnderReview || isApproved || isInactive) && (
+                        {(isUnderReview || isReturned || isApproved || isInactive) && (
                           <>
                             <Button size="sm" variant="outline" onClick={() => viewResults(a)}>
                               View results

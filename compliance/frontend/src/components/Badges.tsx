@@ -40,11 +40,11 @@ interface TierBadgeProps { tier: string; }
 export function TierBadge({ tier }: TierBadgeProps) {
   const labels: Record<string, string> = {
     prohibited: "Prohibited Practice",
-    high: "High Risk",
+    high: "High Risk AI System",
     "gpai-systemic": "GPAI with Systemic Risk",
     "gpai-standard": "GPAI Standard",
-    transparency: "Transparency Obligations",
-    minimal_no: "Minimal or No Risk",
+    transparency: "AI System with Transparency Obligations",
+    minimal_no: "Minimal or No Risk AI System",
   };
   return (
     <Badge className={cn("rounded-full gap-1.5 font-semibold", TIER_CLASSES[tier] ?? "bg-muted text-muted-foreground")}>
