@@ -10,10 +10,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from app.questionnaire_required import VALID_QUESTION_KEYS
 from fastapi import HTTPException
 from pydantic import BaseModel, field_validator
-
-from app.questionnaire_required import VALID_QUESTION_KEYS
 
 CONFIDENCE_LEVELS = frozenset({"high", "medium", "low"})
 
@@ -155,6 +154,16 @@ class ContributorRef(BaseModel):
     display_name: str | None = None
 
 
+class ReviewNote(BaseModel):
+    """The compliance officer's most recent 'returned with comments' note for the
+    current cycle (#482). Surfaced to the owner so they know why the assessment was
+    sent back and what to fix — closing the CO↔owner ping-pong in the UI."""
+
+    note: str
+    author: str
+    created_at: datetime
+
+
 class AssessmentStateResponse(BaseModel):
     """Full view model for the start page + left sidebar (#346) in one read."""
 
@@ -207,6 +216,11 @@ class AssessmentStateResponse(BaseModel):
     # client shows a "contact your administrator" banner.
     prefill_stub: bool = False
 
+    # The CO's most recent rejection note while the current cycle is `returned`
+    # (#482). None unless the live cycle was sent back with comments — the owner
+    # banner keys off its presence.
+    review_note: ReviewNote | None = None
+
 
 class SubmitRequest(BaseModel):
     note: str | None = None
@@ -214,15 +228,15 @@ class SubmitRequest(BaseModel):
 
 # ── Compliance Officer end view (#348) ───────────────────────────────────────
 
-# Tiers the CO may issue, and the only allowed companion.
-ISSUABLE_TIERS = frozenset({"minimal", "limited", "high", "prohibited"})
+# Tiers the CO may issue.
+ISSUABLE_TIERS = frozenset({"minimal", "high", "prohibited"})
 
 
 class IssueRequest(BaseModel):
     """CO issues the final, binding risk classification."""
 
     tier: str
-    # The only allowed combo is high + transparency; true only valid with tier='high'.
+    # Transparency obligations (Art. 50) may accompany any tier except prohibited.
     transparency: bool = False
     note: str | None = None
     confirmed: bool = False
@@ -246,3 +260,23 @@ class RejectRequest(BaseModel):
         if not v or not v.strip():
             raise ValueError("A comment is required when returning the assessment")
         return v.strip()
+
+
+class AssessmentFileCitation(BaseModel):
+    """One reference from an AI answer that points to this file."""
+
+    question_key: str
+    question_position: int
+    quote: str | None = None
+    location: str | None = None
+
+
+class AssessmentFileResponse(BaseModel):
+    """One document from the cycle's pinned snapshot, with per-answer citations."""
+
+    document_id: str
+    version_id: str
+    filename: str
+    version_label: str | None = None
+    indexed_at: str | None = None
+    citations: list[AssessmentFileCitation] = []

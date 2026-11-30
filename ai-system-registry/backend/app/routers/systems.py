@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import httpx
-from ai_trust_authorization import check_permission, require_permission
+from ai_trust_authorization import (
+    check_permission,
+    get_current_user,
+    require_permission,
+)
 from ai_trust_authorization.constants import (
     SYSTEMS_APPROVE,
     SYSTEMS_READ,
@@ -33,7 +38,8 @@ from app.schemas import (
 )
 from app.workflow_utils import section_owner
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from sqlalchemy import delete, select
+from sqlalchemy import cast, delete, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 router = APIRouter(tags=["systems"])
@@ -140,16 +146,35 @@ async def _assert_can_edit_section(
     dependencies=[Depends(require_permission(SYSTEMS_READ))],
 )
 async def list_systems(
+    request: Request,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> list[AISystemResponse]:
+    current_user = get_current_user(request)
+    # CO (systems:approve) and read-only roles (no systems:write) see everything.
+    # Business Owners and AI Engineers (write but not approve) see only systems
+    # where they are the owner or an explicit contributor.
+    is_co, has_write = await asyncio.gather(
+        check_permission(current_user, SYSTEMS_APPROVE),
+        check_permission(current_user, SYSTEMS_WRITE),
+    )
+    scope_to_contributor = has_write and not is_co
+
     async with SessionLocal() as session:
-        result = await session.execute(
+        q = (
             select(AISystem)
             .order_by(AISystem.created_at.desc())
             .limit(limit)
             .offset(offset)
         )
+        if scope_to_contributor:
+            q = q.where(
+                or_(
+                    AISystem.business_owners == current_user,
+                    AISystem.contributors.contains(cast([current_user], JSONB)),
+                )
+            )
+        result = await session.execute(q)
         return [AISystemResponse.model_validate(r) for r in result.scalars().all()]
 
 
@@ -237,7 +262,7 @@ async def update_system(
 
         for field, value in updates.items():
             setattr(row, field, value)
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = datetime.now(UTC)
 
         if flag_updates:
             classification = classify(row)
@@ -313,7 +338,7 @@ async def reclassify_system(system_id: str, request: Request) -> IntakeResponse:
         row.tier = classification.tier
         row.basis = classification.basis
         row.annex_iii_area = classification.annex_iii_area
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = datetime.now(UTC)
 
         log_audit_event(
             session,
@@ -498,7 +523,7 @@ async def patch_questionnaire_answers(
         else:
             answers.update(body.answers)
         row.questionnaire_answers = answers
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = datetime.now(UTC)
         await session.commit()
         await session.refresh(row)
 
@@ -571,11 +596,11 @@ async def upload_registration_document(
                 RegistrationDocument(
                     filename=filename,
                     minio_key=key,
-                    uploaded_at=datetime.now(timezone.utc),
+                    uploaded_at=datetime.now(UTC),
                 ).model_dump(mode="json")
             )
             row.registration_documents = docs
-            row.updated_at = datetime.now(timezone.utc)
+            row.updated_at = datetime.now(UTC)
             await session.commit()
             await session.refresh(row)
         except Exception:

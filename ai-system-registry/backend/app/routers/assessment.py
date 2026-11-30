@@ -12,7 +12,7 @@ its transaction (``async with SessionLocal()``), per the repo convention.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import Any
 
 from ai_trust_authorization import require_permission
@@ -30,6 +30,7 @@ from ai_trust_persistence.governance import (
 )
 from ai_trust_persistence.models.ai_system import AISystem
 from ai_trust_persistence.models.assessment import Assessment
+from ai_trust_persistence.models.assessment_dossier import AssessmentDossier
 from ai_trust_persistence.models.obligation import Obligation
 from ai_trust_persistence.models.question_comment import QuestionComment
 from ai_trust_persistence.models.question_state import QuestionState
@@ -40,12 +41,17 @@ from app.assessment_catalogue import (
     QUESTION_TYPES,
 )
 from app.assessment_prefill_pipeline import run_assessment_prefill_pipeline
-from app.classifier import classify_ai_questionnaire
 from app.dossier import (
     build_co_issued_bundle,
     create_dossier_in_session,
     write_ai_output_in_session,
     write_output_layer_in_session,
+)
+from app.hierarchy_solver import (
+    label_to_tier,
+    org_role_from_roles,
+    resolve_latest_for_system,
+    solve,
 )
 from app.ids import new_id
 from app.llm import LLMParseError
@@ -53,6 +59,8 @@ from app.questionnaire_gating import get_all_gated_question_ids, is_gated
 from app.questionnaire_required import QUESTION_LABEL
 from app.schemas.assessment import (
     AnswerRequest,
+    AssessmentFileCitation,
+    AssessmentFileResponse,
     AssessmentStateResponse,
     AssignRequest,
     CommentCreate,
@@ -63,11 +71,13 @@ from app.schemas.assessment import (
     IssueRequest,
     QuestionStateResponse,
     RejectRequest,
+    ReviewNote,
     SourceDocumentRef,
     SubmitRequest,
     _validate_question_key,
 )
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from app.schemas.hierarchy_solver import LabelOverrides
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 
 router = APIRouter(tags=["assessment"])
@@ -231,9 +241,11 @@ def _confirmed_answers(states: dict[str, QuestionState]) -> list[dict[str, Any]]
         }
         for key, st in sorted(
             states.items(),
-            key=lambda kv: ASSESSMENT_QUESTION_KEYS.index(kv[0])
-            if kv[0] in ASSESSMENT_QUESTION_KEYS
-            else 9999,
+            key=lambda kv: (
+                ASSESSMENT_QUESTION_KEYS.index(kv[0])
+                if kv[0] in ASSESSMENT_QUESTION_KEYS
+                else 9999
+            ),
         )
     ]
 
@@ -477,14 +489,22 @@ async def _run_prefill_background(
     * ``_on_batch`` — after each questionnaire batch, write its answers into the
       existing ``question_states`` so the frontend sees them while polling
       ``GET /state``.
-    * ``_finalize_tier`` — once the questionnaire is done (concurrently with the
-      label classification), derive the tier, ``org_role`` and sources and clear
-      ``assessment.llm_status`` in one transaction.
+    * ``_on_questionnaire_done`` — once the questionnaire step is done (concurrently
+      with the classification run), persist ``assessment_sources`` and clear
+      ``assessment.llm_status`` so the UI shows answers immediately. No tier write.
+    * ``_on_classification_done`` — after both the classification run and
+      ``_on_questionnaire_done`` complete, call the hierarchy solver to derive
+      ``row.tier`` / ``org_role`` and freeze the dossier ``ai`` layer.
 
-    A failure of the questionnaire run or of ``_finalize_tier`` sets
-    ``llm_status="failed"`` (the frontend's retry banner); a failure of the label
-    classification is only logged by the pipeline (its output is not shown yet).
+    A failure of the questionnaire run, ``_on_questionnaire_done``, or
+    ``_on_classification_done`` sets ``llm_status="failed"`` (the frontend's retry
+    banner). A step-2 (classification) failure also sets ``llm_status="failed"``
+    (the owner retries via ``/open``).
     """
+
+    # Shared state: populated by _on_questionnaire_done, consumed by _on_classification_done.
+    # Safe: on_classification_done only runs after on_questionnaire_done completes.
+    _shared: dict = {}
 
     async def _on_batch(batch_results: list) -> None:
         """Persist one batch's answers into the existing question_states rows.
@@ -523,67 +543,62 @@ async def _run_prefill_background(
                 },
             )
 
-    async def _finalize_tier(questionnaire_output: dict) -> None:
-        """Tier step: classify from the persisted answers, then clear llm_status.
-
-        Raises on a classifier failure so the surrounding handler marks the
-        prefill failed (nothing is written, the next ``/open`` retries).
-        """
-        proposals = _proposals_from_results(
-            (questionnaire_output.get("result") or {}).get("results") or []
-        )
+    async def _on_questionnaire_done(questionnaire_output: dict) -> None:
+        """Persist assessment_sources. llm_status stays pending until classification done."""
+        results = (questionnaire_output.get("result") or {}).get("results") or []
+        proposals = _proposals_from_results(results)
+        _shared["results"] = results
+        _shared["consumed"] = questionnaire_output.get("consumed")
+        _shared["provider"] = questionnaire_output.get("provider")
+        _shared["sources"] = [
+            s.model_dump() for s in _sources_from_proposals(proposals)
+        ]
         async with SessionLocal() as session:
             row = await _get_system(session, system_id)
-            try:
-                classification, rationale = await classify_ai_questionnaire(row)
-            except Exception as exc:
-                logger.error("assessment.classify_failed", extra={"error": str(exc)})
-                raise
-            row.tier = classification.tier
-            row.basis = classification.basis
-            row.annex_iii_area = classification.annex_iii_area
-            row.classification_rationale = rationale
-            if rationale.get("org_role"):
-                row.org_role = rationale["org_role"]
-            row.assessment_sources = [
-                s.model_dump() for s in _sources_from_proposals(proposals)
-            ]
-            assessment = await _current_assessment(session, system_id)
-            if assessment:
-                # A completed run that ran on the offline stub produced no real
-                # analysis (every answer is NOT_ENOUGH_INFORMATION). Mark it
-                # "stub" instead of clearing so the UI can warn the owner to
-                # contact an admin; a real run clears to None as before.
-                provider = questionnaire_output.get("provider") or {}
-                assessment.llm_status = "stub" if provider.get("stub") else None
+            row.assessment_sources = _shared["sources"]
             await session.commit()
-            logger.info(
-                "assessment.prefill_completed",
-                extra={"system_id": system_id, "tier": row.tier},
-            )
+        logger.info(
+            "assessment.prefill_questionnaire_done",
+            extra={"system_id": system_id, "assessment_id": assessment_id},
+        )
 
-        # #366: freeze the AI output layer (per-question answers + proposed
-        # classification) into the dossier. Separate txn + own error handling so
-        # this append-only, write-once side-effect can never roll back the
-        # classification result committed above.
+    async def _on_classification_done(classification_output: dict) -> None:
+        """Tier step: solve the classification result, persist tier/org_role."""
+        result = solve(classification_output["result"], overrides=None)
+        tier = label_to_tier(result.risk.label_id)
+        org_role = org_role_from_roles(result.roles)
+        basis = result.risk.explanation or tier
+        async with SessionLocal() as session:
+            row = await _get_system(session, system_id)
+            row.tier = tier
+            if org_role is not None:
+                row.org_role = org_role
+            row.basis = basis
+            row.annex_iii_area = None
+            row.classification_rationale = classification_output["result"]
+            await session.commit()
+        logger.info(
+            "assessment.prefill_completed",
+            extra={"system_id": system_id, "tier": tier},
+        )
+        # #366: freeze the AI output layer. Separate txn + own error handling so
+        # this append-only, write-once side-effect never rolls back the tier commit.
         try:
             async with SessionLocal() as session:
                 await write_ai_output_in_session(
                     session,
                     assessment_id,
-                    (questionnaire_output.get("result") or {}).get("results") or [],
+                    _shared.get("results", []),
                     {
-                        "tier": classification.tier,
-                        "basis": classification.basis,
-                        "annex_iii_area": classification.annex_iii_area,
-                        "org_role": rationale.get("org_role"),
-                        "rationale": rationale,
-                        "assessment_sources": [
-                            s.model_dump() for s in _sources_from_proposals(proposals)
-                        ],
+                        "tier": tier,
+                        "basis": basis,
+                        "annex_iii_area": None,
+                        "org_role": org_role,
+                        "solver_result": result.model_dump(),
+                        "assessment_sources": _shared.get("sources", []),
                     },
-                    consumed=questionnaire_output.get("consumed"),
-                    provider=questionnaire_output.get("provider"),
+                    consumed=_shared.get("consumed"),
+                    provider=_shared.get("provider"),
                 )
                 await session.commit()
         except Exception as exc:  # noqa: BLE001
@@ -597,12 +612,56 @@ async def _run_prefill_background(
             )
 
     try:
-        await run_assessment_prefill_pipeline(
+        # Read the pinned document version_ids from this cycle's dossier snapshot
+        # so retrieval is restricted to exactly the docs frozen at /open.
+        version_ids: list[str] | None = None
+        async with SessionLocal() as session:
+            dossier = (
+                await session.execute(
+                    select(AssessmentDossier).where(
+                        AssessmentDossier.assessment_id == assessment_id
+                    )
+                )
+            ).scalar_one_or_none()
+            if dossier:
+                docs = (dossier.inputs or {}).get("documents") or []
+                ids = [d["version_id"] for d in docs if d.get("version_id")]
+                version_ids = ids or None
+            else:
+                logger.warning(
+                    "assessment.prefill.dossier_missing",
+                    extra={"assessment_id": assessment_id, "system_id": system_id},
+                )
+                raise RuntimeError(
+                    f"Dossier missing for assessment {assessment_id} — cannot pin document versions"
+                )
+
+        out = await run_assessment_prefill_pipeline(
             system_id,
             username,
             batch_callback=_on_batch,
-            on_questionnaire_done=_finalize_tier,
+            on_questionnaire_done=_on_questionnaire_done,
+            on_classification_done=_on_classification_done,
+            version_ids=version_ids,
         )
+        if out.classification_error is not None:
+            logger.warning(
+                "assessment.prefill_classification_failed",
+                extra={"system_id": system_id, "error": str(out.classification_error)},
+            )
+            async with SessionLocal() as session:
+                assessment = await _current_assessment(session, system_id)
+                if assessment:
+                    assessment.llm_status = "failed"
+                await session.commit()
+        else:
+            provider = _shared.get("provider") or {}
+            final_status = "stub" if provider.get("stub") else None
+            async with SessionLocal() as session:
+                assessment = await _current_assessment(session, system_id)
+                if assessment:
+                    assessment.llm_status = final_status
+                await session.commit()
     except Exception as exc:  # noqa: BLE001
         logger.error(
             "assessment.prefill_background_failed",
@@ -642,13 +701,7 @@ async def open_assessment(
         assessment = await _ensure_assessment(session, row)
         existing = await _states_by_key(session, assessment.id)
         if existing:
-            # Retry after a background failure OR a stub run: clear llm_status and
-            # re-schedule. "stub" means the cycle was never really analysed (no live
-            # LLM at the time), so re-opening once a provider is configured must
-            # re-run the prefill — same rationale as "failed". Without this a stub
-            # cycle is a dead-end (stuck on the "contact admin" banner) even after a
-            # provider is activated; the only escape would be starting a new cycle.
-            if assessment.llm_status in ("failed", "stub"):
+            if assessment.llm_status in ("failed", "pending", "stub"):
                 assessment.llm_status = "pending"
                 await session.commit()
                 background_tasks.add_task(
@@ -680,26 +733,12 @@ async def open_assessment(
                     ai_explanation=None,
                 )
             )
-        # #366: freeze the assessment dossier (inputs/config/prompts) at start,
-        # atomically with seeding this cycle. Best-effort — a snapshot failure
-        # must not block starting the assessment. The savepoint is what makes it
-        # best-effort: without it a failed snapshot query (or a deferred INSERT
-        # violation surfacing at the outer commit) would abort the whole txn and
-        # still 500 /open. begin_nested() flushes the INSERT here, so any failure
-        # rolls back only the dossier and leaves the seeded question_states intact.
-        try:
-            async with session.begin_nested():
-                await create_dossier_in_session(session, row, assessment.id)
-                await session.flush()
-        except Exception as exc:  # noqa: BLE001
-            logger.error(
-                "assessment.dossier_create_failed",
-                extra={
-                    "system_id": system_id,
-                    "assessment_id": assessment.id,
-                    "error": str(exc),
-                },
-            )
+        # #366 / #469: freeze the assessment dossier (inputs/config/prompts) at start,
+        # atomically with seeding this cycle. The snapshot IS the pipeline input — if
+        # snapshotting fails the assessment cannot proceed (the prefill would have no
+        # pinned document set). Let this bubble as a plain error; the caller returns 500
+        # and assessment.llm_status is never set to "pending", so the next /open retries.
+        await create_dossier_in_session(session, row, assessment.id)
         assessment.llm_status = "pending"
         await session.commit()
         logger.info(
@@ -718,6 +757,107 @@ async def open_assessment(
         row = await _get_system(session, system_id)
         assessment = await _current_assessment(session, system_id)
         return await _build_state(session, row, _current_user(request), assessment)
+
+
+# -- position lookup (1-based, stable across a session) ----------------------
+_QUESTION_POSITION: dict[str, int] = {
+    key: i + 1 for i, key in enumerate(ASSESSMENT_QUESTION_KEYS)
+}
+
+
+@router.get(
+    "/systems/{system_id}/assessment/files",
+    response_model=list[AssessmentFileResponse],
+    dependencies=[Depends(require_permission(SYSTEMS_READ))],
+)
+async def get_assessment_files(
+    system_id: str,
+    assessment_id: str = Query(...),
+) -> list[AssessmentFileResponse]:
+    """Return the pinned document snapshot for an assessment cycle, with per-file
+    citation lists derived from AI-answer references.
+
+    The file list comes from ``assessment_dossiers.inputs.documents`` (frozen at
+    ``/open``). Citations are built by matching each question's ``ai_references``
+    against file basenames (case-insensitive) — no server-side resolution of
+    document IDs or page numbers.
+    """
+    async with SessionLocal() as session:
+        # Verify the system exists and the assessment belongs to it.
+        await _get_system(session, system_id)
+
+        dossier = (
+            await session.execute(
+                select(AssessmentDossier).where(
+                    AssessmentDossier.assessment_id == assessment_id,
+                    AssessmentDossier.ai_system_id == system_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if dossier is None:
+            return []
+
+        docs: list[dict] = (dossier.inputs or {}).get("documents") or []
+        if not docs:
+            return []
+
+        states = (
+            (
+                await session.execute(
+                    select(QuestionState).where(
+                        QuestionState.assessment_id == assessment_id,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    # Build citation lists: for each question with ai_references, match by filename
+    # basename against each doc.
+    file_citations: dict[str, list[AssessmentFileCitation]] = {
+        d["version_id"]: [] for d in docs if d.get("version_id")
+    }
+    for state in states:
+        refs = state.ai_references or []
+        if not refs:
+            continue
+        pos = _QUESTION_POSITION.get(state.question_key, 0)
+        for ref in refs:
+            if ref.get("sourceType") != "Document":
+                continue
+            source_name = (ref.get("source") or "").strip()
+            if not source_name:
+                continue
+            source_base = source_name.lower()
+            for doc in docs:
+                vid = doc.get("version_id")
+                if not vid:
+                    continue
+                doc_base = (doc.get("filename") or "").lower()
+                if doc_base == source_base or doc_base.endswith("/" + source_base):
+                    file_citations[vid].append(
+                        AssessmentFileCitation(
+                            question_key=state.question_key,
+                            question_position=pos,
+                            quote=ref.get("quote") or None,
+                            location=ref.get("location") or None,
+                        )
+                    )
+                    break  # each ref matches at most one file
+
+    return [
+        AssessmentFileResponse(
+            document_id=d.get("document_id", ""),
+            version_id=d.get("version_id", ""),
+            filename=d.get("filename", ""),
+            version_label=d.get("version_label"),
+            indexed_at=d.get("indexed_at"),
+            citations=file_citations.get(d.get("version_id", ""), []),
+        )
+        for d in docs
+        if d.get("version_id")
+    ]
 
 
 async def _build_state(
@@ -799,15 +939,6 @@ async def _build_state(
     co_transparency = (
         assessment.co_issued_transparency if snap else row.co_issued_transparency
     )
-    # Transparency obligation also derives from the chatbot / synthetic-content
-    # flags; read the frozen snapshot for a historical cycle so a later edit to
-    # the live system row doesn't rewrite what the cycle was approved at.
-    is_chatbot = assessment.is_chatbot if snap else row.is_chatbot
-    gen_synthetic = (
-        assessment.generates_synthetic_content
-        if snap
-        else row.generates_synthetic_content
-    )
     rationale = (
         assessment.classification_rationale if snap else row.classification_rationale
     ) or {}
@@ -837,6 +968,31 @@ async def _build_state(
             seen.add(uname)
             contributor_refs.append(ContributorRef(username=uname))
 
+    # #482: while the live cycle is `returned`, surface the CO's most recent
+    # rejection note to the owner. Bounded to this cycle (created_at >= the
+    # assessment's start) so a stale note from a prior cycle never leaks through —
+    # SystemWorkflowStep is per-system, not per-cycle.
+    review_note = None
+    if not frozen and row.workflow_status == "returned":
+        step = (
+            await session.execute(
+                select(SystemWorkflowStep)
+                .where(
+                    SystemWorkflowStep.system_id == row.id,
+                    SystemWorkflowStep.step == "assessment_returned",
+                    SystemWorkflowStep.created_at >= assessment.created_at,
+                )
+                .order_by(SystemWorkflowStep.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if step and step.note:
+            review_note = ReviewNote(
+                note=step.note,
+                author=step.actor_username,
+                created_at=step.created_at,
+            )
+
     return AssessmentStateResponse(
         system_id=row.id,
         assessment_id=assessment.id,
@@ -851,8 +1007,7 @@ async def _build_state(
         basis=basis,
         org_role=org_role,
         reasoning=rationale.get("reasoning"),
-        transparency=tier == "high"
-        and bool(co_transparency or is_chatbot or gen_synthetic),
+        transparency=bool(co_transparency),
         confidence_counts=conf,
         attention_count=attention,
         # No flag→question mapping exists for the ai-questionnaire.json ids, so the
@@ -865,6 +1020,7 @@ async def _build_state(
         prefill_pending=assessment.llm_status == "pending",
         prefill_failed=assessment.llm_status == "failed",
         prefill_stub=assessment.llm_status == "stub",
+        review_note=review_note,
     )
 
 
@@ -1049,10 +1205,45 @@ async def confirm_question(
                     "A comment explaining the change is required before confirming",
                 )
 
-        state.confirmed_at = datetime.now(timezone.utc)
+        state.confirmed_at = datetime.now(UTC)
         state.confirmed_by = user
         await session.commit()
-        return ConfirmResponse(question_key=question_key, confirmed=True)
+
+    # Re-solve with manual overrides so tier reflects the latest confirmed answers.
+    # Runs outside the confirm session to keep the confirm txn minimal.
+    # Uses MinIO (same path as /resolve router) so the pipeline-result format is
+    # guaranteed — classification_rationale on the row can be an Intake-era shape.
+    async with SessionLocal() as resession:
+        all_states = await _states_by_key(resession, assessment.id)
+    manual_answers: dict[str, list[str]] = {}
+    for key, st in all_states.items():
+        if st.answer_source == "manual" and st.answer:
+            try:
+                parsed = json.loads(st.answer)
+                manual_answers[key] = (
+                    parsed if isinstance(parsed, list) else [st.answer]
+                )
+            except Exception:  # noqa: BLE001
+                manual_answers[key] = [st.answer]
+    if manual_answers:
+        try:
+            result = await resolve_latest_for_system(
+                system_id, LabelOverrides(answers=manual_answers)
+            )
+        except LookupError:
+            pass  # no pipeline run yet — skip re-solve, tier stays as-is
+        else:
+            tier = label_to_tier(result.risk.label_id)
+            org_role = org_role_from_roles(result.roles)
+            async with SessionLocal() as session:
+                row = await _get_system(session, system_id)
+                row.tier = tier
+                if org_role is not None:
+                    row.org_role = org_role
+                row.basis = result.risk.explanation or tier
+                await session.commit()
+
+    return ConfirmResponse(question_key=question_key, confirmed=True)
 
 
 @router.post(
@@ -1211,7 +1402,7 @@ async def delete_comment(
             raise HTTPException(404, "Comment not found")
         if user != comment.author_username and user != _system_owner(row):
             raise HTTPException(403, "You may only delete your own comments")
-        comment.deleted_at = datetime.now(timezone.utc)
+        comment.deleted_at = datetime.now(UTC)
         await session.commit()
 
 
@@ -1261,7 +1452,7 @@ async def assign_question(
             session.add(state)
         state.assignee_username = body.assignee_username
         state.assigned_by_username = user
-        state.assigned_at = datetime.now(timezone.utc)
+        state.assigned_at = datetime.now(UTC)
         system_name = row.name
         await session.commit()
         count = (await _comment_counts(session, assessment.id)).get(question_key, 0)
@@ -1460,12 +1651,12 @@ async def issue_classification(
     _: str = Depends(require_permission(SYSTEMS_APPROVE)),
 ):
     """CO issues the final, binding risk classification. Only from pending_review;
-    the result is immutable. The only allowed tier combo is high + transparency."""
+    the result is immutable."""
     user = _current_user(request)
-    # Enforce the combo rule: transparency may only accompany 'high'.
-    if body.transparency and body.tier != "high":
+    # Transparency may accompany any tier except prohibited.
+    if body.transparency and body.tier == "prohibited":
         raise HTTPException(
-            422, "Transparency obligations may only be issued alongside 'high' risk"
+            422, "Transparency obligations cannot be issued alongside 'prohibited' risk"
         )
     if not body.confirmed:
         raise HTTPException(422, "The confirmation checkbox must be ticked to issue")
@@ -1521,7 +1712,8 @@ async def issue_classification(
             # created iff the commit succeeds, and never persisted on failure.
             # Idempotent — skip if obligations already exist (a reject→resubmit→
             # re-issue cycle must not duplicate). minimal/GPAI/prohibited tiers
-            # yield no obligations (obligations_for returns []), so this is a no-op.
+            # with no transparency flag yield no obligations (no-op); minimal/GPAI
+            # with transparency=True yield the Art. 50 chain (P-LIM/D-LIM).
             existing_obligations = (
                 await session.execute(
                     select(func.count())
@@ -1717,7 +1909,7 @@ async def start_new_assessment(
             return await open_assessment(system_id, request, background_tasks)
         # Archive the approved cycle (frozen; its states/comments stay attached).
         current.status = "inactive"
-        current.updated_at = datetime.now(timezone.utc)
+        current.updated_at = datetime.now(UTC)
         # Reset the live classification so the fresh cycle re-prefills from scratch.
         # Mirror compliance /historicize (tier=pending, workflow=draft); the other
         # fields are reset to their column defaults — basis is NOT NULL (""),
