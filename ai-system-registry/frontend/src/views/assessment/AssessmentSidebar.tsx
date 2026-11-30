@@ -93,9 +93,25 @@ export function AssessmentSidebar({
           {state.workflow_status === "approved" ? "Risk classification:" : "Preliminary risk classification:"}
         </p>
         <div className="mt-1">
+          {/* An approved cycle renders the CO-issued state.tier directly, past
+              the live-solver pending gate — a MINIMAL approval (solver fallback:
+              confidenceBand=null, no signal) must not read as still "pending"
+              (#474). Matches AssessmentStartPage's issued-first branch. */}
           <TierBadge
-            tier={classificationPending ? "pending" : (state.workflow_status === "approved" ? state.tier : (solverTier ?? state.tier))}
-            transparency={classificationPending ? false : state.transparency}
+            tier={
+              state.workflow_status === "approved"
+                ? state.tier
+                : classificationPending
+                  ? "pending"
+                  : (solverTier ?? state.tier)
+            }
+            transparency={
+              state.workflow_status === "approved"
+                ? state.transparency
+                : classificationPending
+                  ? false
+                  : state.transparency
+            }
           />
         </div>
         {state.org_role && (
