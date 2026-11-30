@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router";
 import { AlertTriangle, ChevronLeft, Save } from "lucide-react";
 import { useAssessment } from "./AssessmentApp";
 import { ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
+import { PreliminaryClassificationCard } from "./PreliminaryClassificationCard";
 import { api } from "../../api/client";
 import { isGated } from "../../config/aiQuestionnaire";
 import { cn } from "@/lib/utils";
@@ -12,7 +13,7 @@ import { cn } from "@/lib/utils";
 export default function AssessmentSubmitPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { state } = useAssessment();
+  const { state, solverResult } = useAssessment();
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -65,6 +66,19 @@ export default function AssessmentSubmitPage() {
           </span>
         </div>
       )}
+
+      {/* Preliminary (AI-generated, not final) risk classification — issue #475.
+          Tier + transparency come from the live solver (matches the start page);
+          org_role + citations from the /state snapshot. */}
+      <div className="mt-6">
+        <PreliminaryClassificationCard
+          solverResult={solverResult}
+          stateTier={state.tier}
+          stateTransparency={state.transparency}
+          orgRole={state.org_role}
+          sourceDocuments={state.source_documents}
+        />
+      </div>
 
       <p className="mt-4 text-muted-foreground">
         Once you have confirmed the assessment and submitted it to your compliance officer, the assessment will be
