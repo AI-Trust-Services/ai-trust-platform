@@ -12,7 +12,7 @@ from datetime import datetime
 
 from app.questionnaire_required import VALID_QUESTION_KEYS
 from fastapi import HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 CONFIDENCE_LEVELS = frozenset({"high", "medium", "low"})
 
@@ -216,6 +216,19 @@ class SubmitRequest(BaseModel):
 # Tiers the CO may issue.
 ISSUABLE_TIERS = frozenset({"minimal", "high", "prohibited"})
 
+# Organisation roles the CO may confirm/adjust at issue time (#498). "pending" is
+# deliberately excluded — issuing a final classification must land a concrete role.
+ISSUABLE_ROLES = frozenset(
+    {
+        "provider",
+        "deployer",
+        "both",
+        "importer",
+        "distributor",
+        "authorised_representative",
+    }
+)
+
 
 class IssueRequest(BaseModel):
     """CO issues the final, binding risk classification."""
@@ -223,6 +236,13 @@ class IssueRequest(BaseModel):
     tier: str
     # Transparency obligations (Art. 50) may accompany any tier except prohibited.
     transparency: bool = False
+    # Org role the CO confirms/adjusts at issue time (#498). None = don't change
+    # the role resolved by the prefill solver (handler keeps row.org_role).
+    org_role: str | None = None
+    # #481: the CO's per-question answer edits (deltas), session-local on the client
+    # and recorded into the co_issued dossier bundle for audit traceability. The
+    # binding labels still come from tier/org_role/transparency above (manual wins).
+    co_answers: dict[str, list[str]] = Field(default_factory=dict)
     note: str | None = None
     confirmed: bool = False
 
@@ -231,6 +251,15 @@ class IssueRequest(BaseModel):
     def _valid_tier(cls, v: str) -> str:
         if v not in ISSUABLE_TIERS:
             raise ValueError(f"Tier '{v}' is not issuable by the compliance officer")
+        return v
+
+    @field_validator("org_role")
+    @classmethod
+    def _valid_org_role(cls, v: str | None) -> str | None:
+        if v is not None and v not in ISSUABLE_ROLES:
+            raise ValueError(
+                f"Org role '{v}' is not issuable by the compliance officer"
+            )
         return v
 
 

@@ -1542,11 +1542,17 @@ async def issue_classification(
         row.basis = f"Risk classification issued by compliance officer {user}."
         row.workflow_status = "approved"
         row.assignee_username = None
+        # #498: the CO may confirm/adjust the org role on the issue page. An explicit
+        # role wins over whatever the prefill solver resolved; when the CO sends none,
+        # the solver-resolved role on the row is kept.
+        if body.org_role:
+            row.org_role = body.org_role
         # org_role stays "pending" until an assessment resolves it (normally set by
         # the prefill classifier). If it never resolved — e.g. the classifier returned
-        # no role — fall back to the conservative EU AI Act default so a *completed*
-        # classification always carries a concrete role, never "pending", and still
-        # generates its governance chain below (provider = the broadest obligation set).
+        # no role, and the CO didn't set one either — fall back to the conservative
+        # EU AI Act default so a *completed* classification always carries a concrete
+        # role, never "pending", and still generates its governance chain below
+        # (provider = the broadest obligation set).
         if row.org_role == "pending":
             row.org_role = "provider"
         assessment = await _current_assessment(session, system_id)
@@ -1612,6 +1618,10 @@ async def issue_classification(
             "assessment_sources": row.assessment_sources,
             "issued_by": user,
             "note": body.note,
+            # #481: the CO's per-question answer edits (deltas) that drove the
+            # resolver preview — recorded for audit traceability ("CO changed these
+            # answers → issued these labels"). Empty dict when the CO made no edits.
+            "co_answers": body.co_answers,
         }
         await session.commit()
         row = await _get_system(session, system_id)
