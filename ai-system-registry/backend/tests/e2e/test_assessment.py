@@ -1375,6 +1375,52 @@ async def test_issue_coerces_pending_org_role_to_provider(client: httpx.AsyncCli
 
 
 @pytest.mark.asyncio
+async def test_issue_persists_co_chosen_org_role(client: httpx.AsyncClient):
+    """#498: the CO may confirm/adjust the organisation role on the issue page. An
+    explicit role in the issue body wins over whatever prefill resolved and is
+    persisted on both the live row and the frozen assessment snapshot."""
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models.ai_system import AISystem
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    system_id = await _submit_as_owner(client)
+    # Prefill resolved some role; the CO overrides it to deployer at issue time.
+    async with AsyncSession(engine) as s:
+        row = await s.get(AISystem, system_id)
+        row.org_role = "provider"
+        await s.commit()
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={
+            "tier": "high",
+            "transparency": True,
+            "org_role": "deployer",
+            "confirmed": True,
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["org_role"] == "deployer"
+
+    async with AsyncSession(engine) as s:
+        row = await s.get(AISystem, system_id)
+        assert row.org_role == "deployer", "CO's role choice must win over prefill"
+
+
+@pytest.mark.asyncio
+async def test_issue_rejects_invalid_org_role(client: httpx.AsyncClient):
+    """#498: an org role outside ISSUABLE_ROLES is rejected by schema validation."""
+    system_id = await _submit_as_owner(client)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "org_role": "overlord", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
 async def test_issue_minimal_tier_generates_no_obligations(
     client: httpx.AsyncClient,
 ):
