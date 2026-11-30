@@ -57,6 +57,18 @@ class Assessment(Base):
     assessment_sources: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     classification_rationale: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
+    # #481 — Compliance-Officer draft answer overrides for THIS cycle (map
+    # {question_key: [values]}). Non-destructive: the owner's submitted answers stay
+    # in question_states.answer; these are the CO's in-review adjustments, persisted
+    # server-side so they survive leaving and returning to the review (like the
+    # owner's autosaved answers). Applied at /issue, recorded in the co_issued dossier.
+    co_draft_answers: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
+    # #481 — the CO's covering comment recorded at /issue, snapshotted per cycle so a
+    # read-only "issued classification" view can show it (it also lives in the
+    # workflow audit trail + co_issued dossier).
+    co_issued_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     # Tracks whether the AI prefill pipeline is running in the background.
     # "pending" = pipeline running; null = done (or not started); "failed" = errored.
     llm_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
