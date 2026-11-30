@@ -1354,6 +1354,58 @@ async def test_co_answers_persist_confirmed_keys(client: httpx.AsyncClient):
     assert sorted(r.json()["co_confirmed_keys"]) == sorted(keys)
 
 
+@pytest.mark.asyncio
+async def test_reject_clears_co_review_progress(client: httpx.AsyncClient):
+    """#498 — a CO reject voids the review of this submission: the confirm progress
+    and in-review answer overrides are cleared, so after the owner resubmits the CO
+    must confirm the revised answers again before the issue gate opens."""
+    system_id = await _submit_as_owner(client)
+    # CO records a draft override + confirms every question, then bounces it back.
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {"Scope_1": ["YES"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/reject",
+        json={"note": "please revise"},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # Both maps are cleared on reject.
+    st = (
+        await client.get(f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO))
+    ).json()
+    assert st["co_confirmed_keys"] == []
+    assert st["co_draft_answers"] == {}
+    # Owner resubmits (answers unchanged → still owner-confirmed).
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # Issuing is blocked again until the CO re-confirms the resubmitted answers.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+
 # ── R2-2: issuing a classification generates obligations + requirements ──────
 
 

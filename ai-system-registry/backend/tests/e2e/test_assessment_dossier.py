@@ -572,6 +572,17 @@ async def test_co_issued_bundle_reflects_resubmitted_answers(client: httpx.Async
     )
     assert r.status_code == 200, r.text
 
+    # #498 — a reject clears the CO's confirm progress, so the resubmitted answers
+    # must be freshly CO-confirmed before issuing.
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS)},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "high", "transparency": True, "confirmed": True},

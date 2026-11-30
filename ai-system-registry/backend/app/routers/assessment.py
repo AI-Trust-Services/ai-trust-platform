@@ -1798,6 +1798,13 @@ async def reject_assessment(
         assessment = await _current_assessment(session, system_id)
         if assessment is not None:
             assessment.status = "returned"
+            # #498 — a reject voids the CO's review of THIS submission. Clear the
+            # confirm progress and in-review answer overrides so the resubmitted
+            # answers must be freshly reviewed before issuing: otherwise the issue
+            # gate would still see the stale confirmations and pass without the CO
+            # re-reviewing the revised answers, and old overrides could mask them.
+            assessment.co_confirmed_keys = None
+            assessment.co_draft_answers = None
         session.add(
             SystemWorkflowStep(
                 id=new_id("SWS"),
