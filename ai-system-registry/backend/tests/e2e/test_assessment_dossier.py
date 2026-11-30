@@ -429,6 +429,16 @@ async def _confirm_all_and_submit(client: httpx.AsyncClient, system_id: str) -> 
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
+    # #498 — the CO must confirm every question before issuing. Confirming all keys is
+    # safe (the gate only requires non-gated keys); persisted via the autosave route.
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS)},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
 
 
 @pytest.mark.asyncio

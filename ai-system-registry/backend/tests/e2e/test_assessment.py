@@ -1084,9 +1084,26 @@ async def _submit_as_owner(client: httpx.AsyncClient) -> str:
     return system_id
 
 
+async def _co_confirm_all(
+    client: httpx.AsyncClient, system_id: str, user: str = _CO
+) -> None:
+    """CO confirms every question — the #498 issue gate. Confirming all keys is safe:
+    the gate only requires every non-gated key to be confirmed, so extra (gated) keys
+    are ignored. Persisted via the co-answers autosave endpoint."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS)},
+        headers=_hdr(user),
+    )
+    assert r.status_code == 200, r.text
+
+
 @pytest.mark.asyncio
 async def test_co_issue_sets_approved_and_immutable(client: httpx.AsyncClient):
     system_id = await _submit_as_owner(client)
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "high", "transparency": True, "confirmed": True},
@@ -1283,6 +1300,7 @@ async def test_issue_without_assigned_co_allows_any_approver(client: httpx.Async
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "high", "transparency": True, "confirmed": True},
@@ -1290,6 +1308,50 @@ async def test_issue_without_assigned_co_allows_any_approver(client: httpx.Async
     )
     assert r.status_code == 200, r.text
     assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_co_issue_blocked_until_all_confirmed(client: httpx.AsyncClient):
+    """#498 — the CO must confirm every (non-gated) question before issuing. Mirrors
+    the owner's submit gate: issuing without full CO confirmation is 422; once the CO
+    has confirmed all, the issue succeeds."""
+    system_id = await _submit_as_owner(client)
+    # No CO confirmations yet → 422 even with a valid tier + checkbox.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+    assert "confirm" in r.json()["detail"].lower()
+    # Confirm all → issue now succeeds.
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_co_answers_persist_confirmed_keys(client: httpx.AsyncClient):
+    """#498 — the co-answers autosave persists the CO's confirm progress, and
+    GET /state surfaces it as co_confirmed_keys (so the sidebar re-seeds on reload)."""
+    system_id = await _submit_as_owner(client)
+    r0 = await client.get(
+        f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO)
+    )
+    keys = [q["question_key"] for q in r0.json()["questions"]][:2]
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.get(f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO))
+    assert sorted(r.json()["co_confirmed_keys"]) == sorted(keys)
 
 
 # ── R2-2: issuing a classification generates obligations + requirements ──────
@@ -1329,6 +1391,7 @@ async def test_issue_high_tier_generates_obligations_and_requirements(
     in the same transaction as the approve."""
     system_id = await _submit_as_owner(client)
     assert await _count_governance(system_id) == (0, 0)  # none before issue
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "high", "transparency": True, "confirmed": True},
@@ -1358,6 +1421,7 @@ async def test_issue_coerces_pending_org_role_to_provider(client: httpx.AsyncCli
         row.org_role = "pending"
         await s.commit()
 
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "high", "transparency": True, "confirmed": True},
@@ -1390,6 +1454,7 @@ async def test_issue_persists_co_chosen_org_role(client: httpx.AsyncClient):
         row.org_role = "provider"
         await s.commit()
 
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={
@@ -1471,6 +1536,7 @@ async def test_issue_note_snapshotted_and_surfaced_in_state(client: httpx.AsyncC
     """#481: the CO's covering comment at /issue is snapshotted on the cycle and
     returned by GET /state so the read-only issued view can show it."""
     system_id = await _submit_as_owner(client)
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={
@@ -1498,6 +1564,7 @@ async def test_issue_minimal_tier_generates_no_obligations(
     """A minimal-risk classification has no EU AI Act obligations — generation is a
     no-op (not an error)."""
     system_id = await _submit_as_owner(client)
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "minimal", "confirmed": True},
@@ -1558,6 +1625,8 @@ async def test_state_has_qualifying_comment_tracks_change_gate(
 
 
 async def _issue_as_co(client: httpx.AsyncClient, system_id: str, tier: str = "high"):
+    # #498 — the CO must confirm every question before issuing.
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": tier, "transparency": tier == "high", "confirmed": True},
