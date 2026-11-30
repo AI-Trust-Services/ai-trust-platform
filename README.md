@@ -60,7 +60,7 @@ Browser
             ├─ compliance          — assessments, obligations, requirements, evidence
             ├─ overview            — compliance posture dashboard and landing page
             ├─ audit               — immutable audit trail query UI
-            ├─ users / iam         — user management, role assignment
+            ├─ users               — user management, role assignment
             ├─ admin               — SMTP, branding, LLM provider, external API
             └─ … (document-indexing, cognee-eval, monitoring [off], alerts [off], dta [off], ai-test-bed [off])
                  │
