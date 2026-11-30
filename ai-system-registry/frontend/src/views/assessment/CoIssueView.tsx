@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
-import { Save, XCircle } from "lucide-react";
+import { Save, XCircle, ChevronDown } from "lucide-react";
 import { useAssessment } from "./AssessmentApp";
 import { api } from "../../api/client";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,40 @@ const ROLE_OPTIONS: { value: string; label: string }[] = [
   { value: "distributor", label: "Distributor" },
   { value: "authorised_representative", label: "Authorised representative" },
 ];
+
+/** Native <select> restyled to the design's single chevron-down (not the browser's
+ * default double-arrow): appearance-none hides the native indicator and a lucide
+ * ChevronDown is overlaid on the right. Kept as a native select so the empty-string
+ * placeholder sentinel + onChange/value flow are unchanged. */
+function IssueSelect({
+  value,
+  onChange,
+  disabled,
+  children,
+}: {
+  value: string;
+  onChange: (e: ChangeEvent<HTMLSelectElement>) => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="relative mt-2 w-full max-w-sm">
+      <select
+        className={cn(
+          "h-10 w-full appearance-none rounded-md border border-border bg-background py-2 pl-3 pr-9 text-sm",
+          "focus:outline-none focus:ring-2 focus:ring-ring",
+          disabled && "cursor-not-allowed opacity-60",
+        )}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+      >
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+    </div>
+  );
+}
 
 /** #348 / #498 — Compliance Officer "Issue a Risk Classification" end view. */
 export default function CoIssueView() {
@@ -119,9 +153,6 @@ export default function CoIssueView() {
     }
   };
 
-  const selectCls =
-    "mt-2 w-full max-w-sm rounded-md border border-border bg-background p-2 text-sm";
-
   // #481 — once issued, this screen becomes a read-only record of the final
   // classification (selection + the CO's comment), reachable via the "View issued
   // classification" button on the review page. Works for the live approved cycle and
@@ -207,8 +238,7 @@ export default function CoIssueView() {
         <label className="mt-5 block text-sm font-medium">
           Confirm the organization&rsquo;s role <span className="text-[var(--danger-fg)]">*</span>
         </label>
-        <select
-          className={selectCls}
+        <IssueSelect
           value={orgRole}
           onChange={(e) => {
             setRoleTouched(true);
@@ -221,14 +251,13 @@ export default function CoIssueView() {
               {o.label}
             </option>
           ))}
-        </select>
+        </IssueSelect>
 
         {/* Risk classification — required */}
         <label className="mt-5 block text-sm font-medium">
           Select a final risk classification to issue: <span className="text-[var(--danger-fg)]">*</span>
         </label>
-        <select
-          className={selectCls}
+        <IssueSelect
           value={tier}
           onChange={(e) => {
             setCoTouched(true);
@@ -242,12 +271,11 @@ export default function CoIssueView() {
               {o.label}
             </option>
           ))}
-        </select>
+        </IssueSelect>
 
         {/* Transparency obligations (Art. 50) — optional, not available for prohibited */}
         <label className="mt-5 block text-sm font-medium">Add transparency obligations (Optional)</label>
-        <select
-          className={cn(selectCls, !transparencyAllowed && "opacity-60")}
+        <IssueSelect
           value={transparencyAllowed && transparency ? "transparency" : "none"}
           disabled={!transparencyAllowed}
           onChange={(e) => {
@@ -257,7 +285,7 @@ export default function CoIssueView() {
         >
           <option value="none">No transparency obligations</option>
           <option value="transparency">Transparency Obligations</option>
-        </select>
+        </IssueSelect>
         {!transparencyAllowed && tier === "prohibited" && (
           <p className="mt-1 text-xs text-muted-foreground">
             Transparency obligations cannot be issued alongside a prohibited practice.

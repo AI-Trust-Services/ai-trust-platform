@@ -131,7 +131,7 @@ export function SolverPanel({ solverResult, pending, heading, role }: SolverPane
               className={
                 "rounded-md border px-3 py-2 text-center text-sm break-words hyphens-auto " +
                 (solverResult.transparency?.result
-                  ? "border-[#d97706] font-semibold text-[#d97706]"
+                  ? "border-[#6d28d9] font-semibold text-[#6d28d9]"
                   : "border-border text-muted-foreground")
               }
             >
