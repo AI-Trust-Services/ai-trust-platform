@@ -144,7 +144,11 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 | `POST` | `/v1/systems/{id}/reclassify` | Re-run classifier |
 | `POST` | `/v1/systems/{id}/questionnaire-llm-run` | Trigger LLM questionnaire pipeline |
 | `POST` | `/v1/systems/{id}/assessment/open` | Open/prefill an assessment cycle |
+| `POST` | `/v1/systems/{id}/assessment/finalize` | Finalize (all questions confirmed) |
 | `POST` | `/v1/systems/{id}/assessment/submit` | Submit assessment to CO |
+| `POST` | `/v1/systems/{id}/assessment/issue` | CO issues the assessment (from under_review) |
+| `POST` | `/v1/systems/{id}/assessment/reject` | CO rejects the assessment |
+| `POST` | `/v1/systems/{id}/assessment/start-new` | Start a new assessment cycle (supersedes current) |
 | `GET` | `/v1/me/systems` | Systems owned by the calling user |
 | `GET` | `/v1/me/open-tasks` | Open questionnaire tasks for the calling user |
 | `POST` | `/v1/classify/evaluate` | Side-effect-free classification (AI test bed) |
@@ -165,13 +169,18 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/v1/assessments` | Create assessment (auto-generates obligations + requirements) |
+| `POST` | `/v1/assessments/{id}/advance-from-classification` | Move assessment out of questionnaire_pending to draft |
 | `POST` | `/v1/assessments/{id}/submit` | Submit for CO review |
 | `POST` | `/v1/assessments/{id}/approve` | CO approves |
+| `POST` | `/v1/assessments/{id}/reopen` | Reopen an approved assessment |
+| `POST` | `/v1/assessments/{id}/abort` | Abort an assessment |
+| `POST` | `/v1/assessments/{id}/historicize` | Mark assessment as inactive (archived) |
 | `GET` | `/v1/obligations` | List obligations |
 | `GET` | `/v1/requirements` | List requirements |
 | `POST` | `/v1/evidence` | Upload evidence (multipart, links to requirements) |
 | `POST` | `/v1/evidence/{id}/approve` | Approve evidence (triggers cascade) |
 | `POST` | `/v1/evidence/{id}/reject` | Reject evidence (triggers cascade) |
+| `GET` | `/v1/evidence/{id}/versions` | List version history of an evidence file |
 | `GET` | `/v1/evidence/{id}/download-url` | Presigned MinIO download URL |
 
 ### 2.3 Overview / Landing Zone (`overview/`)
@@ -188,7 +197,7 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 
 **Purpose:** Immutable, queryable record of all significant platform actions.
 
-**Instrumented actions:** `system.registered`, `system.deleted`, `system.reclassified`, `assessment.created`, `assessment.submitted`, `assessment.approved`, `assessment.deleted`, `evidence.uploaded`, `evidence.approved`, `evidence.rejected`, `evidence.deleted`.
+**Instrumented actions:** `system.registered`, `system.imported`, `system.deleted`, `system.reclassified`, `assessment.created`, `assessment.submitted`, `assessment.approved`, `assessment.aborted`, `assessment.aborted_under_review`, `assessment.historicized`, `assessment.deleted`, `evidence.uploaded`, `evidence.approved`, `evidence.rejected`, `evidence.deleted`.
 
 **Data flow:** `log_audit_event()` → `AuditEvent` row committed atomically with the business action → `audit-flush-worker` batch-inserts into ClickHouse every 5 s → ClickHouse two-tier storage (hot: local disk < 7 days; cold: MinIO, auto-moved; never deleted).
 
@@ -196,9 +205,10 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 |---|---|---|
 | `GET` | `/v1/events` | Paginated event list with filters |
 | `GET` | `/v1/events/{id}` | Event detail including `changes` dict |
+| `GET` | `/v1/systems` | List AI systems that have audit events |
 | `GET` | `/v1/stats` | KPI counts with trend vs. previous window |
 
-### 2.5 Users and IAM (`users/`)
+### 2.5 Users (`users/`)
 
 **Purpose:** User management and role assignment backed by Keycloak + OpenFGA.
 
@@ -305,13 +315,14 @@ ai_systems (SYS-XXXXXXXX)
 ├── tier: prohibited | gpai-systemic | gpai-standard | high |
 │         transparency | minimal_no | pending
 ├── org_role: provider | deployer | both | importer | distributor
-├── lifecycle: development | testing | prod_ready | service | updated | discontinued
+├── lifecycle: development | testing | prod_ready | market | service | updated | decommissioned
 ├── workflow_status: draft | business_pending | technical_pending |
-│                    pending_review | info_requested | approved | rejected
+│                    pending_review | info_requested | approved | rejected |
+│                    returned
 ├── compliance (float 0–100, auto-recalculated)
 ├── business_owners (array of usernames)
 ├── is_gpai, training_compute_flops (GPAI classification inputs)
-├── is_chatbot, generates_synthetic_content (limited-risk inputs)
+├── is_chatbot, generates_synthetic_content (transparency-tier inputs)
 ├── co_issued_transparency (Art. 50 flag for high-risk systems)
 ├── 8 × Art. 5 prohibited-practice flags
 ├── 9 × Annex III high-risk area flags
@@ -320,8 +331,8 @@ ai_systems (SYS-XXXXXXXX)
 
 assessments (ASS-XXXXXXXX)
 ├── id, ai_system_id, framework_id
-├── status: draft | submitted | pending_review | under_review |
-│           returned | approved | inactive
+├── status: questionnaire_pending | draft | submitted | pending_review |
+│           under_review | returned | approved | inactive
 ├── tier (snapshot at approval)
 ├── llm_status: pending | null | failed
 ├── is_chatbot, generates_synthetic_content (snapshotted at issue)
@@ -339,7 +350,7 @@ requirements (REQ-)
 
 evidence (EVD-)
 ├── requirement_ids (M2M via evidence_requirements)
-├── status: draft | submitted | approved | rejected | expired
+├── status: awaiting_review | approved | rejected | expired
 ├── minio_key, filename, evidence_type, validity_until
 └── version_label (versioned via evidence_versions)
 
@@ -394,7 +405,7 @@ Evidence approved
 1. **User** (AI Engineer or Business Owner) opens the registration form or AI-assisted chat.
 2. **System** collects: name, purpose, lifecycle, planned rollout date, deployment country, Git repository URL.
 3. **If AI-assisted:** conversational LLM extracts fields; engineer fills technical flags (Art. 5, Annex III, GPAI, transparency).
-4. **Classifier** (`classifier.py`) applies the 4-tier waterfall deterministically:
+4. **Classifier** (`classifier.py`) applies the waterfall deterministically:
    - Art. 5 flags → `prohibited`
    - GPAI + compute ≥ 10²⁵ FLOPs → `gpai-systemic`
    - GPAI + compute < 10²⁵ FLOPs → `gpai-standard`
@@ -411,10 +422,12 @@ Evidence approved
       Assessment status: draft
 
 [2] Owner opens assessment cycle (POST /assessment/open)
+      Assessment status: questionnaire_pending (while LLM prefill runs)
       LLM prefill pipeline runs in background:
         - Questionnaire pipeline answers all questions from indexed documents
         - Classification pipeline derives risk/role labels from answers
         - question_states seeded with AI-prefilled answers + confidence
+      Assessment status: draft (once prefill completes or is skipped)
 
 [3] Owner reviews and confirms questions
       Each question: Review AI answer → optionally edit → confirm
@@ -433,7 +446,11 @@ Evidence approved
         tier/org_role/classification snapshotted onto assessment row
         AuditEvent: assessment.approved
         ai_systems.compliance recalculated
-      Decision B — Reject evidence or request info (POST /evidence/{id}/reject):
+      Decision B — Return to owner (POST /return):
+        Assessment status: returned
+        System workflow_status: returned
+        Owner must address CO comments and re-submit
+      Decision C — Reject evidence (POST /evidence/{id}/reject):
         Evidence status: rejected
         Cascade recalculates scores
 
@@ -441,6 +458,10 @@ Evidence approved
       CO uploads evidence files (POST /evidence, links to requirement_ids)
       CO approves evidence (POST /evidence/{id}/approve)
       Cascade: requirement → obligation → assessment score → ai_systems.compliance
+
+[7] Reclassification / archiving
+      A new assessment cycle supersedes the previous one
+      Previous cycle: status = inactive (kept for audit, excluded from score)
 ```
 
 ### 4.3 Evidence Management
@@ -632,12 +653,12 @@ All credentials are stored in a Kubernetes Secret `ai-trust-env` created by `k8s
 | Auth | `KEYCLOAK_*`, `APP_ADMIN_USERNAME`, `APP_ADMIN_PASSWORD`, `OAUTH2_PROXY_COOKIE_SECRET` |
 | LLM (Thalamus) | `THALAMUS_BASE_URL`, `THALAMUS_BEARER_TOKEN`, `THALAMUS_MODEL`, `THALAMUS_VISION_MODEL`, `THALAMUS_EMBEDDING_MODEL` |
 | Document indexing | `EMBED_MODEL` (default `intfloat/multilingual-e5-small`, 384-dim), `EMBEDDING_DIM` |
-| Compliance Advisor | `ADVISOR_TRACING` (`false`), `ADVISOR_REQUEST_LIMIT`, `ADVISOR_TOKEN_LIMIT`, `ADVISOR_TIMEOUT_SECONDS`, `COGNEE_BACKEND_URL`, `INDEXING_BACKEND_URL` |
+| Compliance Advisor | `ADVISOR_TRACING` (`false`), `ADVISOR_TOOL_CALLS_LIMIT` (`10`), `ADVISOR_REQUEST_LIMIT`, `ADVISOR_TOKEN_LIMIT`, `ADVISOR_TIMEOUT_SECONDS`, `COGNEE_BACKEND_URL`, `INDEXING_BACKEND_URL` |
 | Langfuse | `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` |
 | cognee-eval | `COGNEE_READONLY` (`true`), `COGNEE_GRAPH_TAG` (digest-pinned snapshot ref) |
 | Tenancy | `TENANCY_MODE` (`single` or `jwt`) |
 | External API | `EXTERNAL_API_TOKEN`, `EXTERNAL_API_SERVICE_PRINCIPAL` |
-| Batch import | `ENABLE_BATCH_IMPORT` (`false`) |
+| Batch import | `ENABLE_BATCH_IMPORT` (`false`) — enables the bulk AI system import endpoint (`POST /v1/intake/batch`); off by default |
 
 ---
 
@@ -686,6 +707,7 @@ All significant actions are logged to an immutable ClickHouse table (`otel.audit
 |---|---|
 | `single` (default) | One organisation. All data in the `public` Postgres schema. |
 | `jwt` | Multi-tenant. Tenant resolved from OIDC claim `tenant_id`. Schema-per-tenant Postgres, per-tenant ClickHouse DB, per-tenant MinIO prefix (`t/<tenant>/`). Fail-closed: no valid tenant → 401. |
+| `header` | Tenant resolved from an upstream-injected `X-Tenant-Id` header. **Only safe behind a trusted proxy** that sets and strips the header — never expose directly to clients. |
 
 Schema-per-tenant means one tenant's queries cannot inadvertently read another tenant's data. See [docs/tenancy-model.md](tenancy-model.md) for the full model.
 
@@ -829,4 +851,4 @@ When `org_role = "both"`, the platform generates the **union** of provider and d
 | **Thalamus** | The platform's default OpenAI-compatible LLM inference backend; also used for embeddings (`THALAMUS_EMBEDDING_MODEL`) |
 | **Tier** | The EU AI Act risk classification assigned to an AI system: `prohibited`, `gpai-systemic`, `gpai-standard`, `high`, `transparency`, `minimal_no`, `pending` |
 | **Waterfall** | The sequential classifier logic: each tier is checked from highest risk down; classification stops at the first match |
-| **Workflow status** | The lifecycle state of an AI system: draft, business_pending, technical_pending, pending_review, info_requested, approved, rejected |
+| **Workflow status** | The lifecycle state of an AI system: draft, business_pending, technical_pending, pending_review, info_requested, approved, rejected, returned |
