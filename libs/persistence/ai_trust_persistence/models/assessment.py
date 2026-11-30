@@ -69,6 +69,13 @@ class Assessment(Base):
     # workflow audit trail + co_issued dossier).
     co_issued_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # #498 — the question_keys the Compliance Officer has explicitly confirmed during
+    # review of THIS (locked) cycle. The CO must confirm every non-gated question
+    # before issuing — the issue gate mirrors the owner's submit gate. Persisted so
+    # the CO's confirm progress survives leaving/returning the review (like
+    # co_draft_answers); empty/NULL for the owner/contributor flow.
+    co_confirmed_keys: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+
     # Tracks whether the AI prefill pipeline is running in the background.
     # "pending" = pipeline running; null = done (or not started); "failed" = errored.
     llm_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
