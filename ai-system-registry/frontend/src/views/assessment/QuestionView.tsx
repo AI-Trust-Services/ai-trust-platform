@@ -185,9 +185,19 @@ export default function QuestionView() {
     busy || !canEdit || (changedFromAi && !hasQualifyingComment);
 
   useEffect(() => {
-    // A CO-freshly-unlocked question has no real stored answer — start it blank.
-    setAnswer(freshlyUnlockedForCo ? "" : (qState?.answer ?? ""));
-  }, [qState?.answer, questionKey, freshlyUnlockedForCo]);
+    // In CO review mode a persisted override (e.g. an edited DESCRIPTIVE answer)
+    // must win over the owner's submitted answer — otherwise returning to the
+    // question shows the owner's text and blurring overwrites the saved CO draft
+    // (#481). A CO-freshly-unlocked question has no real stored answer → blank.
+    const override = coReviewMode && questionKey ? coOverrides[questionKey] : undefined;
+    setAnswer(
+      override
+        ? (override[0] ?? "")
+        : freshlyUnlockedForCo
+          ? ""
+          : (qState?.answer ?? ""),
+    );
+  }, [qState?.answer, questionKey, freshlyUnlockedForCo, coReviewMode, coOverrides]);
 
   useEffect(() => {
     if (!id || !questionKey) return;

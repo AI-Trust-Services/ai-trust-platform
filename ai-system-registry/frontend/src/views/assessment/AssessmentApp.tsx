@@ -253,9 +253,25 @@ export default function AssessmentApp() {
     }
   }, [id]);
 
+  // #498 — serialize CO autosaves through a single promise chain so overlapping
+  // edits/confirmations cannot commit out of order (each PUT replaces both maps
+  // wholesale, so an older request landing last would otherwise clobber newer
+  // progress). Every link reads the latest refs at send time, so the chain always
+  // persists the freshest state and naturally coalesces rapid changes.
+  const coSaveChain = useRef<Promise<unknown>>(Promise.resolve());
+  const queueCoSave = useCallback(() => {
+    if (!id) return;
+    coSaveChain.current = coSaveChain.current
+      .catch(() => {})
+      .then(() =>
+        api.saveCoAnswers(id, coOverridesRef.current, coConfirmedRef.current),
+      )
+      .catch(() => {}); // best-effort — keep the chain alive on a failed save
+  }, [id]);
+
   // Set a CO override and immediately re-solve with the fresh map. Writing the ref
   // before the fetch keeps it from reading a stale value (state update is async).
-  // Also autosaves server-side (best-effort) so the edits survive leaving/returning.
+  // Also autosaves server-side (serialized, best-effort) so edits survive leaving.
   // #498 — a changed answer reverts its CO confirmation (owner-flow semantics): the
   // CO must re-confirm after editing, keeping the issue gate honest.
   const setCoOverride = useCallback(
@@ -267,13 +283,13 @@ export default function AssessmentApp() {
       coConfirmedRef.current = nextConfirmed;
       setCoConfirmed(nextConfirmed);
       void fetchSolverResult();
-      if (id) void api.saveCoAnswers(id, next, nextConfirmed).catch(() => {});
+      queueCoSave();
     },
-    [fetchSolverResult, id],
+    [fetchSolverResult, queueCoSave],
   );
 
   // #498 — confirm/unconfirm a question as the CO. Mirrors the server set, autosaves
-  // (best-effort) and re-solves so the preliminary classification updates everywhere.
+  // (serialized, best-effort) and re-solves so the preliminary classification updates.
   const toggleCoConfirm = useCallback(
     (questionKey: string, confirmed: boolean) => {
       const base = coConfirmedRef.current.filter((k) => k !== questionKey);
@@ -281,9 +297,9 @@ export default function AssessmentApp() {
       coConfirmedRef.current = next;
       setCoConfirmed(next);
       void fetchSolverResult();
-      if (id) void api.saveCoAnswers(id, coOverridesRef.current, next).catch(() => {});
+      queueCoSave();
     },
-    [fetchSolverResult, id],
+    [fetchSolverResult, queueCoSave],
   );
 
   // Seed the CO overrides from the server-persisted draft once, when state first
@@ -291,7 +307,19 @@ export default function AssessmentApp() {
   // clobber local edits already made this session.
   const coSeeded = useRef(false);
   useEffect(() => {
-    if (coSeeded.current || !state) return;
+    // Only a live CO review consumes these fields. GET /state returns
+    // co_draft_answers/co_confirmed_keys to every caller, so without this guard an
+    // owner (after a reject) or anyone viewing the locked cycle would get the CO's
+    // overrides overlaid onto navigation, gating, counts and the finalize gate —
+    // even though the backend evaluates the owner's own answers (#498).
+    if (
+      coSeeded.current ||
+      !state ||
+      viewAssessmentId ||
+      !can("systems:approve") ||
+      state.status_label !== "locked"
+    )
+      return;
     if (Object.keys(coOverridesRef.current).length || coConfirmedRef.current.length) {
       coSeeded.current = true; // local edits exist — don't overwrite from server
       return;
