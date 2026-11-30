@@ -205,6 +205,13 @@ class AssessmentStateResponse(BaseModel):
     # so answers are placeholder "not enough information" and not real analysis — the
     # client shows a "contact your administrator" banner.
     prefill_stub: bool = False
+    # #481 — the CO's persisted in-review answer overrides for this cycle
+    # ({question_key: [values]}). Empty for the owner/contributor view. The frontend
+    # re-seeds the CO's working selection from this on load.
+    co_draft_answers: dict[str, list[str]] = Field(default_factory=dict)
+    # #481 — the CO's covering comment recorded at /issue (per-cycle); surfaced in the
+    # read-only issued-classification view. None until issued.
+    co_issued_note: str | None = None
 
 
 class SubmitRequest(BaseModel):
@@ -261,6 +268,13 @@ class IssueRequest(BaseModel):
                 f"Org role '{v}' is not issuable by the compliance officer"
             )
         return v
+
+
+class CoDraftAnswersRequest(BaseModel):
+    """CO autosave of in-review answer overrides for the current (locked) cycle.
+    Non-destructive — replaces Assessment.co_draft_answers, never question_states."""
+
+    answers: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class RejectRequest(BaseModel):
