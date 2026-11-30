@@ -35,6 +35,7 @@ export function AssessmentSidebar({
   locked = false,
   basePath,
   currentAnswers,
+  classificationPending,
 }: {
   state: AssessmentState;
   activeQuestionKey?: string;
@@ -43,6 +44,7 @@ export function AssessmentSidebar({
   locked?: boolean;
   basePath: string;
   currentAnswers: Record<string, string | null>;
+  classificationPending: boolean;
 }) {
   const { id } = useParams();
   const stateByKey = useMemo(
@@ -86,7 +88,10 @@ export function AssessmentSidebar({
         </Link>
         <p className="mt-2 text-xs text-muted-foreground">Preliminary risk classification:</p>
         <div className="mt-1">
-          <TierBadge tier={state.tier} transparency={state.transparency} />
+          <TierBadge
+            tier={classificationPending ? "pending" : state.tier}
+            transparency={classificationPending ? false : state.transparency}
+          />
         </div>
         {state.org_role && (
           <p className="mt-2 text-xs text-muted-foreground">

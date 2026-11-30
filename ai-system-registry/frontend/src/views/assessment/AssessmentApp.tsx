@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { usePermissions } from "../../hooks/usePermissions";
 import { isGated, isMultiselect, QUESTION_DEF_BY_ID } from "../../config/aiQuestionnaire";
 import { AssessmentSidebar, ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
+import { hasClassificationSignal } from "./SolverPanel";
 import { ComplianceAdvisor } from "./ComplianceAdvisor";
 import { ASSESSMENT_SECTIONS } from "./AssessmentSidebar";
 
@@ -323,6 +324,7 @@ export default function AssessmentApp() {
             locked={!state.editable}
             basePath={basePath}
             currentAnswers={currentAnswers}
+            classificationPending={state.prefill_pending || !solverResult || !hasClassificationSignal(solverResult)}
           />
           {/* When the advisor is expanded it covers the whole middle region
               (everything right of the question-list sidebar), so hide main. */}
