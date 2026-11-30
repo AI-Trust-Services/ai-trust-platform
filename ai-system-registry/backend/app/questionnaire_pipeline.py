@@ -437,7 +437,9 @@ async def run_questionnaire_pipeline(
 
     # 3. Build evidence — registration data (always) + RAG documents (best-effort).
     registration_evidence = _system_evidence(row)
-    rag_chunks = await _retrieve_rag_documents(system_id, username, version_ids=version_ids)
+    rag_chunks = await _retrieve_rag_documents(
+        system_id, username, version_ids=version_ids
+    )
     if rag_chunks:
         logger.info(
             "questionnaire_pipeline.rag_retrieved",

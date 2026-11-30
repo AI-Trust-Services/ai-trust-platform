@@ -264,9 +264,7 @@ async def test_reopen_does_not_create_a_second_dossier(client: httpx.AsyncClient
 
 
 @pytest.mark.asyncio
-async def test_open_fails_when_dossier_fails(
-    client: httpx.AsyncClient, monkeypatch
-):
+async def test_open_fails_when_dossier_fails(client: httpx.AsyncClient, monkeypatch):
     """A failing dossier snapshot must abort /open (hard precondition).
 
     The dossier is now in the main transaction — if it fails the whole /open

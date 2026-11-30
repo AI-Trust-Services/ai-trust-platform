@@ -793,12 +793,16 @@ async def get_assessment_files(
             return []
 
         states = (
-            await session.execute(
-                select(QuestionState).where(
-                    QuestionState.assessment_id == assessment_id,
+            (
+                await session.execute(
+                    select(QuestionState).where(
+                        QuestionState.assessment_id == assessment_id,
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
     # Build citation lists: for each question with ai_references, match by filename
     # basename against each doc.

@@ -362,7 +362,9 @@ async def test_retrieve_returns_empty_for_unknown_system(client: httpx.AsyncClie
     assert r.json() == []
 
 
-async def test_retrieve_passes_version_ids_to_retrieval(client: httpx.AsyncClient, system_id: str):
+async def test_retrieve_passes_version_ids_to_retrieval(
+    client: httpx.AsyncClient, system_id: str
+):
     """When version_ids is supplied in the request body, it is forwarded to retrieval.retrieve."""
     from unittest.mock import AsyncMock, patch, call
 
@@ -385,7 +387,9 @@ async def test_retrieve_passes_version_ids_to_retrieval(client: httpx.AsyncClien
     assert kwargs.get("version_ids") == ["DOCV-aaa", "DOCV-bbb"]
 
 
-async def test_retrieve_no_version_ids_passes_none(client: httpx.AsyncClient, system_id: str):
+async def test_retrieve_no_version_ids_passes_none(
+    client: httpx.AsyncClient, system_id: str
+):
     """Omitting version_ids passes None (no filter) to retrieval.retrieve."""
     from unittest.mock import AsyncMock, patch
 
