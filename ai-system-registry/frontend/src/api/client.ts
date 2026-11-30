@@ -216,6 +216,14 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ note }),
     }),
+  // #481 — autosave the CO's in-review answer overrides (non-destructive; never
+  // touches the owner's submitted answers). Only valid while the cycle is locked.
+  saveCoAnswers: (systemId: string, answers: Record<string, string[]>) =>
+    request<AssessmentState>(`/systems/${encodeURIComponent(systemId)}/assessment/co-answers`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ answers }),
+    }),
 
   // ── Model Cards ────────────────────────────────────────────────────────────
   getModels: () => request<ModelCard[]>("/model-cards?limit=200"),

@@ -177,6 +177,13 @@ export interface AssessmentState {
   // True if the completed prefill ran on the offline stub (no live LLM) — answers
   // are placeholder and the classification is not meaningful; show a contact-admin banner.
   prefill_stub: boolean;
+  // #481 — the CO's persisted in-review answer overrides for this cycle
+  // ({question_key: [values]}); empty for owner/contributor. Re-seeds the CO's
+  // working selection after leaving and returning to the review.
+  co_draft_answers: Record<string, string[]>;
+  // #481 — the CO's covering comment from /issue (per-cycle); shown in the read-only
+  // issued-classification view. null until issued.
+  co_issued_note: string | null;
 }
 
 export interface QuestionComment {
