@@ -1421,6 +1421,77 @@ async def test_issue_rejects_invalid_org_role(client: httpx.AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_co_draft_answers_autosave_persist_and_nondestructive(
+    client: httpx.AsyncClient,
+):
+    """#481: the CO's in-review answer overrides are saved server-side, returned by
+    GET /state, and never touch the owner's submitted question_states answers."""
+    system_id = await _submit_as_owner(client)
+    before = (
+        await client.get(f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO))
+    ).json()
+    qkey = before["questions"][0]["question_key"]
+    owner_answer_before = before["questions"][0]["answer"]
+
+    draft = {qkey: ["YES"], "High_Risk_2": ["EMPLOYMENT_AND_WORKER_MANAGEMENT"]}
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": draft},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["co_draft_answers"] == draft
+
+    # Persisted: a fresh read (as if the CO left and returned) still carries them.
+    after = (
+        await client.get(f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO))
+    ).json()
+    assert after["co_draft_answers"] == draft
+    # Non-destructive: the owner's submitted answer for that question is unchanged.
+    q = next(x for x in after["questions"] if x["question_key"] == qkey)
+    assert q["answer"] == owner_answer_before
+
+
+@pytest.mark.asyncio
+async def test_co_draft_answers_rejected_when_not_locked(client: httpx.AsyncClient):
+    """#481: saving CO review answers is only allowed while the cycle is locked
+    (pending_review). An opened-but-not-submitted cycle returns 409."""
+    system_id = await _create_system(client)
+    await _open(client, system_id)
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {"Scope_1": ["YES"]}},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 409, r.text
+
+
+@pytest.mark.asyncio
+async def test_issue_note_snapshotted_and_surfaced_in_state(client: httpx.AsyncClient):
+    """#481: the CO's covering comment at /issue is snapshotted on the cycle and
+    returned by GET /state so the read-only issued view can show it."""
+    system_id = await _submit_as_owner(client)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={
+            "tier": "high",
+            "confirmed": True,
+            "note": "Reviewed — agree with high-risk.",
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status_label"] == "approved"
+    assert r.json()["co_issued_note"] == "Reviewed — agree with high-risk."
+
+    # A fresh read still carries it.
+    after = (
+        await client.get(f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO))
+    ).json()
+    assert after["co_issued_note"] == "Reviewed — agree with high-risk."
+
+
+@pytest.mark.asyncio
 async def test_issue_minimal_tier_generates_no_obligations(
     client: httpx.AsyncClient,
 ):
