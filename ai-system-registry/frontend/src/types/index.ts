@@ -184,6 +184,10 @@ export interface AssessmentState {
   // #481 — the CO's covering comment from /issue (per-cycle); shown in the read-only
   // issued-classification view. null until issued.
   co_issued_note: string | null;
+  // #498 — the question_keys the CO has confirmed while reviewing this (locked) cycle.
+  // Drives the sidebar Complete/Incomplete in CO review mode + the issue gate; empty
+  // for the owner/contributor view.
+  co_confirmed_keys: string[];
 }
 
 export interface QuestionComment {
