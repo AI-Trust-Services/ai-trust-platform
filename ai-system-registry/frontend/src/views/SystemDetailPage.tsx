@@ -711,7 +711,7 @@ function AssessmentsTab({
 }) {
   const showToast = useToast();
   const navigate = useNavigate();
-  const { mayWriteAssessments } = useModalControls();
+  const { mayWriteAssessments, mayApprove } = useModalControls();
   const [deleteTarget, setDeleteTarget] = useState<ComplianceAssessment | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -783,8 +783,14 @@ function AssessmentsTab({
                 </p>
               </div>
               <Button size="sm" className="ml-auto shrink-0"
-                disabled={!mayWriteAssessments}
-                title={mayWriteAssessments ? undefined : "Requires permission: assessments:write"}
+                disabled={!mayWriteAssessments || mayApprove}
+                title={
+                  mayApprove
+                    ? "Compliance Officers cannot start assessments"
+                    : mayWriteAssessments
+                      ? undefined
+                      : "Requires permission: assessments:write"
+                }
                 onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
                 Start assessment
               </Button>
@@ -1608,8 +1614,14 @@ export default function SystemDetailPage() {
 
             <Button
               size="sm"
-              disabled={!mayWriteAssessments}
-              title={mayWriteAssessments ? undefined : "Requires permission: assessments:write"}
+              disabled={!mayWriteAssessments || mayApprove}
+              title={
+                mayApprove
+                  ? "Compliance Officers cannot start assessments"
+                  : mayWriteAssessments
+                    ? undefined
+                    : "Requires permission: assessments:write"
+              }
               onClick={startNew}
             >
               Start new assessment
@@ -1622,7 +1634,10 @@ export default function SystemDetailPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem disabled={!mayWriteAssessments} onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
+                <DropdownMenuItem
+                  disabled={!mayWriteAssessments || mayApprove}
+                  title={mayApprove ? "Compliance Officers cannot start assessments" : undefined}
+                  onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
                   Start assessment
                 </DropdownMenuItem>
                 <DropdownMenuItem disabled={!mayWrite} onSelect={() => setRolesOpen(true)}>
