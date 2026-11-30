@@ -567,11 +567,6 @@ export default function QuestionView() {
         <div className="mt-5 space-y-2">
           {coReviewMode ? (
             <>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-[#eaecee] px-3 py-1 text-xs font-medium text-[#556b82]">
-                  Compliance Officer
-                </span>
-              </div>
               {isPredefined(def) ? (
                 def.allowedAnswers.map((opt) => (
                   <label key={opt} className="flex cursor-pointer items-center gap-2 text-sm">
