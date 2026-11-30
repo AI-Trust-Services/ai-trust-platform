@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useParams } from "react-router";
 import { AlertTriangle, CheckCircle2, Circle, Loader2, Lock } from "lucide-react";
-import type { AssessmentState, QuestionState } from "../../types";
+import type { AssessmentState, QuestionState, TierKey } from "../../types";
 import { AI_SECTIONS, ORDERED_QUESTION_IDS, QUESTION_DEF_BY_ID, isGated } from "../../config/aiQuestionnaire";
 import { TierBadge } from "../../components/Badges";
 import { orgRoleLabel } from "../../constants/orgRoles";
@@ -36,6 +36,7 @@ export function AssessmentSidebar({
   basePath,
   currentAnswers,
   classificationPending,
+  solverTier,
 }: {
   state: AssessmentState;
   activeQuestionKey?: string;
@@ -45,6 +46,8 @@ export function AssessmentSidebar({
   basePath: string;
   currentAnswers: Record<string, string | null>;
   classificationPending: boolean;
+  /** Live tier from the solver — overrides state.tier in the pill when present. */
+  solverTier?: TierKey;
 }) {
   const { id } = useParams();
   const stateByKey = useMemo(
@@ -89,7 +92,7 @@ export function AssessmentSidebar({
         <p className="mt-2 text-xs text-muted-foreground">Preliminary risk classification:</p>
         <div className="mt-1">
           <TierBadge
-            tier={classificationPending ? "pending" : state.tier}
+            tier={classificationPending ? "pending" : (solverTier ?? state.tier)}
             transparency={classificationPending ? false : state.transparency}
           />
         </div>

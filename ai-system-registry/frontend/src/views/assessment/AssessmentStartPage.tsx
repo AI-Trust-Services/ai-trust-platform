@@ -47,7 +47,7 @@ export default function AssessmentStartPage() {
       )}
 
       <div className="mt-6">
-        <SolverPanel solverResult={solverResult} pending={state.prefill_pending} issued={issued} />
+        <SolverPanel solverResult={solverResult} issued={issued} />
       </div>
 
       <div className="mt-6 rounded-xl border border-border bg-card p-6">

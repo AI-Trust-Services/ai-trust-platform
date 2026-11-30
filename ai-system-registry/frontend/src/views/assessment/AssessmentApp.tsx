@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { Outlet, useNavigate, useParams, useMatch, useLocation } from "react-router";
 import { Loader2, Save } from "lucide-react";
-import type { AssessmentState, ResolveResponse } from "../../types";
+import type { AssessmentState, ResolveResponse, TierKey } from "../../types";
 import { api } from "../../api/client";
 import { usePermissions } from "../../hooks/usePermissions";
 import { isGated, isMultiselect, QUESTION_DEF_BY_ID } from "../../config/aiQuestionnaire";
@@ -41,6 +41,15 @@ export const useAssessment = () => {
 function sectionForQuestion(questionKey?: string): string | undefined {
   if (!questionKey) return undefined;
   return ASSESSMENT_SECTIONS.find((s) => s.questionKeys.includes(questionKey))?.key;
+}
+
+const LABEL_TO_TIER: Record<string, TierKey> = {
+  PROHIBITED: "prohibited",
+  HIGH_RISK: "high",
+  MINIMAL: "minimal",
+};
+function labelToTier(labelId: string): TierKey | undefined {
+  return LABEL_TO_TIER[labelId];
 }
 
 /** Full-height single-page assessment app: loads/prefills state, renders the left
@@ -325,6 +334,7 @@ export default function AssessmentApp() {
             basePath={basePath}
             currentAnswers={currentAnswers}
             classificationPending={state.prefill_pending || !solverResult || !hasClassificationSignal(solverResult)}
+            solverTier={solverResult ? labelToTier(solverResult.risk.labelId) : undefined}
           />
           {/* When the advisor is expanded it covers the whole middle region
               (everything right of the question-list sidebar), so hide main. */}

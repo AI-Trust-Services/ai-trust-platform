@@ -1,4 +1,3 @@
-import { Loader2 } from "lucide-react";
 import type { ResolveResponse } from "../../types";
 
 const BAND_CLS: Record<string, string> = {
@@ -31,12 +30,13 @@ function activeTab(labelId: string, hasSignal: boolean): string | null {
 
 interface SolverPanelProps {
   solverResult: ResolveResponse | null;
-  pending?: boolean;
   /** True once the CO has issued the final classification. Removes "Preliminary" and badges. */
   issued?: boolean;
 }
 
-export function SolverPanel({ solverResult, pending, issued }: SolverPanelProps) {
+export function SolverPanel({ solverResult, issued }: SolverPanelProps) {
+  const hasSignal = solverResult ? hasClassificationSignal(solverResult) : false;
+  const tab = solverResult ? activeTab(solverResult.risk.labelId, hasSignal) : null;
   return (
     <div className="rounded-xl border border-border bg-card p-6">
       {!issued && (
@@ -44,23 +44,14 @@ export function SolverPanel({ solverResult, pending, issued }: SolverPanelProps)
           AI-generated · not final
         </span>
       )}
-
-      {pending || !solverResult ? (
-        <div className="mt-4 flex items-center gap-1.5 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          <span>Computing…</span>
-        </div>
-      ) : (
-        <>
-          {(() => {
-            const hasSignal = hasClassificationSignal(solverResult);
-            const tab = activeTab(solverResult.risk.labelId, hasSignal);
-            return (
+      <>
+        {(() => {
+          return (
               <>
                 <h2 className="mt-4 text-lg font-bold">
                   {issued ? "Risk Classification: " : "Preliminary Risk Classification: "}
                   <span className="text-[#1147E9]">
-                    {hasSignal ? labelDisplay(solverResult.risk.labelId) : "Pending"}
+                    {hasSignal ? labelDisplay(solverResult?.risk.labelId ?? "") : "Pending"}
                   </span>
                 </h2>
                 <div className="mt-3 grid grid-cols-4 gap-2">
@@ -80,7 +71,7 @@ export function SolverPanel({ solverResult, pending, issued }: SolverPanelProps)
                   <div
                     className={
                       "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
-                      (solverResult.transparency?.result
+                      (solverResult?.transparency?.result
                         ? "border-[#d97706] font-semibold text-[#d97706]"
                         : "border-border text-muted-foreground")
                     }
@@ -102,23 +93,23 @@ export function SolverPanel({ solverResult, pending, issued }: SolverPanelProps)
                   ))}
                 </div>
                 <div className="mt-3 flex items-center gap-3">
-                  {solverResult.risk.confidenceBand && (
+                  {solverResult?.risk.confidenceBand && (
                     <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${BAND_CLS[solverResult.risk.confidenceBand] ?? ""}`}>
                       {solverResult.risk.confidenceBand} confidence
                     </span>
                   )}
-                  {solverResult.risk.source === "user" && (
+                  {solverResult?.risk.source === "user" && (
                     <span className="rounded-full border border-[#c4b5fd] bg-[#f5f3ff] px-2.5 py-0.5 text-xs font-medium text-[#6d28d9]">
                       override
                     </span>
                   )}
                 </div>
-                {solverResult.risk.explanation && (
+                {solverResult?.risk.explanation && (
                   <p className="mt-3 text-sm text-muted-foreground">{solverResult.risk.explanation}</p>
                 )}
-                {solverResult.roles.filter((r) => r.result).length > 0 && (
+                {(solverResult?.roles.filter((r) => r.result).length ?? 0) > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {solverResult.roles.filter((r) => r.result).map((r) => (
+                    {solverResult?.roles.filter((r) => r.result).map((r) => (
                       <span
                         key={r.labelId}
                         className={`rounded-full border px-2.5 py-0.5 text-xs ${
@@ -134,7 +125,6 @@ export function SolverPanel({ solverResult, pending, issued }: SolverPanelProps)
             );
           })()}
         </>
-      )}
     </div>
   );
 }
