@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router";
 import { AlertTriangle, ChevronLeft, Save } from "lucide-react";
 import { useAssessment } from "./AssessmentApp";
 import { ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
+import { PreliminaryClassificationCard } from "./PreliminaryClassificationCard";
 import { api } from "../../api/client";
 import { isGated } from "../../config/aiQuestionnaire";
 import { cn } from "@/lib/utils";
@@ -65,6 +66,17 @@ export default function AssessmentSubmitPage() {
           </span>
         </div>
       )}
+
+      {/* Preliminary (AI-generated, not final) risk classification — issue #475.
+          Sourced entirely from the GET /state snapshot; display-only here. */}
+      <div className="mt-6">
+        <PreliminaryClassificationCard
+          tier={state.tier}
+          transparency={state.transparency}
+          orgRole={state.org_role}
+          sourceDocuments={state.source_documents}
+        />
+      </div>
 
       <p className="mt-4 text-muted-foreground">
         Once you have confirmed the assessment and submitted it to your compliance officer, the assessment will be
