@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 export default function AssessmentSubmitPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { state } = useAssessment();
+  const { state, solverResult } = useAssessment();
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -68,11 +68,13 @@ export default function AssessmentSubmitPage() {
       )}
 
       {/* Preliminary (AI-generated, not final) risk classification — issue #475.
-          Sourced entirely from the GET /state snapshot; display-only here. */}
+          Tier + transparency come from the live solver (matches the start page);
+          org_role + citations from the /state snapshot. */}
       <div className="mt-6">
         <PreliminaryClassificationCard
-          tier={state.tier}
-          transparency={state.transparency}
+          solverResult={solverResult}
+          stateTier={state.tier}
+          stateTransparency={state.transparency}
           orgRole={state.org_role}
           sourceDocuments={state.source_documents}
         />

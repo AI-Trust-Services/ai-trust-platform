@@ -1,13 +1,26 @@
-import type { TierKey, SourceDocumentRef } from "../../types";
+import type { TierKey, SourceDocumentRef, ResolveResponse } from "../../types";
 import { TIER_META } from "../../utils";
 import { orgRoleLabel } from "../../constants/orgRoles";
 
 /** Preliminary (AI-generated, not final) risk-classification card shown on the
  * "Submit to Compliance Officer" screen (issue #475). Mirrors the start-page
- * classification card but is a dedicated, display-only presentation sourced
- * entirely from the GET /state snapshot — tier, transparency, org_role, and the
- * document+page citations. The four segments are read-only indicators (the owner
- * cannot change the tier here; only the CO issues the final one). */
+ * classification card: a dedicated, display-only presentation. The tier +
+ * transparency companion come from the live solver result (same source as the
+ * start-page SolverPanel) so the two screens agree — the GET /state snapshot's
+ * `transparency` is the CO's *post-issue* decision (co_issued_transparency) and
+ * is false before issue, which would wrongly hide the companion here. org_role
+ * and the document citations come from the /state snapshot. When the solver has
+ * not resolved yet, the card falls back to the /state tier + transparency so it
+ * still renders something sensible. The four segments are read-only indicators
+ * (the owner cannot change the tier here; only the CO issues the final one). */
+
+/** Solver label ids (e.g. HIGH_RISK) → our TierKey. Mirrors CoIssueView. */
+function labelToTier(labelId: string | undefined): TierKey | null {
+  if (labelId === "HIGH_RISK") return "high";
+  if (labelId === "PROHIBITED") return "prohibited";
+  if (labelId === "MINIMAL") return "minimal";
+  return null;
+}
 
 // Mockup wording for the three tiers the segment selector covers. Off-mockup
 // tiers (limited/GPAI/pending) fall back to TIER_META for the title.
@@ -57,13 +70,28 @@ function citationLead(docs: SourceDocumentRef[]): string | null {
 }
 
 interface Props {
-  tier: TierKey;
-  transparency: boolean;
+  /** Live solver result (POST /classification/resolve) — authoritative source of
+   * the pre-issue tier + transparency companion. Null while still resolving. */
+  solverResult: ResolveResponse | null;
+  /** /state fallbacks used when the solver has not resolved yet. */
+  stateTier: TierKey;
+  stateTransparency: boolean;
   orgRole: string | null;
   sourceDocuments: SourceDocumentRef[];
 }
 
-export function PreliminaryClassificationCard({ tier, transparency, orgRole, sourceDocuments }: Props) {
+export function PreliminaryClassificationCard({
+  solverResult,
+  stateTier,
+  stateTransparency,
+  orgRole,
+  sourceDocuments,
+}: Props) {
+  // Prefer the live solver (matches the start-page card); fall back to the
+  // /state snapshot before it resolves.
+  const tier = labelToTier(solverResult?.risk.labelId) ?? stateTier;
+  const transparency = solverResult ? !!solverResult.transparency?.result : stateTransparency;
+
   const activeTier = activeTierSegment(tier);
   const lead = citationLead(sourceDocuments);
 
