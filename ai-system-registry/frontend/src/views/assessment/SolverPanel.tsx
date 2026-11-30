@@ -30,26 +30,22 @@ function activeTab(labelId: string, hasSignal: boolean): string | null {
 
 interface SolverPanelProps {
   solverResult: ResolveResponse | null;
-  /** True once the CO has issued the final classification. Removes "Preliminary" and badges. */
-  issued?: boolean;
 }
 
-export function SolverPanel({ solverResult, issued }: SolverPanelProps) {
+export function SolverPanel({ solverResult }: SolverPanelProps) {
   const hasSignal = solverResult ? hasClassificationSignal(solverResult) : false;
   const tab = solverResult ? activeTab(solverResult.risk.labelId, hasSignal) : null;
   return (
     <div className="rounded-xl border border-border bg-card p-6">
-      {!issued && (
-        <span className="rounded-full bg-[#eaecee] px-3 py-1 text-xs font-medium text-[#556b82]">
-          AI-generated · not final
-        </span>
-      )}
+      <span className="rounded-full bg-[#eaecee] px-3 py-1 text-xs font-medium text-[#556b82]">
+        AI-generated · not final
+      </span>
       <>
         {(() => {
           return (
               <>
                 <h2 className="mt-4 text-lg font-bold">
-                  {issued ? "Risk Classification: " : "Preliminary Risk Classification: "}
+                  {"Preliminary Risk Classification: "}
                   <span className="text-[#1147E9]">
                     {hasSignal ? labelDisplay(solverResult?.risk.labelId ?? "") : "Pending"}
                   </span>

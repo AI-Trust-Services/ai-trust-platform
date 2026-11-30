@@ -99,7 +99,7 @@ export default function CoIssueView() {
 
       {/* Solver result — read-only for the CO */}
       <div className="mt-6">
-        <SolverPanel solverResult={solverResult} issued={false} />
+        <SolverPanel solverResult={solverResult} />
       </div>
 
       {/* CO classification panel */}

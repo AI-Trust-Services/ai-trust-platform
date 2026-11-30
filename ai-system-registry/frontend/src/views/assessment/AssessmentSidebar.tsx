@@ -89,10 +89,12 @@ export function AssessmentSidebar({
         <Link to={`/systems/${id}`} className="text-sm font-semibold text-[#1147E9] hover:underline">
           {state.system_name}
         </Link>
-        <p className="mt-2 text-xs text-muted-foreground">Preliminary risk classification:</p>
+        <p className="mt-2 text-xs text-muted-foreground">
+          {state.workflow_status === "approved" ? "Risk classification:" : "Preliminary risk classification:"}
+        </p>
         <div className="mt-1">
           <TierBadge
-            tier={classificationPending ? "pending" : (solverTier ?? state.tier)}
+            tier={classificationPending ? "pending" : (state.workflow_status === "approved" ? state.tier : (solverTier ?? state.tier))}
             transparency={classificationPending ? false : state.transparency}
           />
         </div>
