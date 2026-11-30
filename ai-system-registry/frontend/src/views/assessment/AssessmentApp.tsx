@@ -346,6 +346,7 @@ export default function AssessmentApp() {
           <ComplianceAdvisor
             key={id}
             systemId={id}
+            assessmentId={state?.assessment_id ?? undefined}
             section={sectionForQuestion(activeQuestionKey)}
             questionKey={activeQuestionKey}
             activeAnswer={activeQuestionKey ? currentAnswers[activeQuestionKey] : null}
@@ -355,6 +356,7 @@ export default function AssessmentApp() {
             // systems:approve) sees the CO legal context; owners/engineers see
             // the owner context. Neither sees the other's text.
             isComplianceOfficer={can("systems:approve")}
+            prefillPending={state?.prefill_pending ?? false}
           />
         </div>
       </div>

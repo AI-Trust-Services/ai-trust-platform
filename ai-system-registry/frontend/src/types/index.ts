@@ -177,6 +177,15 @@ export interface AssessmentState {
   // True if the completed prefill ran on the offline stub (no live LLM) — answers
   // are placeholder and the classification is not meaningful; show a contact-admin banner.
   prefill_stub: boolean;
+  // #482: the CO's most recent rejection note while the cycle is `returned`.
+  // null unless the live cycle was sent back with comments.
+  review_note: ReviewNote | null;
+}
+
+export interface ReviewNote {
+  note: string;
+  author: string;
+  created_at: string;
 }
 
 export interface QuestionComment {
@@ -185,6 +194,22 @@ export interface QuestionComment {
   author_username: string;
   body: string;
   created_at: string;
+}
+
+export interface AssessmentFileCitation {
+  question_key: string;
+  question_position: number;
+  quote?: string | null;
+  location?: string | null;
+}
+
+export interface AssessmentFile {
+  document_id: string;
+  version_id: string;
+  filename: string;
+  version_label?: string | null;
+  indexed_at?: string | null;
+  citations: AssessmentFileCitation[];
 }
 
 export interface UserSummary {

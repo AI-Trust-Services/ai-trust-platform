@@ -364,8 +364,14 @@ export default function Systems() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem
-                              disabled={indexing[s.id]?.busy}
-                              title={indexing[s.id]?.busy ? "Available once document processing is complete" : undefined}
+                              disabled={indexing[s.id]?.busy || (action === "start" && mayApprove)}
+                              title={
+                                action === "start" && mayApprove
+                                  ? "Compliance Officers cannot start assessments"
+                                  : indexing[s.id]?.busy
+                                    ? "Available once document processing is complete"
+                                    : undefined
+                              }
                               onSelect={() => goToAssessments(s.id, action, assessmentsBySystem[s.id] ?? [], navigate)}>
                               {action === "start" ? <Play /> : <ArrowRight />}
                               {ACTION_LABEL[action]}
