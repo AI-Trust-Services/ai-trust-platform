@@ -113,6 +113,14 @@ export default function AssessmentStartPage() {
             Issue a Risk Classification
           </button>
         )}
+        {state.status_label === "approved" && (
+          <button
+            onClick={() => navigate(`${basePath}/issue`)}
+            className="rounded-md border border-[#1147E9] px-5 py-2.5 text-sm font-semibold text-[#1147E9] hover:bg-[#eef3ff]"
+          >
+            View issued classification
+          </button>
+        )}
         <span className="text-sm text-muted-foreground">You may review the assessment in any order.</span>
       </div>
     </div>

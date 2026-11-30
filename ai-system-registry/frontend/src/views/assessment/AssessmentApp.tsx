@@ -5,7 +5,7 @@ import { Loader2, Save } from "lucide-react";
 import type { AssessmentState, ResolveResponse } from "../../types";
 import { api } from "../../api/client";
 import { usePermissions } from "../../hooks/usePermissions";
-import { isGated, isMultiselect, QUESTION_DEF_BY_ID } from "../../config/aiQuestionnaire";
+import { isGated, isMultiselect, QUESTION_DEF_BY_ID, withCoOverrides } from "../../config/aiQuestionnaire";
 import { AssessmentSidebar, ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
 import { ComplianceAdvisor } from "./ComplianceAdvisor";
 import { ASSESSMENT_SECTIONS } from "./AssessmentSidebar";
@@ -242,15 +242,36 @@ export default function AssessmentApp() {
 
   // Set a CO override and immediately re-solve with the fresh map. Writing the ref
   // before the fetch keeps it from reading a stale value (state update is async).
+  // Also autosaves server-side (best-effort) so the edits survive leaving/returning.
   const setCoOverride = useCallback(
     (questionKey: string, values: string[]) => {
       const next = { ...coOverridesRef.current, [questionKey]: values };
       coOverridesRef.current = next;
       setCoOverrides(next);
       void fetchSolverResult();
+      if (id) void api.saveCoAnswers(id, next).catch(() => {});
     },
-    [fetchSolverResult],
+    [fetchSolverResult, id],
   );
+
+  // Seed the CO overrides from the server-persisted draft once, when state first
+  // lands with a non-empty draft (the CO returning to a review they'd edited). Never
+  // clobber local edits already made this session.
+  const coSeeded = useRef(false);
+  useEffect(() => {
+    if (coSeeded.current || !state) return;
+    if (Object.keys(coOverridesRef.current).length) {
+      coSeeded.current = true; // local edits exist — don't overwrite from server
+      return;
+    }
+    const draft = state.co_draft_answers;
+    if (draft && Object.keys(draft).length) {
+      coSeeded.current = true;
+      coOverridesRef.current = draft;
+      setCoOverrides(draft);
+      void fetchSolverResult();
+    }
+  }, [state, fetchSolverResult]);
 
   // Initial solver call once the prefill pipeline finishes and answers exist.
   const initialSolverDone = useRef(false);
@@ -270,14 +291,18 @@ export default function AssessmentApp() {
     ? `/systems/${id}/assessment/view/${viewAssessmentId}`
     : `/systems/${id}/assessment`;
 
-  // Flat map of question_key → raw answer string (or null).
-  // Used by isGated() in this component and passed to the sidebar.
+  // Flat map of question_key → raw answer string (or null), with the CO's in-review
+  // overrides overlaid so gating/counts reflect the CO's edits (#481). Empty overrides
+  // (owner/contributor flow) leave the owner answers unchanged.
   const currentAnswers = useMemo(
     () =>
-      Object.fromEntries(
-        (state?.questions ?? []).map((q) => [q.question_key, q.answer ?? null]),
+      withCoOverrides(
+        Object.fromEntries(
+          (state?.questions ?? []).map((q) => [q.question_key, q.answer ?? null]),
+        ),
+        coOverrides,
       ),
-    [state?.questions],
+    [state?.questions, coOverrides],
   );
 
   // The submit gate is OWNER-confirmed on every non-gated question.

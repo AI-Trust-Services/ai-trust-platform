@@ -12,6 +12,7 @@ import {
   isPredefined,
   isMultiselect,
   isGated,
+  withCoOverrides,
 } from "../../config/aiQuestionnaire";
 import {
   Dialog,
@@ -101,8 +102,10 @@ export default function QuestionView() {
   const idx = questionKey ? ORDERED_QUESTION_KEYS.indexOf(questionKey) : -1;
   // Skip gated questions when navigating prev/next so the user never lands on
   // a locked placeholder after confirming or pressing the navigation buttons.
-  const currentAnswersForNav: Record<string, string | null> = Object.fromEntries(
-    state.questions.map((q) => [q.question_key, q.answer ?? null]),
+  // CO overrides are overlaid so the CO's edits open/close dependent questions (#481).
+  const currentAnswersForNav: Record<string, string | null> = withCoOverrides(
+    Object.fromEntries(state.questions.map((q) => [q.question_key, q.answer ?? null])),
+    coOverrides,
   );
   const prevKey =
     idx > 0
@@ -280,9 +283,11 @@ export default function QuestionView() {
   }
 
   // Build a flat answers map from the loaded assessment state so isGated() can
-  // evaluate the full dependency chain without additional API calls.
-  const currentAnswers: Record<string, string | null> = Object.fromEntries(
-    state.questions.map((q) => [q.question_key, q.answer ?? null]),
+  // evaluate the full dependency chain without additional API calls. CO overrides
+  // are overlaid so a CO edit to a gating question unlocks/locks its dependents (#481).
+  const currentAnswers: Record<string, string | null> = withCoOverrides(
+    Object.fromEntries(state.questions.map((q) => [q.question_key, q.answer ?? null])),
+    coOverrides,
   );
 
   if (isGated(questionKey, currentAnswers)) {

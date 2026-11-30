@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { ChevronLeft, Save, XCircle } from "lucide-react";
+import { Save, XCircle } from "lucide-react";
 import { useAssessment } from "./AssessmentApp";
-import { ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
 import { api } from "../../api/client";
 import { cn } from "@/lib/utils";
 import { SolverPanel } from "./SolverPanel";
@@ -36,7 +35,7 @@ const ROLE_OPTIONS: { value: string; label: string }[] = [
 export default function CoIssueView() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { state, solverResult, coOverrides } = useAssessment();
+  const { state, solverResult, coOverrides, basePath } = useAssessment();
 
   const [tier, setTier] = useState<string>("");
   const [coTouched, setCoTouched] = useState(false);
@@ -71,8 +70,6 @@ export default function CoIssueView() {
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const lastQuestionKey = ORDERED_QUESTION_KEYS[ORDERED_QUESTION_KEYS.length - 1];
 
   // Transparency is allowed for all tiers except prohibited.
   const transparencyAllowed = tier !== "" && tier !== "prohibited";
@@ -120,6 +117,66 @@ export default function CoIssueView() {
 
   const selectCls =
     "mt-2 w-full max-w-sm rounded-md border border-border bg-background p-2 text-sm";
+
+  // #481 — once issued, this screen becomes a read-only record of the final
+  // classification (selection + the CO's comment), reachable via the "View issued
+  // classification" button on the review page. Works for the live approved cycle and
+  // for a historical ("View results") cycle (values come from the loaded state).
+  if (state.status_label === "approved") {
+    const tierLabel = ISSUABLE.find((o) => o.value === state.tier)?.label ?? state.tier;
+    const roleLabel =
+      ROLE_OPTIONS.find((o) => o.value === state.org_role)?.label ?? state.org_role ?? "—";
+    const Row = ({ label, value }: { label: string; value: string }) => (
+      <div className="flex items-baseline justify-between gap-4 border-b border-border py-2 last:border-0">
+        <span className="text-sm text-muted-foreground">{label}</span>
+        <span className="text-sm font-medium">{value}</span>
+      </div>
+    );
+    return (
+      <div className="mx-auto max-w-3xl px-8 py-8">
+        <p className="text-sm text-muted-foreground">EU AI Act Compliance</p>
+        <h1 className="mt-1 text-3xl font-bold">Issued risk classification</h1>
+        <p className="mt-3 text-muted-foreground">
+          The compliance officer has issued the final EU AI Act classification for this assessment.
+        </p>
+
+        <div className="mt-6 rounded-xl border border-border bg-card p-6">
+          <span className="rounded-full bg-[#eaecee] px-3 py-1 text-xs font-medium text-[#556b82]">
+            Compliance Officer
+          </span>
+          <div className="mt-4">
+            <Row label="Risk classification" value={tierLabel} />
+            <Row label="Organisation role" value={roleLabel} />
+            <Row
+              label="Transparency obligations"
+              value={state.transparency ? "Issued" : "Not issued"}
+            />
+          </div>
+          <div className="mt-4">
+            <p className="text-sm font-medium">Comment</p>
+            <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">
+              {state.co_issued_note?.trim() || "No comment was left."}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-6 flex items-center justify-between">
+          <button
+            onClick={() => navigate(basePath)}
+            className="text-sm text-muted-foreground hover:text-foreground"
+          >
+            Back to assessment
+          </button>
+          <button
+            onClick={() => navigate(`/systems/${id}`)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm hover:bg-accent"
+          >
+            <Save className="size-3.5" /> Save and close
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-3xl px-8 py-8">
@@ -211,6 +268,9 @@ export default function CoIssueView() {
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
+        <p className="mt-1 text-xs text-muted-foreground">
+          Optional when issuing — a comment is required to reject the assessment.
+        </p>
       </div>
 
       {/* Confirmation checkbox — gates Issue */}
@@ -226,13 +286,7 @@ export default function CoIssueView() {
 
       {/* Bottom bar */}
       <p className="mt-6 text-sm font-medium text-muted-foreground">Assessment finalization actions:</p>
-      <div className="mt-2 flex items-center justify-between">
-        <button
-          onClick={() => navigate(`/systems/${id}/assessment/q/${lastQuestionKey}`)}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ChevronLeft className="size-4" /> Previous
-        </button>
+      <div className="mt-2 flex items-center justify-end">
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate(`/systems/${id}`)}
@@ -243,6 +297,7 @@ export default function CoIssueView() {
           <button
             onClick={doReject}
             disabled={!rejectEnabled}
+            title={rejectEnabled ? undefined : "Add a comment above to reject"}
             className="inline-flex items-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm hover:bg-accent disabled:opacity-50"
           >
             <XCircle className="size-3.5" /> Reject with comments

@@ -143,34 +143,42 @@ export function SolverPanel({ solverResult, pending, heading, role }: SolverPane
               </div>
             ))}
           </div>
-          <div className="mt-3 flex items-center gap-3">
-            {solverResult.risk.confidenceBand && (
-              <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${BAND_CLS[solverResult.risk.confidenceBand] ?? ""}`}>
-                {solverResult.risk.confidenceBand} confidence
-              </span>
-            )}
-            {solverResult.risk.source === "user" && (
-              <span className="rounded-full border border-[#c4b5fd] bg-[#f5f3ff] px-2.5 py-0.5 text-xs font-medium text-[#6d28d9]">
-                override
-              </span>
-            )}
-          </div>
-          {solverResult.risk.explanation && (
-            <p className="mt-3 text-sm text-muted-foreground">{solverResult.risk.explanation}</p>
-          )}
-          {solverResult.roles.filter((r) => r.result).length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {solverResult.roles.filter((r) => r.result).map((r) => (
-                <span
-                  key={r.labelId}
-                  className={`rounded-full border px-2.5 py-0.5 text-xs ${
-                    r.source === "user" ? "border-[#c4b5fd] text-[#6d28d9]" : "border-border text-muted-foreground"
-                  }`}
-                >
-                  {labelDisplay(r.labelId)}
-                </span>
-              ))}
-            </div>
+          {/* Confidence band, override badge, verbose rule explanation and role pills
+              are hidden in the CO issue-page variant (heading) — the heading already
+              states the derived label and role, and the long LLM rule-trace is noise
+              there. The owner start page (no heading prop) keeps them. */}
+          {!heading && (
+            <>
+              <div className="mt-3 flex items-center gap-3">
+                {solverResult.risk.confidenceBand && (
+                  <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${BAND_CLS[solverResult.risk.confidenceBand] ?? ""}`}>
+                    {solverResult.risk.confidenceBand} confidence
+                  </span>
+                )}
+                {solverResult.risk.source === "user" && (
+                  <span className="rounded-full border border-[#c4b5fd] bg-[#f5f3ff] px-2.5 py-0.5 text-xs font-medium text-[#6d28d9]">
+                    override
+                  </span>
+                )}
+              </div>
+              {solverResult.risk.explanation && (
+                <p className="mt-3 text-sm text-muted-foreground">{solverResult.risk.explanation}</p>
+              )}
+              {solverResult.roles.filter((r) => r.result).length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {solverResult.roles.filter((r) => r.result).map((r) => (
+                    <span
+                      key={r.labelId}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs ${
+                        r.source === "user" ? "border-[#c4b5fd] text-[#6d28d9]" : "border-border text-muted-foreground"
+                      }`}
+                    >
+                      {labelDisplay(r.labelId)}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </>
       )}
