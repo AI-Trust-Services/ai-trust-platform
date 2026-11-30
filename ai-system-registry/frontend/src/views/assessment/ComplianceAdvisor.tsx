@@ -16,10 +16,7 @@ import {
   Lightbulb,
   ChevronDown,
   Search,
-  Upload,
   Sparkles,
-  ExternalLink,
-  MessageSquare,
 } from "lucide-react";
 import type { ChatMessage, AdvisorSource, AssessmentFile } from "../../types";
 import { api } from "../../api/client";
@@ -636,26 +633,6 @@ function FileCard({
           ) : (
             <p className="mb-2 text-xs text-muted-foreground">Not cited in any AI answer.</p>
           )}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled
-              title="Coming soon"
-              className="flex cursor-not-allowed items-center gap-1.5 rounded border border-border bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground opacity-50"
-            >
-              <ExternalLink className="size-3" />
-              Open
-            </button>
-            <button
-              type="button"
-              disabled
-              title="Coming soon"
-              className="flex cursor-not-allowed items-center gap-1.5 rounded border border-border bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground opacity-50"
-            >
-              <MessageSquare className="size-3" />
-              Ask about this file
-            </button>
-          </div>
         </div>
       )}
     </div>
@@ -1074,7 +1051,7 @@ function FilesTabWrapper({
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-10 text-center">
         <div className="flex size-14 items-center justify-center rounded-full bg-muted/60">
-          <Upload className="size-7 text-muted-foreground/60" />
+          <FileText className="size-7 text-muted-foreground/60" />
         </div>
         <div>
           <p className="text-sm font-semibold text-foreground">No documents yet</p>
@@ -1082,18 +1059,6 @@ function FilesTabWrapper({
             Upload technical documentation, model cards or policies so the AI can cite a source
             for every answer.
           </p>
-        </div>
-        <div className="flex flex-col items-center gap-1">
-          <button
-            type="button"
-            disabled
-            title="Coming soon"
-            className="flex cursor-not-allowed items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground opacity-50"
-          >
-            <Upload className="size-4" />
-            Upload files
-          </button>
-          <p className="text-[11px] text-muted-foreground">PDF, DOCX or MD · up to 25 MB each</p>
         </div>
       </div>
     );
@@ -1224,21 +1189,6 @@ function FilesTab({
           })
         )}
 
-        {/* Footer note + upload placeholder */}
-        <div className="mt-2 space-y-2">
-          <p className="text-xs text-muted-foreground">
-            Files are indexed automatically. Upload a new version to re-check the answers that cite it.
-          </p>
-          <button
-            type="button"
-            disabled
-            title="Coming soon"
-            className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-2 text-xs text-muted-foreground opacity-50"
-          >
-            <Upload className="size-3.5" />
-            Upload document
-          </button>
-        </div>
       </div>
     </div>
   );
