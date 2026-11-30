@@ -10,6 +10,7 @@ export default function AssessmentStartPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { state, basePath, solverResult } = useAssessment();
+  const issued = state.workflow_status === "approved";
   const { can } = usePermissions();
   const counts = state.confidence_counts;
   const total = counts.high + counts.medium + counts.low || 1;
@@ -46,7 +47,7 @@ export default function AssessmentStartPage() {
       )}
 
       <div className="mt-6">
-        <SolverPanel solverResult={solverResult} pending={state.prefill_pending} />
+        <SolverPanel solverResult={solverResult} pending={state.prefill_pending} issued={issued} />
       </div>
 
       <div className="mt-6 rounded-xl border border-border bg-card p-6">
