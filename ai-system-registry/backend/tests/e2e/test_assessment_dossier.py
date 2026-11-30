@@ -504,11 +504,24 @@ async def test_co_issued_bundle_records_co_answer_edits(client: httpx.AsyncClien
     await _confirm_all_and_submit(client, system_id)
 
     # The CO adjusted two questions before issuing (the frontend holds these as
-    # session-local overrides and sends the deltas).
+    # session-local overrides and autosaves them via /co-answers; #504 the issue
+    # endpoint rejects co_answers that differ from the persisted draft, so they
+    # must be saved first — exactly what the UI's flushCoSave does before issuing).
     co_answers = {
         "Scope_1": ["YES"],
         "High_Risk_2": ["EMPLOYMENT_AND_WORKER_MANAGEMENT"],
     }
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": co_answers,
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={

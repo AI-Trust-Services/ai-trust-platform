@@ -1124,6 +1124,52 @@ async def test_co_issue_sets_approved_and_immutable(client: httpx.AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_co_issue_rejects_co_answers_differing_from_saved_draft(
+    client: httpx.AsyncClient,
+):
+    """#504 — the issue gate validates applicability against the persisted CO draft,
+    but the dossier records body.co_answers. Sending co_answers that differ from the
+    saved draft (an edit that never autosaved) is rejected with 409 so the audited
+    decision and the gate can never read a different review revision."""
+    system_id = await _submit_as_owner(client)
+    await _co_confirm_all(client, system_id)
+    # Nothing saved into co_draft_answers (helper persisted answers={}), yet the
+    # client sends edits with the issue call → mismatch → 409.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={
+            "tier": "high",
+            "co_answers": {"Scope_1": ["YES"]},
+            "confirmed": True,
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 409, r.text
+    # Once the same edits are persisted via the autosave route, the issue succeeds.
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {"Scope_1": ["YES"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={
+            "tier": "high",
+            "co_answers": {"Scope_1": ["YES"]},
+            "confirmed": True,
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
 async def test_co_issue_requires_confirmation_checkbox(client: httpx.AsyncClient):
     system_id = await _submit_as_owner(client)
     r = await client.post(

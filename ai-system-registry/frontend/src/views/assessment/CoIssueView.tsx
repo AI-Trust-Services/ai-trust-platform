@@ -34,7 +34,7 @@ const ROLE_OPTIONS: { value: string; label: string }[] = [
 export default function CoIssueView() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { state, solverResult, coOverrides, basePath } = useAssessment();
+  const { state, solverResult, coOverrides, basePath, flushCoSave } = useAssessment();
 
   const [tier, setTier] = useState<string>("");
   const [coTouched, setCoTouched] = useState(false);
@@ -82,6 +82,11 @@ export default function CoIssueView() {
     setBusy(true);
     setError(null);
     try {
+      // #504 — flush pending CO autosaves first so the server's persisted
+      // co_draft_answers matches the co_answers we send for audit; the backend
+      // rejects (409) a mismatch, and a failed save surfaces here instead of
+      // silently issuing against stale answers.
+      await flushCoSave();
       await api.issueClassification(id, {
         tier,
         transparency: transparencyAllowed && transparency,

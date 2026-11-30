@@ -1741,6 +1741,17 @@ async def issue_classification(
             raise HTTPException(404, "No active assessment cycle")
         states = await _states_by_key(session, assessment.id)
         effective = _build_answers_dict(states, row)
+        # #504 — the gate validates applicability against the PERSISTED CO draft
+        # (co_draft_answers), but the dossier records body.co_answers. If the client
+        # sends a different map (an edit that never autosaved), the audited decision
+        # and the gate would diverge — a late edit could newly unlock a question the
+        # gate never required confirming. Require the client to save first so the
+        # gate and the dossier read the same review revision.
+        if body.co_answers and body.co_answers != (assessment.co_draft_answers or {}):
+            raise HTTPException(
+                409,
+                "Save the current CO review answers before issuing the classification",
+            )
         for key, values in (assessment.co_draft_answers or {}).items():
             if not values:
                 effective[key] = None

@@ -133,7 +133,16 @@ export default function QuestionView() {
   // submitted (locked) cycle, may adjust answers without the assessment being
   // `editable` for the owner. Historical ("View results") cycles stay read-only.
   const isHistoricalView = basePath.includes("/assessment/view/");
-  const coReviewMode = isComplianceReviewer && !isHistoricalView && state.status_label === "locked";
+  // Only the ASSIGNED compliance officer may edit in review; any other approver
+  // falls through to the read-only reviewer view. Mirrors the backend 403 on
+  // /co-answers, /issue and /reject (assessment.py) — without this the UI would
+  // show local edits/confirmations that /co-answers then rejects with 403 (#504).
+  const coReviewMode =
+    isComplianceReviewer &&
+    !isHistoricalView &&
+    state.status_label === "locked" &&
+    (!state.compliance_officer_username ||
+      state.compliance_officer_username === currentUser);
   // #481 — a question that is visible ONLY because of the CO's override was GATED
   // under the owner's originally-submitted answers: the owner never answered it (it
   // was locked during their fill), so its stored answer is leftover AI prefill, not a
@@ -625,7 +634,15 @@ export default function QuestionView() {
                     className="min-h-24 w-full rounded-md border border-border p-3 text-sm"
                     value={answer === "NOT_ENOUGH_INFORMATION" ? "" : answer}
                     onChange={(e) => setAnswer(e.target.value)}
-                    onBlur={() => setCoOverride(questionKey, [answer])}
+                    onBlur={() => {
+                      // Only persist when the text actually changed from the
+                      // current effective CO answer — setCoOverride clears this
+                      // question's confirmation, so blurring an unchanged textarea
+                      // must NOT reset an already-confirmed review (#504).
+                      if (answer !== (coValue[0] ?? "")) {
+                        setCoOverride(questionKey, [answer]);
+                      }
+                    }}
                     placeholder="Enter your answer"
                   />
                 </div>

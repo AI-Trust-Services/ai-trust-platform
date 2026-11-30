@@ -39,6 +39,10 @@ interface AssessmentCtx {
   coConfirmed: string[];
   // Confirm/unconfirm a question as the CO. Persists (best-effort) and re-solves.
   toggleCoConfirm: (questionKey: string, confirmed: boolean) => void;
+  // #504 — await the pending CO autosaves and persist the freshest answers; rejects
+  // on a persistence failure. The issue flow calls this before issuing so the audited
+  // answers match the server's persisted draft (and a failed save blocks the issue).
+  flushCoSave: () => Promise<void>;
   // #498 — true once every applicable (non-gated) question is CO-confirmed: the gate
   // for the CO's "Issue a Risk Classification" action. Always false outside CO review.
   coAllConfirmed: boolean;
@@ -65,7 +69,7 @@ export default function AssessmentApp() {
   const location = useLocation();
   // "View results": the /assessment/view/:assessmentId route opens that specific
   // (historical) cycle read-only, regardless of write permission.
-  const { can, loading: permsLoading } = usePermissions();
+  const { can, loading: permsLoading, username } = usePermissions();
   const [state, setState] = useState<AssessmentState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -253,6 +257,13 @@ export default function AssessmentApp() {
     }
   }, [id]);
 
+  // #504 — only the ASSIGNED compliance officer (or any approver when none is
+  // assigned) acts as the reviewing CO. Mirrors the backend 403 on /co-answers,
+  // /issue and /reject so the UI never offers review actions the server rejects.
+  const isAssignedCo = (s: AssessmentState | null): boolean =>
+    !!s &&
+    (!s.compliance_officer_username || s.compliance_officer_username === username);
+
   // #498 — serialize CO autosaves through a single promise chain so overlapping
   // edits/confirmations cannot commit out of order (each PUT replaces both maps
   // wholesale, so an older request landing last would otherwise clobber newer
@@ -267,6 +278,17 @@ export default function AssessmentApp() {
         api.saveCoAnswers(id, coOverridesRef.current, coConfirmedRef.current),
       )
       .catch(() => {}); // best-effort — keep the chain alive on a failed save
+  }, [id]);
+
+  // #504 — drain the autosave chain, then persist the freshest refs once more and
+  // let a failure PROPAGATE (unlike queueCoSave, which swallows it). The issue flow
+  // awaits this so the server's co_draft_answers matches the answers it will audit
+  // before the classification is issued, and a persistence failure blocks the issue
+  // with a visible error instead of silently losing the CO's edits.
+  const flushCoSave = useCallback(async () => {
+    if (!id) return;
+    await coSaveChain.current.catch(() => {});
+    await api.saveCoAnswers(id, coOverridesRef.current, coConfirmedRef.current);
   }, [id]);
 
   // Set a CO override and immediately re-solve with the fresh map. Writing the ref
@@ -317,7 +339,8 @@ export default function AssessmentApp() {
       !state ||
       viewAssessmentId ||
       !can("systems:approve") ||
-      state.status_label !== "locked"
+      state.status_label !== "locked" ||
+      !isAssignedCo(state)
     )
       return;
     if (Object.keys(coOverridesRef.current).length || coConfirmedRef.current.length) {
@@ -387,7 +410,8 @@ export default function AssessmentApp() {
     !!state &&
     !viewAssessmentId &&
     can("systems:approve") &&
-    state.status_label === "locked";
+    state.status_label === "locked" &&
+    isAssignedCo(state);
 
   // The CO issue gate: every applicable (non-gated) question CO-confirmed.
   const coAllConfirmed =
@@ -432,7 +456,7 @@ export default function AssessmentApp() {
   }
 
   return (
-    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, coAllConfirmed }}>
+    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, flushCoSave, coAllConfirmed }}>
       <div className="flex h-full flex-col">
         {state.prefill_failed && (
           <div className="flex shrink-0 items-center gap-2 border-b border-[#fca5a5]/40 bg-[#fef2f2] px-6 py-2 text-sm text-[#991b1b]">
@@ -465,7 +489,7 @@ export default function AssessmentApp() {
             locked={!state.editable}
             basePath={basePath}
             currentAnswers={currentAnswers}
-            canIssue={can("systems:approve") && state.status_label === "locked"}
+            canIssue={can("systems:approve") && state.status_label === "locked" && isAssignedCo(state)}
             onIssue={() => navigate(`/systems/${id}/assessment/issue`)}
             coMode={isCoReview}
             coConfirmedKeys={coConfirmed}
