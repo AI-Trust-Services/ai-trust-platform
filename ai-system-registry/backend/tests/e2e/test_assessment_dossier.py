@@ -553,3 +553,107 @@ async def test_co_issued_bundle_reflects_resubmitted_answers(client: httpx.Async
         a for a in bundle["user_confirmed"]["answers"] if a["question_key"] == qkey
     )
     assert b_q0["answer"] == "RESUBMITTED_VALUE"
+
+
+# ---------------------------------------------------------------------------
+# GET /assessment/files tests (issue #469)
+# ---------------------------------------------------------------------------
+
+
+def _set_question_ai_references(assessment_id: str, question_key: str, refs: list) -> None:
+    """Overwrite ai_references on a question_states row (raw SQL, no trigger)."""
+    import json
+
+    conn = _pg()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE question_states SET ai_references = %s "
+            "WHERE assessment_id = %s AND question_key = %s",
+            (json.dumps(refs), assessment_id, question_key),
+        )
+        assert cur.rowcount == 1, f"question_states row not found for {question_key}"
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.asyncio
+async def test_assessment_files_happy_path(client: httpx.AsyncClient):
+    """Dossier with one document + a matching ai_reference → AssessmentFileResponse
+    with the correct citation built from filename matching."""
+    system_id = await _create_system(client, "Files Happy", "desc")
+    _insert_document(system_id, "technical-spec.pdf", "indexed")
+
+    await _open_and_settle(client, system_id)
+
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assessment_id = state["assessment_id"]
+    qkey = state["questions"][0]["question_key"]
+
+    # Seed an ai_reference that points to the document by filename.
+    _set_question_ai_references(
+        assessment_id,
+        qkey,
+        [{"sourceType": "Document", "source": "technical-spec.pdf", "quote": "sample quote", "location": "p.3"}],
+    )
+
+    r = await client.get(
+        f"/v1/systems/{system_id}/assessment/files",
+        params={"assessment_id": assessment_id},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    files = r.json()
+    assert len(files) == 1
+    f = files[0]
+    assert f["filename"] == "technical-spec.pdf"
+    assert len(f["citations"]) == 1
+    c = f["citations"][0]
+    assert c["question_key"] == qkey
+    assert c["question_position"] >= 1
+    assert c["quote"] == "sample quote"
+
+
+@pytest.mark.asyncio
+async def test_assessment_files_dossier_not_found(client: httpx.AsyncClient):
+    """Unknown assessment_id → empty list (no data leak, no 404)."""
+    system_id = await _create_system(client, "Files NoDoc", "desc")
+    await _open_and_settle(client, system_id)
+
+    r = await client.get(
+        f"/v1/systems/{system_id}/assessment/files",
+        params={"assessment_id": "ASS-NOPE0000"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == []
+
+
+@pytest.mark.asyncio
+async def test_assessment_files_cross_system_mismatch(client: httpx.AsyncClient):
+    """assessment_id belonging to a different system → empty list (no data leak)."""
+    system_a = await _create_system(client, "Files System A", "desc")
+    system_b = await _create_system(client, "Files System B", "desc")
+    await _open_and_settle(client, system_a)
+    await _open_and_settle(client, system_b)
+
+    state_a = (
+        await client.get(
+            f"/v1/systems/{system_a}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assessment_id_a = state_a["assessment_id"]
+
+    # Query system B but pass system A's assessment_id — must return empty.
+    r = await client.get(
+        f"/v1/systems/{system_b}/assessment/files",
+        params={"assessment_id": assessment_id_a},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == []

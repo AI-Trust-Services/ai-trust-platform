@@ -626,6 +626,14 @@ async def _run_prefill_background(
                 docs = (dossier.inputs or {}).get("documents") or []
                 ids = [d["version_id"] for d in docs if d.get("version_id")]
                 version_ids = ids or None
+            else:
+                logger.warning(
+                    "assessment.prefill.dossier_missing",
+                    extra={"assessment_id": assessment_id, "system_id": system_id},
+                )
+                raise RuntimeError(
+                    f"Dossier missing for assessment {assessment_id} — cannot pin document versions"
+                )
 
         out = await run_assessment_prefill_pipeline(
             system_id,

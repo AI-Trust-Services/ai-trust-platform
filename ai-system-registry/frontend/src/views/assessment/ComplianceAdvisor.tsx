@@ -1000,6 +1000,10 @@ function FilesTabWrapper({
   const prevPendingRef = useRef<boolean | undefined>(undefined);
 
   useEffect(() => {
+    setFiles(null);
+  }, [assessmentId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
     if (!systemId || !assessmentId) {
       setFiles(null);
       return;
