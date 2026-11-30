@@ -85,46 +85,58 @@ def _fetch_dossier(system_id: str) -> dict:
         conn.close()
 
 
-def _fetch_ai_output(system_id: str) -> dict | None:
+def _fetch_output(system_id: str, layer: str) -> dict | None:
     conn = _pg()
     try:
         cur = conn.cursor()
         cur.execute(
             "SELECT o.payload FROM assessment_dossier_outputs o "
             "JOIN assessment_dossiers d ON d.id = o.dossier_id "
-            "WHERE d.ai_system_id = %s AND o.layer = 'ai'",
-            (system_id,),
+            "WHERE d.ai_system_id = %s AND o.layer = %s",
+            (system_id, layer),
         )
         rows = cur.fetchall()
         if not rows:
             return None
-        assert len(rows) == 1, "ai layer must be write-once"
+        assert len(rows) == 1, f"{layer!r} layer must be write-once"
         return rows[0][0]
     finally:
         conn.close()
 
 
+def _fetch_ai_output(system_id: str) -> dict | None:
+    return _fetch_output(system_id, "ai")
+
+
 @pytest.fixture(autouse=True)
 def _stub_pipeline_minio():
-    """Patch the pipeline's MinIO upload (same as test_assessment.py) so /open's
-    background pipeline runs without a live MinIO."""
+    """In-memory stand-in for MinIO, active for every test in this module.
+
+    The questionnaire pipeline saves its result, the classification pipeline
+    reads it back and saves its own, and the solver reads that — /open runs the
+    whole chain. A write-only stub would leave the read-backs empty, so this
+    patches the ``minio_client`` JSON helpers with a round-trip dict store
+    (mirrors ``minio_store`` in test_assessment.py)."""
+    store: dict[str, object] = {}
+
+    async def _put(key: str, obj: object) -> None:
+        store[key] = obj
+
+    async def _get(key: str) -> object:
+        if key not in store:
+            raise KeyError(f"Object '{key}' not found")
+        return store[key]
+
     with ExitStack() as stack:
         stack.enter_context(
-            patch(
-                "app.questionnaire_pipeline.minio_client.ensure_bucket",
-                new_callable=AsyncMock,
-            )
+            patch("app.minio_client.put_json", new=AsyncMock(side_effect=_put))
+        )
+        stack.enter_context(
+            patch("app.minio_client.get_json", new=AsyncMock(side_effect=_get))
         )
         stack.enter_context(
             patch(
-                "app.questionnaire_pipeline.asyncio.to_thread",
-                new_callable=AsyncMock,
-                return_value=None,
-            )
-        )
-        stack.enter_context(
-            patch(
-                "app.questionnaire_pipeline.minio_client.get_presigned_url",
+                "app.minio_client.get_presigned_url",
                 new_callable=AsyncMock,
                 return_value="http://minio:9000/stub.json?sig=stub",
             )
@@ -384,3 +396,155 @@ async def test_deleting_assessment_cascades_dossier(client: httpx.AsyncClient):
         )
     finally:
         conn.close()
+
+
+# ── (C) user_confirmed (#370) on /submit + co_issued (#370) on /issue ─────────
+
+_CO = "officer1"
+
+
+async def _confirm_all_and_submit(client: httpx.AsyncClient, system_id: str) -> None:
+    """Owner-confirm every question of the current cycle, then submit to the CO
+    (assigning the CO first, as the compliance 'New Assessment' modal does)."""
+    r = await client.post(
+        f"/v1/systems/{system_id}/workflow/assign",
+        json={"compliance_officer_username": _CO},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    for q in state["questions"]:
+        r = await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
+            headers=_hdr(_OWNER),
+        )
+        assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "done"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_submit_writes_user_confirmed_layer(client: httpx.AsyncClient):
+    """On /submit the dossier gains a 'user_confirmed' layer (per-question
+    confirmed answers + classification as-shown) IN PARALLEL to 'ai' — the AI
+    layer is untouched (#370's hard requirement: never overwrite the AI results)."""
+    system_id = await _create_system(client, "Submit System", "desc")
+    await _open_and_settle(client, system_id)
+    ai_before = _fetch_ai_output(system_id)
+    assert ai_before is not None
+
+    await _confirm_all_and_submit(client, system_id)
+
+    uc = _fetch_output(system_id, "user_confirmed")
+    assert uc is not None, "/submit should append the user_confirmed layer"
+    assert isinstance(uc["answers"], list) and uc["answers"], "per-question answers"
+    assert all(a["confirmed_by"] == _OWNER for a in uc["answers"])
+    # Classification as-shown (the stub pipeline derived a tier at /open).
+    assert uc["classification"]["tier"] is not None
+
+    # The AI layer is still there and unchanged — the two layers coexist.
+    assert _fetch_ai_output(system_id) == ai_before
+
+
+@pytest.mark.asyncio
+async def test_issue_writes_co_issued_bundle(client: httpx.AsyncClient):
+    """When the CO issues, the dossier gains a self-contained 'co_issued' bundle:
+    frozen inputs + the ai + user_confirmed layers + the CO's binding decision."""
+    system_id = await _create_system(client, "Issue System", "desc")
+    await _open_and_settle(client, system_id)
+    await _confirm_all_and_submit(client, system_id)
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    bundle = _fetch_output(system_id, "co_issued")
+    assert bundle is not None, "/issue should append the co_issued bundle"
+    # Self-contained: inputs + both prior layers + the CO decision.
+    assert bundle["inputs"]["system"]["id"] == system_id
+    assert bundle["ai"] is not None
+    assert bundle["user_confirmed"] is not None
+    assert bundle["co_issued"]["tier"] == "high"
+    assert bundle["co_issued"]["transparency"] is True
+    assert bundle["co_issued"]["issued_by"] == _CO
+
+
+@pytest.mark.asyncio
+async def test_co_issued_bundle_reflects_resubmitted_answers(client: httpx.AsyncClient):
+    """After a CO reject→resubmit, the co_issued bundle must carry the owner's
+    FINAL answers, not the first submission. The user_confirmed layer is
+    write-once (pinned to submit #1), so the bundle sources its confirmed answers
+    from live question_states at confirm time instead of that frozen layer."""
+    system_id = await _create_system(client, "Resubmit System", "desc")
+    await _open_and_settle(client, system_id)
+    await _confirm_all_and_submit(client, system_id)
+
+    # CO bounces it back.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/reject",
+        json={"note": "please revise"},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    # Owner changes one answer (a change from the AI pre-fill needs a comment
+    # before it can be re-confirmed), then resubmits.
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    qkey = state["questions"][0]["question_key"]
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "RESUBMITTED_VALUE"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "revised per CO"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code in (200, 201), r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "resubmitted"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    # The user_confirmed LAYER is pinned to submit #1 (blank answer, write-once).
+    uc = _fetch_output(system_id, "user_confirmed")
+    uc_q0 = next(a for a in uc["answers"] if a["question_key"] == qkey)
+    assert uc_q0["answer"] != "RESUBMITTED_VALUE"
+
+    # The co_issued bundle carries the FINAL, resubmitted answer.
+    bundle = _fetch_output(system_id, "co_issued")
+    b_q0 = next(
+        a for a in bundle["user_confirmed"]["answers"] if a["question_key"] == qkey
+    )
+    assert b_q0["answer"] == "RESUBMITTED_VALUE"

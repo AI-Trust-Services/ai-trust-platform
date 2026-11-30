@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useParams, useNavigate } from "react-router";
-import LuigiClient from "@luigi-project/client";
 import {
   ChevronLeft, ChevronDown, MoreVertical, Trash2, Download, Upload,
   CheckCircle2, FileText, RefreshCw, AlertTriangle,
@@ -464,6 +463,7 @@ function OverviewTab({
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     name: system.name,
+    description: system.description ?? "",
     intended_purpose: system.intended_purpose,
     lifecycle: system.lifecycle,
     planned_rollout_date: system.planned_rollout_date ?? "",
@@ -473,6 +473,7 @@ function OverviewTab({
   useEffect(() => {
     setForm({
       name: system.name,
+      description: system.description ?? "",
       intended_purpose: system.intended_purpose,
       lifecycle: system.lifecycle,
       planned_rollout_date: system.planned_rollout_date ?? "",
@@ -485,6 +486,7 @@ function OverviewTab({
     try {
       const updated = await api.updateSystem(system.id, {
         name: form.name,
+        description: form.description,
         intended_purpose: form.intended_purpose,
         lifecycle: form.lifecycle as AISystem["lifecycle"],
         planned_rollout_date: form.planned_rollout_date || null,
@@ -609,6 +611,14 @@ function OverviewTab({
                 <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
               </div>
               <div>
+                <label className="mb-1 block text-xs font-medium text-muted-foreground">System Description</label>
+                <Textarea
+                  value={form.description}
+                  rows={3}
+                  onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                />
+              </div>
+              <div>
                 <label className="mb-1 block text-xs font-medium text-muted-foreground">Intended Purpose</label>
                 <Textarea
                   value={form.intended_purpose}
@@ -654,6 +664,7 @@ function OverviewTab({
             <dl className="grid grid-cols-[160px_1fr] gap-x-4 gap-y-2 text-sm">
               {([
                 ["Name", system.name],
+                ["System Description", system.description || "—"],
                 ["Intended Purpose", system.intended_purpose],
                 ["Development Stage", LIFECYCLE_LABELS[system.lifecycle] ?? system.lifecycle],
                 ["Planned Roll-out", system.planned_rollout_date ? fmtDate(system.planned_rollout_date) : "—"],
@@ -737,10 +748,6 @@ function AssessmentsTab({
       showToast(`Submit failed: ${(e as Error).message}`, true);
     }
     setSubmitting(false);
-  }
-
-  function goToCompliance() {
-    LuigiClient.linkManager().navigate("/home/assessments");
   }
 
   // "View results" — open a SPECIFIC assessment cycle read-only in the single-page
@@ -827,8 +834,8 @@ function AssessmentsTab({
               <RefreshCw className="size-4 shrink-0 text-[var(--brand,#1147E9)]" />
               <p className="text-sm">
                 Assessment under review —{" "}
-                <button className="text-primary underline underline-offset-2" onClick={goToCompliance}>
-                  Continue in Compliance
+                <button className="text-primary underline underline-offset-2" onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
+                  View in Assessment
                 </button>
               </p>
             </div>
@@ -895,7 +902,7 @@ function AssessmentsTab({
                       {(isUnderReview || isApproved) && (a.tier ?? (isApproved ? system.tier : null)) ? (
                         <TierBadge
                           tier={(a.tier ?? system.tier) as typeof system.tier}
-                          workflowStatus={system.workflow_status}
+                          workflowStatus="approved"
                           isChatbot={system.is_chatbot}
                           generatesSyntheticContent={
                             a.tier != null
@@ -925,7 +932,7 @@ function AssessmentsTab({
                               className="gap-1"
                               disabled={!mayWriteAssessments}
                               title={mayWriteAssessments ? undefined : "Requires permission: assessments:write"}
-                              onClick={goToCompliance}
+                              onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}
                             >
                               <PencilLine className="size-3" /> Edit
                             </Button>
@@ -939,7 +946,7 @@ function AssessmentsTab({
                                 <DropdownMenuItem onSelect={() => submitToCompliance(a)} disabled={submitting || !mayWriteAssessments}>
                                   Submit to compliance officer
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onSelect={goToCompliance} disabled={!mayWriteAssessments}>
+                                <DropdownMenuItem onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
                                   Edit
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
@@ -966,7 +973,7 @@ function AssessmentsTab({
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem onSelect={goToCompliance} disabled={!mayWriteAssessments}>
+                                  <DropdownMenuItem onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
                                     Edit
                                   </DropdownMenuItem>
                                   <DropdownMenuSeparator />

@@ -10,10 +10,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from app.questionnaire_required import VALID_QUESTION_KEYS
 from fastapi import HTTPException
 from pydantic import BaseModel, field_validator
-
-from app.questionnaire_required import VALID_QUESTION_KEYS
 
 CONFIDENCE_LEVELS = frozenset({"high", "medium", "low"})
 
@@ -59,6 +58,11 @@ class QuestionStateResponse(BaseModel):
     # Evidence references and explanation from the questionnaire-run pipeline.
     ai_references: list[dict] = []
     ai_explanation: str | None = None
+    # The AI's originally-proposed answer. Retained even after the owner overrides
+    # it (answer_source flips to "manual"); null when the AI did not answer / the
+    # row is a blank seed. Confidence/references describe THIS answer, so the
+    # reviewer can see both the AI suggestion and the user's answer (#435).
+    ai_original_answer: str | None = None
     # True while the background prefill pipeline is running and this question has
     # not yet received an AI answer. Clears automatically once the batch that
     # covers this question completes.
@@ -209,15 +213,15 @@ class SubmitRequest(BaseModel):
 
 # ── Compliance Officer end view (#348) ───────────────────────────────────────
 
-# Tiers the CO may issue, and the only allowed companion.
-ISSUABLE_TIERS = frozenset({"minimal_no", "transparency", "high", "prohibited"})
+# Tiers the CO may issue.
+ISSUABLE_TIERS = frozenset({"minimal", "high", "prohibited"})
 
 
 class IssueRequest(BaseModel):
     """CO issues the final, binding risk classification."""
 
     tier: str
-    # The only allowed combo is high + transparency; true only valid with tier='high'.
+    # Transparency obligations (Art. 50) may accompany any tier except prohibited.
     transparency: bool = False
     note: str | None = None
     confirmed: bool = False

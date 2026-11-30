@@ -30,7 +30,7 @@ async def test_import_valid_classified_system_approved(client: httpx.AsyncClient
     records = [
         {"name": "Fraud model", "tier": "high", "annex_iii_area": 5},
         {"name": "HR screening tool", "tier": "high", "is_employment_related": True},
-        {"name": "Internal chatbot", "tier": "transparency", "is_chatbot": True},
+        {"name": "Internal chatbot", "tier": "minimal", "is_chatbot": True},
     ]
     r = await client.post(
         "/v1/intake/batch",
@@ -51,7 +51,7 @@ async def test_import_valid_classified_system_approved(client: httpx.AsyncClient
     assert items["Fraud model"]["tier"] == "high"
     assert items["Fraud model"]["annex_iii_area"] == 5
     assert items["HR screening tool"]["is_employment_related"] is True
-    assert items["Internal chatbot"]["tier"] == "transparency"
+    assert items["Internal chatbot"]["tier"] == "minimal"
 
 
 async def test_import_tier_less_record_rejected_when_targeting_approved(
@@ -77,16 +77,63 @@ async def test_import_tier_less_record_rejected_when_targeting_approved(
     assert "Unknown risk system" not in names
 
 
+async def test_import_pending_org_role_rejected_when_targeting_approved(
+    client: httpx.AsyncClient,
+):
+    """A classified record with org_role=pending + target_status=approved is rejected.
+
+    "pending" is a valid VALID_ROLES member so Pydantic accepts it, but an approved
+    row must carry a concrete role — the issue-time pending→provider coercion never
+    runs for batch imports, so the invariant is enforced here instead.
+    """
+    records = [{"name": "Pending role system", "tier": "high", "org_role": "pending"}]
+    r = await client.post(
+        "/v1/intake/batch",
+        headers=_HEADERS,
+        **_upload(records, target_status="approved"),
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["imported"] == 0
+    assert len(body["failed"]) == 1
+    assert body["failed"][0]["name"] == "Pending role system"
+    assert "org_role" in body["failed"][0]["error"]
+
+    # Verify the system was NOT inserted.
+    systems = await client.get("/v1/systems", headers=_HEADERS)
+    names = [s["name"] for s in systems.json()]
+    assert "Pending role system" not in names
+
+
+async def test_import_pending_org_role_allowed_as_draft(client: httpx.AsyncClient):
+    """org_role=pending is fine for a draft import — the role is resolved later."""
+    records = [{"name": "Draft pending role system", "org_role": "pending"}]
+    r = await client.post(
+        "/v1/intake/batch",
+        headers=_HEADERS,
+        **_upload(records, target_status="draft"),
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["imported"] == 1
+    assert body["failed"] == []
+
+    systems = await client.get("/v1/systems", headers=_HEADERS)
+    items = {s["name"]: s for s in systems.json()}
+    assert items["Draft pending role system"]["workflow_status"] == "draft"
+    assert items["Draft pending role system"]["org_role"] == "pending"
+
+
 async def test_import_partial_success(client: httpx.AsyncClient):
     """Valid and invalid records in one batch: valid inserted, invalid reported."""
     records = [
-        {"name": "Good system", "tier": "minimal_no"},
+        {"name": "Good system", "tier": "minimal"},
         {"name": "Bad tier system", "tier": "super-high"},  # invalid tier
         {
             "name": "Bad url system",
             "git_repo_url": "javascript:alert(1)",
         },  # invalid scheme
-        {"name": "Another good one", "tier": "transparency", "is_chatbot": True},
+        {"name": "Another good one", "tier": "minimal", "is_chatbot": True},
     ]
     r = await client.post(
         "/v1/intake/batch",
