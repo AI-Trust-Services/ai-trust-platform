@@ -65,6 +65,7 @@ from app.schemas.assessment import (
     ConfidenceCounts,
     ConfirmResponse,
     ContributorRef,
+    CoDraftAnswersRequest,
     IssueRequest,
     QuestionStateResponse,
     RejectRequest,
@@ -879,6 +880,12 @@ async def _build_state(
         prefill_pending=assessment.llm_status == "pending",
         prefill_failed=assessment.llm_status == "failed",
         prefill_stub=assessment.llm_status == "stub",
+        # #481 — the CO's persisted in-review answer overrides for this cycle, so the
+        # frontend can re-seed them after the reviewer leaves and returns.
+        co_draft_answers=assessment.co_draft_answers or {},
+        # #481 — the CO's covering comment from /issue (per-cycle), for the read-only
+        # "issued classification" view.
+        co_issued_note=assessment.co_issued_note,
     )
 
 
@@ -1488,6 +1495,44 @@ async def submit_assessment(
 # ── compliance officer: issue / reject (#348) ────────────────────────────────
 
 
+@router.put(
+    "/systems/{system_id}/assessment/co-answers",
+    response_model=AssessmentStateResponse,
+)
+async def save_co_draft_answers(
+    system_id: str,
+    body: CoDraftAnswersRequest,
+    request: Request,
+    _: str = Depends(require_permission(SYSTEMS_APPROVE)),
+):
+    """#481 — autosave the CO's in-review answer overrides for the current cycle.
+
+    Non-destructive: writes only ``Assessment.co_draft_answers`` (never
+    ``question_states.answer``), so the owner's submitted answers are untouched and
+    the CO's working selection survives leaving/returning the review. Only allowed
+    while the cycle is locked for CO review (``pending_review``)."""
+    user = _current_user(request)
+    async with SessionLocal() as session:
+        row = await _get_system(session, system_id)
+        if row.workflow_status != "pending_review":
+            raise HTTPException(
+                409,
+                f"Cannot save CO review answers from status '{row.workflow_status}' — "
+                "only while the assessment is submitted (locked) for review",
+            )
+        if row.compliance_officer_username and user != row.compliance_officer_username:
+            raise HTTPException(
+                403, "Only the assigned compliance officer may edit review answers"
+            )
+        assessment = await _current_assessment(session, system_id)
+        if assessment is None:
+            raise HTTPException(404, "No active assessment cycle")
+        assessment.co_draft_answers = body.answers
+        await session.commit()
+        row = await _get_system(session, system_id)
+        return await _build_state(session, row, user)
+
+
 def _notify_recipients(row: AISystem) -> list[str]:
     """Owner + registered contributors — the people notified of a CO decision."""
     out: list[str] = []
@@ -1571,6 +1616,9 @@ async def issue_classification(
             assessment.generates_synthetic_content = row.generates_synthetic_content
             assessment.assessment_sources = row.assessment_sources
             assessment.classification_rationale = row.classification_rationale
+            # #481 — snapshot the CO's covering comment on the cycle so the read-only
+            # issued view can show it (also in the workflow step + co_issued dossier).
+            assessment.co_issued_note = body.note
             # Generate the governance chain (obligations + requirements) for the
             # now-final tier, in THIS transaction so it is atomic with the approve:
             # created iff the commit succeeds, and never persisted on failure.
@@ -1620,8 +1668,12 @@ async def issue_classification(
             "note": body.note,
             # #481: the CO's per-question answer edits (deltas) that drove the
             # resolver preview — recorded for audit traceability ("CO changed these
-            # answers → issued these labels"). Empty dict when the CO made no edits.
-            "co_answers": body.co_answers,
+            # answers → issued these labels"). Prefer the body (current client state);
+            # fall back to the persisted draft so the record is complete even if the
+            # client sent none. Empty dict when the CO made no edits.
+            "co_answers": body.co_answers
+            or (assessment.co_draft_answers if assessment else None)
+            or {},
         }
         await session.commit()
         row = await _get_system(session, system_id)
