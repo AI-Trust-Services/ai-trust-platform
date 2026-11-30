@@ -420,6 +420,18 @@ export default function QuestionView() {
   const aiValues = freshlyUnlockedForCo ? [] : parseAnswerValues(qState?.ai_original_answer);
   // The CO's working value = their override if set, else the owner's submitted answer.
   const coValue = coOverrides[questionKey] ?? ownerValues;
+  // #498 — whether the CO has a REAL answer to confirm. "Not enough information" /
+  // "Conflict" / empty are not real answers: the CO must pick something before
+  // confirming, otherwise a confirm would persist nothing meaningful. For DESCRIPTIVE
+  // the live textarea value (`answer`) is the source; for PREDEFINED/MULTISELECT the
+  // selected option value(s).
+  const _isRealVal = (v: string | undefined | null): boolean =>
+    !!v && v !== "NOT_ENOUGH_INFORMATION" && v !== "CONFLICT";
+  const coHasAnswer = isMultiselect(def)
+    ? coValue.some(_isRealVal)
+    : isPredefined(def)
+      ? _isRealVal(coValue[0])
+      : _isRealVal(answer.trim() || null);
   // Per-option provenance markers (CO review mode): literal "AI" / "Owner" pills (not
   // the owner's name/initials — #498) so the CO sees which source proposed an option.
   const ProvenancePill = ({ label }: { label: string }) => (
@@ -558,9 +570,6 @@ export default function QuestionView() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-[#eaecee] px-3 py-1 text-xs font-medium text-[#556b82]">
                   Compliance Officer
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  Confirm or adjust the answer — this updates the preliminary classification.
                 </span>
               </div>
               {isPredefined(def) ? (
@@ -742,11 +751,17 @@ export default function QuestionView() {
           {coReviewMode ? (
             <button
               onClick={coConfirm}
+              disabled={!coConfirmedThis && !coHasAnswer}
+              title={
+                !coConfirmedThis && !coHasAnswer ? "Select an answer before confirming" : undefined
+              }
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-md px-4 py-1.5 text-sm font-semibold",
                 coConfirmedThis
                   ? "border border-[#1a9d5c] text-[#1a5c35] hover:bg-[#f0fdf4]"
-                  : "bg-[#1147E9] text-white hover:bg-[#0d39c4]",
+                  : !coHasAnswer
+                    ? "cursor-not-allowed bg-[#9db4f5] text-white"
+                    : "bg-[#1147E9] text-white hover:bg-[#0d39c4]",
               )}
             >
               {coConfirmedThis && <Check className="size-4" />}
