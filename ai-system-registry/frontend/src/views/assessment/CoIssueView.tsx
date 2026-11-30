@@ -4,13 +4,12 @@ import { Save, XCircle } from "lucide-react";
 import { useAssessment } from "./AssessmentApp";
 import { api } from "../../api/client";
 import { cn } from "@/lib/utils";
-import { SolverPanel } from "./SolverPanel";
+import { SolverPanel, solverTier } from "./SolverPanel";
 
 function mapLabelToTier(labelId: string | undefined): string {
-  if (labelId === "HIGH_RISK") return "high";
-  if (labelId === "PROHIBITED") return "prohibited";
-  if (labelId === "MINIMAL") return "minimal";
-  return "";
+  // Shared with the sidebar/start-page preliminary badge so every surface derives the
+  // tier identically (#498). Empty when no solver result (dropdown stays unset).
+  return labelId ? solverTier(labelId) : "";
 }
 
 // Tiers the CO may issue (the dropdown options). gpai-* are not CO-issuable.

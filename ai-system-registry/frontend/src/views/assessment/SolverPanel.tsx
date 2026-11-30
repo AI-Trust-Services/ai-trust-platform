@@ -49,10 +49,18 @@ function labelDisplay(labelId: string): string {
   return labelId.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function activeTab(labelId: string): string {
+/** Map a solver risk labelId to the CO-issuable tier string. Shared so the sidebar
+ * badge, the start page and the CO issue page all derive the preliminary tier the
+ * same way (#498 consistency). The solver always returns one of the risk labels;
+ * MINIMAL is the no-risk winner, so an unmatched label maps to "minimal". */
+export function solverTier(labelId: string): "minimal" | "high" | "prohibited" {
   if (labelId.includes("PROHIBITED")) return "prohibited";
   if (labelId.includes("HIGH_RISK")) return "high";
   return "minimal";
+}
+
+function activeTab(labelId: string): string {
+  return solverTier(labelId);
 }
 
 interface SolverPanelProps {

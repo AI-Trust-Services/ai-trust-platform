@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ChevronLeft, Loader2, Lock, MoreVertical, Users, SignalHigh, SignalMedium, SignalLow, Trash2 } from "lucide-react";
+import { ChevronLeft, Loader2, Lock, MoreVertical, Users, SignalHigh, SignalMedium, SignalLow, Trash2, Check } from "lucide-react";
 import type { ConfidenceLevel, QuestionComment, QuestionState } from "../../types";
 import { api } from "../../api/client";
 import { usePermissions } from "../../hooks/usePermissions";
@@ -75,7 +75,7 @@ function ConfidenceIndicator({
 export default function QuestionView() {
   const { id, questionKey } = useParams();
   const navigate = useNavigate();
-  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride } = useAssessment();
+  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm } = useAssessment();
 
   // Trigger the lazy user-map fetch on first QuestionView mount. AssessmentApp
   // guards with a ref so this is a no-op on every subsequent question navigation.
@@ -134,6 +134,19 @@ export default function QuestionView() {
   // `editable` for the owner. Historical ("View results") cycles stay read-only.
   const isHistoricalView = basePath.includes("/assessment/view/");
   const coReviewMode = isComplianceReviewer && !isHistoricalView && state.status_label === "locked";
+  // #481 — a question that is visible ONLY because of the CO's override was GATED
+  // under the owner's originally-submitted answers: the owner never answered it (it
+  // was locked during their fill), so its stored answer is leftover AI prefill, not a
+  // real choice. Present such a question fresh for the CO — no default selection, no
+  // owner/AI provenance — the CO is the first to actually answer it. Derived from the
+  // owner's base answers only (not CO overrides), so it is stable per question.
+  const freshlyUnlockedForCo =
+    coReviewMode &&
+    !!questionKey &&
+    isGated(
+      questionKey,
+      Object.fromEntries(state.questions.map((q) => [q.question_key, q.answer ?? null])),
+    );
   // Provenance line under the input. `answer_source` is seeded "ai_prefilled" for
   // EVERY question at /open, so it alone does not mean the AI answered this one —
   // an unanswered question would otherwise claim "Pre-filled AI answer" (#383).
@@ -172,8 +185,9 @@ export default function QuestionView() {
     busy || !canEdit || (changedFromAi && !hasQualifyingComment);
 
   useEffect(() => {
-    setAnswer(qState?.answer ?? "");
-  }, [qState?.answer, questionKey]);
+    // A CO-freshly-unlocked question has no real stored answer — start it blank.
+    setAnswer(freshlyUnlockedForCo ? "" : (qState?.answer ?? ""));
+  }, [qState?.answer, questionKey, freshlyUnlockedForCo]);
 
   useEffect(() => {
     if (!id || !questionKey) return;
@@ -277,6 +291,16 @@ export default function QuestionView() {
     // already reverted it to Incomplete on save. Just navigate.
     if (nextKey && id) navigate(`${basePath}/q/${nextKey}`);
   };
+
+  // #498 — CO per-question confirm. Records the CO's confirmation (persisted + re-
+  // solves so the preliminary classification updates), then advances like the owner's
+  // confirm. The CO may confirm the AI/owner answer unchanged.
+  const coConfirm = () => {
+    if (!questionKey) return;
+    toggleCoConfirm(questionKey, true);
+    if (nextKey) navigate(`${basePath}/q/${nextKey}`);
+  };
+  const coConfirmedThis = !!questionKey && coConfirmed.includes(questionKey);
 
   if (!def || !questionKey) {
     return <div className="p-8 text-sm text-muted-foreground">Unknown question.</div>;
@@ -389,27 +413,24 @@ export default function QuestionView() {
     }
     return [raw];
   };
-  const ownerValues = parseAnswerValues(qState?.answer);
-  const aiValues = parseAnswerValues(qState?.ai_original_answer);
+  // For a CO-freshly-unlocked question there is no owner answer and the AI prefill
+  // was produced outside the gating context, so treat both as empty — no
+  // pre-selection, no provenance markers (#481).
+  const ownerValues = freshlyUnlockedForCo ? [] : parseAnswerValues(qState?.answer);
+  const aiValues = freshlyUnlockedForCo ? [] : parseAnswerValues(qState?.ai_original_answer);
   // The CO's working value = their override if set, else the owner's submitted answer.
   const coValue = coOverrides[questionKey] ?? ownerValues;
-  // Display name of the AI System owner, for the per-option provenance marker.
-  const ownerName = state.owner_username ? displayName(state.owner_username) : "Owner";
-  // Per-option provenance markers (CO review mode): an initials circle like the
-  // landing page — "AI" for the AI suggestion, the owner's initials for the owner's
-  // submitted answer; the full label shows on hover.
+  // Per-option provenance markers (CO review mode): literal "AI" / "Owner" pills (not
+  // the owner's name/initials — #498) so the CO sees which source proposed an option.
+  const ProvenancePill = ({ label }: { label: string }) => (
+    <span className="rounded-full bg-[#eaecee] px-2 py-0.5 text-[10px] font-medium text-[#556b82]">
+      {label}
+    </span>
+  );
   const sourceMarkers = (val: string) => (
     <span className="ml-2 inline-flex items-center gap-1">
-      {aiValues.includes(val) && (
-        <span title="AI">
-          <InitialsAvatar name="AI" className="size-5 text-[9px]" />
-        </span>
-      )}
-      {ownerValues.includes(val) && (
-        <span title={ownerName}>
-          <InitialsAvatar name={ownerName} className="size-5 text-[9px]" />
-        </span>
-      )}
+      {aiValues.includes(val) && <ProvenancePill label="AI" />}
+      {ownerValues.includes(val) && <ProvenancePill label="Owner" />}
     </span>
   );
 
@@ -574,20 +595,18 @@ export default function QuestionView() {
                 ))
               ) : (
                 <div className="space-y-2">
-                  <div className="flex flex-col gap-2 text-xs text-muted-foreground">
-                    <div className="flex items-center gap-2">
-                      <span title="AI">
-                        <InitialsAvatar name="AI" className="size-5 text-[9px]" />
-                      </span>
-                      <span>{formatAnswerForDisplay(qState?.ai_original_answer ?? null)}</span>
+                  {!freshlyUnlockedForCo && (
+                    <div className="flex flex-col gap-2 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-2">
+                        <ProvenancePill label="AI" />
+                        <span>{formatAnswerForDisplay(qState?.ai_original_answer ?? null)}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <ProvenancePill label="Owner" />
+                        <span>{formatAnswerForDisplay(qState?.answer ?? null)}</span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span title={ownerName}>
-                        <InitialsAvatar name={ownerName} className="size-5 text-[9px]" />
-                      </span>
-                      <span>{formatAnswerForDisplay(qState?.answer ?? null)}</span>
-                    </div>
-                  </div>
+                  )}
                   <textarea
                     className="min-h-24 w-full rounded-md border border-border p-3 text-sm"
                     value={answer === "NOT_ENOUGH_INFORMATION" ? "" : answer}
@@ -720,7 +739,20 @@ export default function QuestionView() {
           >
             Next
           </button>
-          {coReviewMode ? null : (
+          {coReviewMode ? (
+            <button
+              onClick={coConfirm}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md px-4 py-1.5 text-sm font-semibold",
+                coConfirmedThis
+                  ? "border border-[#1a9d5c] text-[#1a5c35] hover:bg-[#f0fdf4]"
+                  : "bg-[#1147E9] text-white hover:bg-[#0d39c4]",
+              )}
+            >
+              {coConfirmedThis && <Check className="size-4" />}
+              {coConfirmedThis ? "Confirmed" : "Confirm"}
+            </button>
+          ) : (
             <button
               onClick={onConfirm}
               disabled={confirmDisabled}

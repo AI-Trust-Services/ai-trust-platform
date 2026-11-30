@@ -8,6 +8,7 @@ import { usePermissions } from "../../hooks/usePermissions";
 import { isGated, isMultiselect, QUESTION_DEF_BY_ID, withCoOverrides } from "../../config/aiQuestionnaire";
 import { AssessmentSidebar, ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
 import { ComplianceAdvisor } from "./ComplianceAdvisor";
+import { solverTier } from "./SolverPanel";
 import { ASSESSMENT_SECTIONS } from "./AssessmentSidebar";
 
 interface AssessmentCtx {
@@ -33,6 +34,14 @@ interface AssessmentCtx {
   // resolver as `answers` overrides and are sent with the issue call for the dossier.
   coOverrides: Record<string, string[]>;
   setCoOverride: (questionKey: string, values: string[]) => void;
+  // #498 — the question_keys the CO has confirmed this review (session state mirrored
+  // to Assessment.co_confirmed_keys). Drives sidebar Complete/Incomplete + issue gate.
+  coConfirmed: string[];
+  // Confirm/unconfirm a question as the CO. Persists (best-effort) and re-solves.
+  toggleCoConfirm: (questionKey: string, confirmed: boolean) => void;
+  // #498 — true once every applicable (non-gated) question is CO-confirmed: the gate
+  // for the CO's "Issue a Risk Classification" action. Always false outside CO review.
+  coAllConfirmed: boolean;
 }
 
 const Ctx = createContext<AssessmentCtx | null>(null);
@@ -203,6 +212,10 @@ export default function AssessmentApp() {
   const [coOverrides, setCoOverrides] = useState<Record<string, string[]>>({});
   const coOverridesRef = useRef(coOverrides);
   coOverridesRef.current = coOverrides;
+  // #498 — CO per-question confirmations (session state, mirrored to the server).
+  const [coConfirmed, setCoConfirmed] = useState<string[]>([]);
+  const coConfirmedRef = useRef(coConfirmed);
+  coConfirmedRef.current = coConfirmed;
   // stateRef lets fetchSolverResult read the latest state without being recreated
   // on every state update (avoids re-triggering effects that depend on it).
   const stateRef = useRef(state);
@@ -243,13 +256,32 @@ export default function AssessmentApp() {
   // Set a CO override and immediately re-solve with the fresh map. Writing the ref
   // before the fetch keeps it from reading a stale value (state update is async).
   // Also autosaves server-side (best-effort) so the edits survive leaving/returning.
+  // #498 — a changed answer reverts its CO confirmation (owner-flow semantics): the
+  // CO must re-confirm after editing, keeping the issue gate honest.
   const setCoOverride = useCallback(
     (questionKey: string, values: string[]) => {
       const next = { ...coOverridesRef.current, [questionKey]: values };
       coOverridesRef.current = next;
       setCoOverrides(next);
+      const nextConfirmed = coConfirmedRef.current.filter((k) => k !== questionKey);
+      coConfirmedRef.current = nextConfirmed;
+      setCoConfirmed(nextConfirmed);
       void fetchSolverResult();
-      if (id) void api.saveCoAnswers(id, next).catch(() => {});
+      if (id) void api.saveCoAnswers(id, next, nextConfirmed).catch(() => {});
+    },
+    [fetchSolverResult, id],
+  );
+
+  // #498 — confirm/unconfirm a question as the CO. Mirrors the server set, autosaves
+  // (best-effort) and re-solves so the preliminary classification updates everywhere.
+  const toggleCoConfirm = useCallback(
+    (questionKey: string, confirmed: boolean) => {
+      const base = coConfirmedRef.current.filter((k) => k !== questionKey);
+      const next = confirmed ? [...base, questionKey] : base;
+      coConfirmedRef.current = next;
+      setCoConfirmed(next);
+      void fetchSolverResult();
+      if (id) void api.saveCoAnswers(id, coOverridesRef.current, next).catch(() => {});
     },
     [fetchSolverResult, id],
   );
@@ -260,15 +292,22 @@ export default function AssessmentApp() {
   const coSeeded = useRef(false);
   useEffect(() => {
     if (coSeeded.current || !state) return;
-    if (Object.keys(coOverridesRef.current).length) {
+    if (Object.keys(coOverridesRef.current).length || coConfirmedRef.current.length) {
       coSeeded.current = true; // local edits exist — don't overwrite from server
       return;
     }
     const draft = state.co_draft_answers;
-    if (draft && Object.keys(draft).length) {
+    const confirmed = state.co_confirmed_keys;
+    if ((draft && Object.keys(draft).length) || (confirmed && confirmed.length)) {
       coSeeded.current = true;
-      coOverridesRef.current = draft;
-      setCoOverrides(draft);
+      if (draft && Object.keys(draft).length) {
+        coOverridesRef.current = draft;
+        setCoOverrides(draft);
+      }
+      if (confirmed && confirmed.length) {
+        coConfirmedRef.current = confirmed;
+        setCoConfirmed(confirmed);
+      }
       void fetchSolverResult();
     }
   }, [state, fetchSolverResult]);
@@ -313,6 +352,31 @@ export default function AssessmentApp() {
       (k) => state.questions.find((q) => q.question_key === k)?.owner_confirmed,
     );
 
+  // #498 — CO review mode: an approver on the live submitted (locked) cycle. Not the
+  // read-only historical "View results" view. Drives the sidebar's CO confirm display
+  // and the solver-derived preliminary badge.
+  const isCoReview =
+    !!state &&
+    !viewAssessmentId &&
+    can("systems:approve") &&
+    state.status_label === "locked";
+
+  // The CO issue gate: every applicable (non-gated) question CO-confirmed.
+  const coAllConfirmed =
+    !!state &&
+    ORDERED_QUESTION_KEYS.filter((k) => !isGated(k, currentAnswers)).every((k) =>
+      coConfirmed.includes(k),
+    );
+
+  // #498 consistency: in CO review the preliminary badge must track the live solver
+  // (which reflects the CO's overrides), not the stale stored row tier. Owner/other
+  // flows keep state.tier (kept fresh server-side). isCoReview already implies the
+  // cycle is locked (not approved), so no extra guard is needed here.
+  const displayTier =
+    isCoReview && solverResult ? solverTier(solverResult.risk.labelId) : undefined;
+  const displayTransparency =
+    isCoReview && solverResult ? (solverResult.transparency?.result ?? false) : undefined;
+
   const onFinalize = async () => {
     if (!id) return;
     try {
@@ -340,7 +404,7 @@ export default function AssessmentApp() {
   }
 
   return (
-    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride }}>
+    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, coAllConfirmed }}>
       <div className="flex h-full flex-col">
         {state.prefill_failed && (
           <div className="flex shrink-0 items-center gap-2 border-b border-[#fca5a5]/40 bg-[#fef2f2] px-6 py-2 text-sm text-[#991b1b]">
@@ -375,6 +439,11 @@ export default function AssessmentApp() {
             currentAnswers={currentAnswers}
             canIssue={can("systems:approve") && state.status_label === "locked"}
             onIssue={() => navigate(`/systems/${id}/assessment/issue`)}
+            coMode={isCoReview}
+            coConfirmedKeys={coConfirmed}
+            issueEnabled={coAllConfirmed}
+            displayTier={displayTier}
+            displayTransparency={displayTransparency}
           />
           {/* When the advisor is expanded it covers the whole middle region
               (everything right of the question-list sidebar), so hide main. */}
