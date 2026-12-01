@@ -806,7 +806,6 @@ When `org_role = "both"`, the platform generates the **union** of provider and d
 
 | Limitation | Detail |
 |---|---|
-| **Indexing gate inconsistency** | Starting an assessment while documents are still being indexed is blocked from the systems list table but not from the system detail page entry points. Documents uploaded after `/open` is called are not part of that assessment cycle. |
 | **Multi-replica document-indexing-worker** | The current single-replica design uses a simple `FOR UPDATE SKIP LOCKED` queue. A multi-replica setup would require a heartbeat/lease mechanism to handle crashed workers safely. |
 
 ---
