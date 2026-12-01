@@ -64,10 +64,11 @@ Browser
             ├─ admin               — SMTP, branding, LLM provider, external API
             ├─ document-indexing   — document chunking, embedding, hybrid RAG retrieval
             └─ cognee-eval         — EU AI Act graph Q&A (Kuzu graph DB)
-                 │
-                 ├─ PostgreSQL 16 + pgvector   (primary store, all services)
-                 ├─ ClickHouse 24.5            (append-only audit + telemetry)
-                 └─ MinIO                      (evidence files, documents, branding assets)
+
+  Infrastructure (shared by all services)
+  ├─ PostgreSQL 16 + pgvector   (primary store)
+  ├─ ClickHouse 24.5            (append-only audit + telemetry)
+  └─ MinIO                      (evidence files, documents, branding assets)
 ```
 
 See [docs/architecture.md](docs/architecture.md) for the full component map, GenAI observability data flow, and service startup order.
