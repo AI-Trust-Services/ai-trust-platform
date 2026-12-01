@@ -58,9 +58,9 @@ function TransparencyCallout() {
   const { label, detail, done, total } = TRANSPARENCY;
   const width = `${Math.round((done / total) * 100)}%`;
   return (
-    <div className="rounded-xl border border-[#dbe1ed] bg-[#f5f6ff] px-4 py-3.5">
+    <div className="rounded-xl border border-border bg-accent px-4 py-3.5">
       <div className="flex items-center gap-3">
-        <span className="shrink-0 rounded-md bg-white px-2 py-1 text-xs font-medium text-[#3100ab] shadow-[var(--shadow-xs)]">
+        <span className="shrink-0 rounded-md bg-background px-2 py-1 text-xs font-medium text-accent-foreground shadow-[var(--shadow-xs)]">
           {label}
         </span>
         <span className="truncate text-xs text-muted-foreground">{detail}</span>
@@ -68,8 +68,8 @@ function TransparencyCallout() {
           {done} of {total}
         </span>
       </div>
-      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#dbe1ed]">
-        <div className="h-full rounded-full bg-[#6d70ff]" style={{ width }} />
+      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-primary/15">
+        <div className="h-full rounded-full bg-primary" style={{ width }} />
       </div>
     </div>
   );

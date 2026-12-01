@@ -19,12 +19,16 @@ function MatrixCell({ riskKey, count }: { riskKey: RiskKey; count: number }) {
   // count reads the same colour across every column. Steps are wide (20 pts) so
   // 1 → 2 → 3 is clearly distinguishable; text flips to white on the strongest fill.
   const intensity = Math.min(92, 30 + count * 20); // 1→50, 2→70, 3→90 %
-  const bg = `color-mix(in srgb, ${RISK_META[riskKey].color} ${intensity}%, white)`;
-  const light = intensity >= 85;
+  // Mix toward the card surface (not a hard `white`) so cells fade into the
+  // background in both light and dark mode instead of washing out to near-white
+  // on a dark card. Strong fills (≥85%) carry white text; weaker tints use the
+  // card foreground, which inverts with the theme.
+  const bg = `color-mix(in srgb, ${RISK_META[riskKey].color} ${intensity}%, var(--card))`;
+  const strong = intensity >= 85;
   return (
     <div
       className="flex h-8 items-center justify-center rounded-lg text-sm font-semibold tabular-nums"
-      style={{ background: bg, color: light ? "#ffffff" : "#1f242f" }}
+      style={{ background: bg, color: strong ? "#ffffff" : "var(--card-foreground)" }}
     >
       {count}
     </div>
