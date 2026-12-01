@@ -94,7 +94,7 @@ export default function RiskClassificationBreakdown() {
       </div>
 
       <div className="flex flex-col gap-6 xl:flex-row xl:items-center xl:gap-10">
-        <div className="flex items-center gap-6">
+        <div className="flex flex-col items-center gap-6 sm:flex-row">
           <div className={`${chartClass} shrink-0`}>
             <ResponsiveContainer width={168} height={168}>
               <PieChart>

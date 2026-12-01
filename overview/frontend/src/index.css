@@ -162,6 +162,19 @@
   body {
     background: #fff;
   }
+  /* Dark mode whitens the page for print but leaves the text/surface tokens
+     dark, which would hide the header (near-white text on the whitened page)
+     and keep cards dark. Force the light neutrals so a PDF exported while dark
+     mode is active stays legible. */
+  :root,
+  .dark {
+    --foreground: #18181b;
+    --muted-foreground: #71717a;
+    --muted: #f4f4f5;
+    --card: #ffffff;
+    --card-foreground: #18181b;
+    --border: #e4e4e7;
+  }
   /* Keep governed fills (donut, status bars, pills, callouts) in the PDF —
      browsers drop backgrounds by default. */
   * {
