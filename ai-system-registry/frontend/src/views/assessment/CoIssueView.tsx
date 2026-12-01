@@ -5,6 +5,7 @@ import { useAssessment } from "./AssessmentApp";
 import { api } from "../../api/client";
 import { cn } from "@/lib/utils";
 import { SolverPanel, solverTier } from "./SolverPanel";
+import { orgRoleLabel } from "../../constants/orgRoles";
 
 function mapLabelToTier(labelId: string | undefined): string {
   // Shared with the sidebar/start-page preliminary badge so every surface derives the
@@ -20,14 +21,14 @@ const ISSUABLE: { value: string; label: string }[] = [
 ];
 
 // Org roles the CO may confirm/adjust (#498). Must mirror ISSUABLE_ROLES in the
-// backend schema (ai-system-registry/backend/app/schemas/assessment.py).
+// backend schema (ai-system-registry/backend/app/schemas/assessment.py): exactly the
+// roles the hierarchy solver emits (org_role_from_roles → provider/deployer/both) and
+// that the governance layer generates obligations for. importer/distributor/
+// authorised_representative are excluded — issuing one produces no obligation chain.
 const ROLE_OPTIONS: { value: string; label: string }[] = [
   { value: "provider", label: "Provider" },
   { value: "deployer", label: "Deployer" },
   { value: "both", label: "Provider & Deployer" },
-  { value: "importer", label: "Importer" },
-  { value: "distributor", label: "Distributor" },
-  { value: "authorised_representative", label: "Authorised representative" },
 ];
 
 /** Native <select> restyled to the design's single chevron-down (not the browser's
@@ -159,8 +160,7 @@ export default function CoIssueView() {
   // for a historical ("View results") cycle (values come from the loaded state).
   if (state.status_label === "approved") {
     const tierLabel = ISSUABLE.find((o) => o.value === state.tier)?.label ?? state.tier;
-    const roleLabel =
-      ROLE_OPTIONS.find((o) => o.value === state.org_role)?.label ?? state.org_role ?? "—";
+    const roleLabel = state.org_role ? orgRoleLabel(state.org_role) : "—";
     const Row = ({ label, value }: { label: string; value: string }) => (
       <div className="flex items-baseline justify-between gap-4 border-b border-border py-2 last:border-0">
         <span className="text-sm text-muted-foreground">{label}</span>

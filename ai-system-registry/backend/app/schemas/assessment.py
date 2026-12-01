@@ -242,16 +242,18 @@ class SubmitRequest(BaseModel):
 # Tiers the CO may issue.
 ISSUABLE_TIERS = frozenset({"minimal", "high", "prohibited"})
 
-# Organisation roles the CO may confirm/adjust at issue time (#498). "pending" is
-# deliberately excluded — issuing a final classification must land a concrete role.
+# Organisation roles the CO may confirm/adjust at issue time (#498). Mirrors exactly
+# what the hierarchy solver emits (``org_role_from_roles`` → provider/deployer/both)
+# and what the governance layer can generate obligations for: importer/distributor/
+# authorised_representative are intentionally NOT issuable — ``generation.py`` has no
+# obligation templates for them, so issuing one would silently produce an empty
+# compliance chain. "pending" is excluded too — a final classification must land a
+# concrete role.
 ISSUABLE_ROLES = frozenset(
     {
         "provider",
         "deployer",
         "both",
-        "importer",
-        "distributor",
-        "authorised_representative",
     }
 )
 
