@@ -387,11 +387,11 @@ export default function AssessmentApp() {
     // unconfirmed by default (#439), so gating on owner_confirmed left the panel
     // stuck on "Computing…" until the first manual confirm.
     if (!state.questions.some((q) => q.answer)) return;
-    // Mark done only after a successful fetch — a transient failure (MinIO/prefill
-    // race) leaves the flag false so the next state change retries instead of
-    // sticking on "Pending" forever.
+    // Set synchronously to block re-entry; clear on failure so the next state
+    // tick retries (transient MinIO/prefill race).
+    initialSolverDone.current = true;
     fetchSolverResult().then((ok) => {
-      if (ok) initialSolverDone.current = true;
+      if (!ok) initialSolverDone.current = false;
     });
   }, [state, fetchSolverResult]);
 
