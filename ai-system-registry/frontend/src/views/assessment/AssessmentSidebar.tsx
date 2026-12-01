@@ -14,10 +14,11 @@ export const ASSESSMENT_SECTIONS: { key: string; label: string; questionKeys: st
 
 export const ORDERED_QUESTION_KEYS = ORDERED_QUESTION_IDS;
 
-/** Progress-segment color: owner-confirmed ⇒ green; otherwise by AI confidence
- * band (green/amber/red), matching the start-page confidence bar. Unknown ⇒ amber. */
-function segmentColor(s?: QuestionState): string {
-  if (s?.owner_confirmed) return "bg-[#1a9d5c]";
+/** Progress-segment color: confirmed ⇒ green; otherwise by AI confidence
+ * band (green/amber/red), matching the start-page confidence bar. Unknown ⇒ amber.
+ * In CO review mode `complete` is the CO's confirmation (not owner_confirmed). */
+function segmentColor(s: QuestionState | undefined, complete: boolean): string {
+  if (complete) return "bg-[#1a9d5c]";
   if (!s?.answer) return "bg-[var(--border)]";
   if (s.confidence === "high") return "bg-[#1a9d5c]";
   if (s.confidence === "medium") return "bg-[#e0a008]";
@@ -37,6 +38,13 @@ export function AssessmentSidebar({
   currentAnswers,
   classificationPending,
   solverTier,
+  canIssue = false,
+  onIssue,
+  coMode = false,
+  coConfirmedKeys,
+  issueEnabled = false,
+  displayTier,
+  displayTransparency,
 }: {
   state: AssessmentState;
   activeQuestionKey?: string;
@@ -48,12 +56,32 @@ export function AssessmentSidebar({
   classificationPending: boolean;
   /** Live tier from the solver — overrides state.tier in the pill when present. */
   solverTier?: TierKey;
+  // #498/#481 — when the viewer is the CO on a submitted (locked, not yet approved)
+  // cycle, the sidebar offers the "Issue a Risk Classification" entry instead of the
+  // owner-facing "awaiting review" status line.
+  canIssue?: boolean;
+  onIssue?: () => void;
+  // #498 — CO review mode: per-question Complete/Incomplete tracks the CO's own
+  // confirmations (coConfirmedKeys), not the owner's; the issue button is gated on
+  // every applicable question being CO-confirmed (issueEnabled). displayTier /
+  // displayTransparency override the preliminary badge with the live solver result.
+  coMode?: boolean;
+  coConfirmedKeys?: string[];
+  issueEnabled?: boolean;
+  displayTier?: AssessmentState["tier"];
+  displayTransparency?: boolean;
 }) {
   const { id } = useParams();
   const stateByKey = useMemo(
     () => Object.fromEntries(state.questions.map((q) => [q.question_key, q])),
     [state.questions],
   );
+
+  // #498 — a question counts as "complete" by the CO's own confirmation in CO review
+  // mode, else by the owner's confirmation (the owner/contributor submit flow).
+  const coSet = useMemo(() => new Set(coConfirmedKeys ?? []), [coConfirmedKeys]);
+  const isComplete = (key: string): boolean =>
+    coMode ? coSet.has(key) : !!stateByKey[key]?.owner_confirmed;
 
   // Attention count shown in the header. Derived on the frontend (not from
   // state.attention_count) so it is scoped to the current questionnaire and its
@@ -96,21 +124,25 @@ export function AssessmentSidebar({
           {/* An approved cycle renders the CO-issued state.tier directly, past
               the live-solver pending gate — a MINIMAL approval (solver fallback:
               confidenceBand=null, no signal) must not read as still "pending"
-              (#474). Matches AssessmentStartPage's issued-first branch. */}
+              (#474). Matches AssessmentStartPage's issued-first branch.
+              #498 — displayTier/displayTransparency (CO review, pipeline already
+              done) win when set; otherwise the owner-flow pending gate applies. */}
           <TierBadge
             tier={
-              state.workflow_status === "approved"
+              displayTier ??
+              (state.workflow_status === "approved"
                 ? state.tier
                 : classificationPending
                   ? "pending"
-                  : (solverTier ?? state.tier)
+                  : (solverTier ?? state.tier))
             }
             transparency={
-              state.workflow_status === "approved"
+              displayTransparency ??
+              (state.workflow_status === "approved"
                 ? state.transparency
                 : classificationPending
                   ? false
-                  : state.transparency
+                  : state.transparency)
             }
           />
         </div>
@@ -126,7 +158,7 @@ export function AssessmentSidebar({
           {ORDERED_QUESTION_KEYS.filter((k) => !isGated(k, currentAnswers)).map((k) => (
             <div
               key={k}
-              className={cn("h-1.5 flex-1 rounded-full", segmentColor(stateByKey[k]))}
+              className={cn("h-1.5 flex-1 rounded-full", segmentColor(stateByKey[k], isComplete(k)))}
             />
           ))}
         </div>
@@ -161,7 +193,7 @@ export function AssessmentSidebar({
           // Exclude gated questions from section counts — they can never be confirmed.
           const applicable = section.questionKeys.filter((k) => !isGated(k, currentAnswers));
           const total = applicable.length;
-          const complete = applicable.filter((k) => stateByKey[k]?.owner_confirmed).length;
+          const complete = applicable.filter((k) => isComplete(k)).length;
           return (
             <div key={section.key} className="mb-4">
               <div className="flex items-center justify-between px-3 py-1">
@@ -174,11 +206,13 @@ export function AssessmentSidebar({
                 {section.questionKeys.map((key) => {
                   const gated = isGated(key, currentAnswers);
                   const q = stateByKey[key];
-                  const ownerConfirmed = q?.owner_confirmed;
-                  // Confirmed by a contributor but not yet by the owner — progress,
-                  // but still needs the owner's confirmation before submit.
-                  const contributorOnly = q?.confirmed && !ownerConfirmed;
-                  const needsAttention = q?.needs_attention && !ownerConfirmed;
+                  // "done" = the completion that this viewer drives: the CO's own
+                  // confirmation in CO review mode, else the owner's confirmation.
+                  const done = isComplete(key);
+                  // Contributor intermediate only applies to the owner/contributor
+                  // flow — the CO review has a plain Complete/Incomplete.
+                  const contributorOnly = !coMode && q?.confirmed && !q?.owner_confirmed;
+                  const needsAttention = !coMode && q?.needs_attention && !q?.owner_confirmed;
                   const llmPending = q?.llm_pending;
                   // Every incomplete question is flagged. The backend decides what
                   // counts (low confidence, no confidence band, or no answer) and
@@ -189,7 +223,7 @@ export function AssessmentSidebar({
                   const showAttention = needsAttention && !llmPending;
                   const statusText = gated
                     ? "Dependent question"
-                    : ownerConfirmed
+                    : done
                       ? "Complete"
                       : contributorOnly
                         ? "Confirmed by contributor"
@@ -233,7 +267,7 @@ export function AssessmentSidebar({
                           activeQuestionKey === key && "bg-accent",
                         )}
                       >
-                        {ownerConfirmed ? (
+                        {done ? (
                           <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[#1a5c35]" />
                         ) : llmPending ? (
                           <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground" />
@@ -255,7 +289,7 @@ export function AssessmentSidebar({
                           <span
                             className={cn(
                               "text-xs",
-                              ownerConfirmed
+                              done
                                 ? "text-[#1a5c35]"
                                 : contributorOnly
                                   ? "text-[#b57e00]"
@@ -277,11 +311,35 @@ export function AssessmentSidebar({
 
       <div className="border-t border-border p-4">
         {locked ? (
-          <p className="rounded-md bg-[var(--muted)]/60 px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-            {state.status_label === "approved"
-              ? "Approved — risk classification issued"
-              : "Submitted — awaiting Compliance Officer review"}
-          </p>
+          state.status_label === "approved" ? (
+            <p className="rounded-md bg-[var(--muted)]/60 px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+              Approved — risk classification issued
+            </p>
+          ) : canIssue ? (
+            <>
+              <button
+                onClick={onIssue}
+                disabled={!issueEnabled}
+                className={cn(
+                  "w-full rounded-md px-4 py-2 text-sm font-semibold text-white",
+                  issueEnabled
+                    ? "bg-[#1147E9] hover:bg-[#0d39c4]"
+                    : "cursor-not-allowed bg-[#9db4f5]",
+                )}
+              >
+                Issue a Risk Classification
+              </button>
+              {!issueEnabled && (
+                <p className="mt-2 text-center text-xs text-muted-foreground">
+                  Confirm every question to issue.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="rounded-md bg-[var(--muted)]/60 px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+              Submitted — awaiting Compliance Officer review
+            </p>
+          )
         ) : (
           <button
             onClick={onFinalize}

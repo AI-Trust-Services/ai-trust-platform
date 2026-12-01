@@ -5,11 +5,12 @@ import { ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
 import { usePermissions } from "../../hooks/usePermissions";
 import { isGated } from "../../config/aiQuestionnaire";
 import { SolverPanel } from "./SolverPanel";
+import { cn } from "@/lib/utils";
 
 export default function AssessmentStartPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { state, basePath, solverResult } = useAssessment();
+  const { state, basePath, solverResult, coAllConfirmed } = useAssessment();
   const issued = state.workflow_status === "approved";
   const { can } = usePermissions();
   const counts = state.confidence_counts;
@@ -180,9 +181,24 @@ export default function AssessmentStartPage() {
         {canIssue && (
           <button
             onClick={() => navigate(`/systems/${id}/assessment/issue`)}
-            className="rounded-md border border-[#1147E9] px-5 py-2.5 text-sm font-semibold text-[#1147E9] hover:bg-[#eef3ff]"
+            disabled={!coAllConfirmed}
+            title={coAllConfirmed ? undefined : "Confirm every question before issuing"}
+            className={cn(
+              "rounded-md border px-5 py-2.5 text-sm font-semibold",
+              coAllConfirmed
+                ? "border-[#1147E9] text-[#1147E9] hover:bg-[#eef3ff]"
+                : "cursor-not-allowed border-[#9db4f5] text-[#9db4f5]",
+            )}
           >
             Issue a Risk Classification
+          </button>
+        )}
+        {state.status_label === "approved" && (
+          <button
+            onClick={() => navigate(`${basePath}/issue`)}
+            className="rounded-md border border-[#1147E9] px-5 py-2.5 text-sm font-semibold text-[#1147E9] hover:bg-[#eef3ff]"
+          >
+            View issued classification
           </button>
         )}
         <span className="text-sm text-muted-foreground">You may review the assessment in any order.</span>
