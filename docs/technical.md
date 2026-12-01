@@ -132,6 +132,7 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 - Track contributors, planned rollout dates, deployment countries
 - Provide per-user feeds for the landing page (open tasks, owned systems)
 - Run LLM pipelines for assessment prefill (questionnaire → classification → prefill orchestration)
+- Manage Model Cards (`MDL-` prefix) — structured model documentation (base model, license, metrics, sources, datasets) linked N:M to AI systems
 
 **Main API endpoints:**
 
