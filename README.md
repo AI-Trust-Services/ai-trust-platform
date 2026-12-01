@@ -41,7 +41,7 @@ The platform is built on two layers:
 | **Bring-Your-Own-LLM** | Connect any OpenAI-compatible endpoint (Azure OpenAI, private inference server) via the Admin UI. SSRF guard rejects unsafe URLs. |
 | **Multi-tenant deployment** | Single-tenant (default) or schema-per-tenant multi-tenant mode — toggled by one environment variable. No data can cross tenant boundaries at the database level. |
 | **Hybrid RAG retrieval** | Documents are chunked, embedded (multilingual-e5-small, 384-dim, pgvector), and retrieved via dense + full-text search fused with Reciprocal Rank Fusion. |
-| **OpenFGA RBAC** | Flat role-based access control with fail-closed enforcement. Standard roles ship out of the box; custom roles can be created in the Admin UI. |
+| **OpenFGA RBAC** | Flat role-based access control with fail-closed enforcement. Standard roles ship out of the box; custom roles can be created in the IAM UI. |
 
 ### Who is it for
 
@@ -62,7 +62,9 @@ Browser
             ├─ audit               — immutable audit trail query UI
             ├─ users               — user management, role assignment
             ├─ admin               — SMTP, branding, LLM provider, external API
-            └─ … (document-indexing, cognee-eval, monitoring [off], alerts [off], dta [off], ai-test-bed [off])
+            ├─ document-indexing   — document chunking, embedding, hybrid RAG retrieval
+            ├─ cognee-eval         — EU AI Act graph Q&A (Kuzu graph DB)
+            └─ … (monitoring [off], alerts [off], decision-trace-analyzer [off], ai-test-bed [off])
                  │
                  ├─ PostgreSQL 16 + pgvector   (primary store, all services)
                  ├─ ClickHouse 24.5            (append-only audit + telemetry)
