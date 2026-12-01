@@ -28,7 +28,7 @@ interface AssessmentCtx {
   // Hierarchy solver result — null until pipeline finishes and ≥1 answer is confirmed.
   solverResult: ResolveResponse | null;
   // Trigger a fresh solver call. Pass the fresh state from reload() to avoid stale refs.
-  fetchSolverResult: (s?: AssessmentState) => Promise<void>;
+  fetchSolverResult: (s?: AssessmentState) => Promise<boolean>;
 }
 
 const Ctx = createContext<AssessmentCtx | null>(null);
@@ -208,11 +208,13 @@ export default function AssessmentApp() {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  const fetchSolverResult = useCallback(async (s?: AssessmentState) => {
-    if (!id) return;
+  // Returns true if the solver result was fetched, false on any early-out or error
+  // (lets the initial-call effect retry instead of giving up after one failed attempt).
+  const fetchSolverResult = useCallback(async (s?: AssessmentState): Promise<boolean> => {
+    if (!id) return false;
     // s from reload() avoids staleRef after a confirm; fallback for mount-time calls.
     const questions = (s ?? stateRef.current)?.questions;
-    if (!questions) return;
+    if (!questions) return false;
     const answers: Record<string, string[]> = {};
     for (const q of questions) {
       // Only manual answers as overrides — keeps LLM confidence for unmodified questions.
@@ -230,10 +232,14 @@ export default function AssessmentApp() {
         answers[q.question_key] = [q.answer];
       }
     }
+    const overrides = Object.keys(answers).length ? { answers } : {};
     try {
-      setSolverResult(await api.resolveClassification(id, Object.keys(answers).length ? { answers } : {}));
+      const result = await api.resolveClassification(id, overrides);
+      setSolverResult(result);
+      return true;
     } catch {
-      // best-effort — panel stays empty on error
+      // best-effort — panel stays empty on error, caller may retry
+      return false;
     }
   }, [id]);
 
@@ -245,9 +251,13 @@ export default function AssessmentApp() {
     // unconfirmed by default (#439), so gating on owner_confirmed left the panel
     // stuck on "Computing…" until the first manual confirm.
     if (!state.questions.some((q) => q.answer)) return;
-    initialSolverDone.current = true;
-    fetchSolverResult();
-  }, [state?.prefill_pending, fetchSolverResult]);
+    // Mark done only after a successful fetch — a transient failure (MinIO/prefill
+    // race) leaves the flag false so the next state change retries instead of
+    // sticking on "Pending" forever.
+    fetchSolverResult().then((ok) => {
+      if (ok) initialSolverDone.current = true;
+    });
+  }, [state, fetchSolverResult]);
 
   // Base path for nested links — pins historical ("View results") navigation to
   // its cycle; the live cycle uses the plain assessment base.
