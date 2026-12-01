@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useParams } from "react-router";
 import { AlertTriangle, CheckCircle2, Circle, Loader2, Lock } from "lucide-react";
-import type { AssessmentState, QuestionState } from "../../types";
+import type { AssessmentState, QuestionState, TierKey } from "../../types";
 import { AI_SECTIONS, ORDERED_QUESTION_IDS, QUESTION_DEF_BY_ID, isGated } from "../../config/aiQuestionnaire";
 import { TierBadge } from "../../components/Badges";
 import { orgRoleLabel } from "../../constants/orgRoles";
@@ -36,6 +36,8 @@ export function AssessmentSidebar({
   locked = false,
   basePath,
   currentAnswers,
+  classificationPending,
+  solverTier,
   canIssue = false,
   onIssue,
   coMode = false,
@@ -51,6 +53,9 @@ export function AssessmentSidebar({
   locked?: boolean;
   basePath: string;
   currentAnswers: Record<string, string | null>;
+  classificationPending: boolean;
+  /** Live tier from the solver — overrides state.tier in the pill when present. */
+  solverTier?: TierKey;
   // #498/#481 — when the viewer is the CO on a submitted (locked, not yet approved)
   // cycle, the sidebar offers the "Issue a Risk Classification" entry instead of the
   // owner-facing "awaiting review" status line.
@@ -112,11 +117,33 @@ export function AssessmentSidebar({
         <Link to={`/systems/${id}`} className="text-sm font-semibold text-[#1147E9] hover:underline">
           {state.system_name}
         </Link>
-        <p className="mt-2 text-xs text-muted-foreground">Preliminary risk classification:</p>
+        <p className="mt-2 text-xs text-muted-foreground">
+          {state.workflow_status === "approved" ? "Risk classification:" : "Preliminary risk classification:"}
+        </p>
         <div className="mt-1">
+          {/* An approved cycle renders the CO-issued state.tier directly, past
+              the live-solver pending gate — a MINIMAL approval (solver fallback:
+              confidenceBand=null, no signal) must not read as still "pending"
+              (#474). Matches AssessmentStartPage's issued-first branch.
+              #498 — displayTier/displayTransparency (CO review, pipeline already
+              done) win when set; otherwise the owner-flow pending gate applies. */}
           <TierBadge
-            tier={displayTier ?? state.tier}
-            transparency={displayTransparency ?? state.transparency}
+            tier={
+              displayTier ??
+              (state.workflow_status === "approved"
+                ? state.tier
+                : classificationPending
+                  ? "pending"
+                  : (solverTier ?? state.tier))
+            }
+            transparency={
+              displayTransparency ??
+              (state.workflow_status === "approved"
+                ? state.transparency
+                : classificationPending
+                  ? false
+                  : state.transparency)
+            }
           />
         </div>
         {state.org_role && (

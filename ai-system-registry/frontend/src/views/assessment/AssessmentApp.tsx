@@ -2,11 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { Outlet, useNavigate, useParams, useMatch, useLocation } from "react-router";
 import { Loader2, Save } from "lucide-react";
-import type { AssessmentState, ResolveResponse } from "../../types";
+import type { AssessmentState, ResolveResponse, TierKey } from "../../types";
 import { api } from "../../api/client";
 import { usePermissions } from "../../hooks/usePermissions";
 import { isGated, isMultiselect, QUESTION_DEF_BY_ID, withCoOverrides } from "../../config/aiQuestionnaire";
 import { AssessmentSidebar, ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
+import { hasClassificationSignal } from "./SolverPanel";
 import { ComplianceAdvisor } from "./ComplianceAdvisor";
 import { solverTier } from "./SolverPanel";
 import { ASSESSMENT_SECTIONS } from "./AssessmentSidebar";
@@ -28,7 +29,7 @@ interface AssessmentCtx {
   // Hierarchy solver result — null until pipeline finishes and ≥1 answer is confirmed.
   solverResult: ResolveResponse | null;
   // Trigger a fresh solver call. Pass the fresh state from reload() to avoid stale refs.
-  fetchSolverResult: (s?: AssessmentState) => Promise<void>;
+  fetchSolverResult: (s?: AssessmentState) => Promise<boolean>;
   // #481 — Compliance-Officer per-question answer overrides, held session-local and
   // NEVER written to question_states (the cycle is locked for the CO). They feed the
   // resolver as `answers` overrides and are sent with the issue call for the dossier.
@@ -58,6 +59,15 @@ export const useAssessment = () => {
 function sectionForQuestion(questionKey?: string): string | undefined {
   if (!questionKey) return undefined;
   return ASSESSMENT_SECTIONS.find((s) => s.questionKeys.includes(questionKey))?.key;
+}
+
+const LABEL_TO_TIER: Record<string, TierKey> = {
+  PROHIBITED: "prohibited",
+  HIGH_RISK: "high",
+  MINIMAL: "minimal",
+};
+function labelToTier(labelId: string): TierKey | undefined {
+  return LABEL_TO_TIER[labelId];
 }
 
 /** Full-height single-page assessment app: loads/prefills state, renders the left
@@ -225,11 +235,13 @@ export default function AssessmentApp() {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  const fetchSolverResult = useCallback(async (s?: AssessmentState) => {
-    if (!id) return;
+  // Returns true if the solver result was fetched, false on any early-out or error
+  // (lets the initial-call effect retry instead of giving up after one failed attempt).
+  const fetchSolverResult = useCallback(async (s?: AssessmentState): Promise<boolean> => {
+    if (!id) return false;
     // s from reload() avoids staleRef after a confirm; fallback for mount-time calls.
     const questions = (s ?? stateRef.current)?.questions;
-    if (!questions) return;
+    if (!questions) return false;
     const answers: Record<string, string[]> = {};
     for (const q of questions) {
       // Only manual answers as overrides — keeps LLM confidence for unmodified questions.
@@ -250,10 +262,14 @@ export default function AssessmentApp() {
     // Overlay the CO's per-question overrides (win on conflict) so the preview the
     // CO sees reflects their edits on top of the owner's submitted answers.
     Object.assign(answers, coOverridesRef.current);
+    const overrides = Object.keys(answers).length ? { answers } : {};
     try {
-      setSolverResult(await api.resolveClassification(id, Object.keys(answers).length ? { answers } : {}));
+      const result = await api.resolveClassification(id, overrides);
+      setSolverResult(result);
+      return true;
     } catch {
-      // best-effort — panel stays empty on error
+      // best-effort — panel stays empty on error, caller may retry
+      return false;
     }
   }, [id]);
 
@@ -365,15 +381,20 @@ export default function AssessmentApp() {
 
   // Initial solver call once the prefill pipeline finishes and answers exist.
   const initialSolverDone = useRef(false);
+  useEffect(() => { initialSolverDone.current = false; }, [id]);
   useEffect(() => {
     if (!state || state.prefill_pending || initialSolverDone.current) return;
     // Resolve as soon as any question has an answer — AI-prefilled answers are
     // unconfirmed by default (#439), so gating on owner_confirmed left the panel
     // stuck on "Computing…" until the first manual confirm.
     if (!state.questions.some((q) => q.answer)) return;
+    // Set synchronously to block re-entry; clear on failure so the next state
+    // tick retries (transient MinIO/prefill race).
     initialSolverDone.current = true;
-    fetchSolverResult();
-  }, [state?.prefill_pending, fetchSolverResult]);
+    fetchSolverResult().then((ok) => {
+      if (!ok) initialSolverDone.current = false;
+    });
+  }, [state, fetchSolverResult]);
 
   // Base path for nested links — pins historical ("View results") navigation to
   // its cycle; the live cycle uses the plain assessment base.
@@ -489,6 +510,8 @@ export default function AssessmentApp() {
             locked={!state.editable}
             basePath={basePath}
             currentAnswers={currentAnswers}
+            classificationPending={state.prefill_pending || !solverResult || !hasClassificationSignal(solverResult)}
+            solverTier={solverResult ? labelToTier(solverResult.risk.labelId) : undefined}
             canIssue={can("systems:approve") && state.status_label === "locked" && isAssignedCo(state)}
             onIssue={() => navigate(`/systems/${id}/assessment/issue`)}
             coMode={isCoReview}

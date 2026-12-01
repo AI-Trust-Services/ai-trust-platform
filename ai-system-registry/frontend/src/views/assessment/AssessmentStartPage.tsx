@@ -11,6 +11,7 @@ export default function AssessmentStartPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { state, basePath, solverResult, coAllConfirmed } = useAssessment();
+  const issued = state.workflow_status === "approved";
   const { can } = usePermissions();
   const counts = state.confidence_counts;
   const total = counts.high + counts.medium + counts.low || 1;
@@ -62,7 +63,63 @@ export default function AssessmentStartPage() {
       )}
 
       <div className="mt-6">
-        <SolverPanel solverResult={solverResult} pending={state.prefill_pending} />
+        {issued ? (
+          <div className="rounded-xl border border-border bg-card p-6">
+            <h2 className="mt-4 text-lg font-bold">
+              Risk Classification:{" "}
+              <span className="text-[#1147E9]">
+                {state.tier.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+              </span>
+            </h2>
+            <div className="mt-3 grid grid-cols-4 gap-2">
+              {["minimal", "high", "prohibited"].slice(0, 1).map((key) => (
+                <div
+                  key={key}
+                  className={
+                    "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                    (state.tier === "minimal"
+                      ? "border-[#1147E9] font-semibold text-[#1147E9]"
+                      : "border-border text-muted-foreground")
+                  }
+                >
+                  Minimal or no risk
+                </div>
+              ))}
+              <div
+                className={
+                  "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                  (state.transparency
+                    ? "border-[#d97706] font-semibold text-[#d97706]"
+                    : "border-border text-muted-foreground")
+                }
+              >
+                Transparency obligations
+              </div>
+              <div
+                className={
+                  "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                  (state.tier === "high"
+                    ? "border-[#1147E9] font-semibold text-[#1147E9]"
+                    : "border-border text-muted-foreground")
+                }
+              >
+                High-risk
+              </div>
+              <div
+                className={
+                  "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                  (state.tier === "prohibited"
+                    ? "border-[#1147E9] font-semibold text-[#1147E9]"
+                    : "border-border text-muted-foreground")
+                }
+              >
+                Prohibited practice
+              </div>
+            </div>
+          </div>
+        ) : (
+          <SolverPanel solverResult={solverResult} />
+        )}
       </div>
 
       <div className="mt-6 rounded-xl border border-border bg-card p-6">
