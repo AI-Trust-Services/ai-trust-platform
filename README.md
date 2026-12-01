@@ -157,7 +157,7 @@ Every backend and worker has a two-tier test structure:
 cd <component>        # e.g. cd compliance/backend
 make setup            # first time only — creates .venv, installs deps
 make test-unit        # unit tests only, no Docker needed
-make test-e2e         # e2e tests, requires Postgres: make up or docker run postgres
+make test-e2e         # e2e tests, requires Postgres
 make test             # all tests
 ```
 
