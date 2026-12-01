@@ -149,7 +149,34 @@
   }
 }
 
-/* sortablejs applies this class to the drop-placeholder while dragging a card. */
-.sortable-ghost {
-  opacity: 0.4;
+/*
+ * Print / "Export overview" (window.print()) — the on-screen layout is tuned for
+ * a wide viewport; without these rules the PDF clips truncated labels, drops
+ * background fills, and overflows onto a blank trailing page.
+ */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #fff;
+  }
+  /* Keep governed fills (donut, status bars, pills, callouts) in the PDF —
+     browsers drop backgrounds by default. */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  /* The export must show full text; on-screen truncation ("Minim…", "High r…",
+     "Article 50, on t…") must not carry into the PDF. */
+  .truncate {
+    overflow: visible !important;
+    white-space: normal !important;
+    text-overflow: clip !important;
+  }
+  /* Never split a dashboard card across a page break. */
+  [data-slot="card"] {
+    break-inside: avoid;
+  }
 }
