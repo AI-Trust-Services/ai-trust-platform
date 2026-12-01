@@ -144,8 +144,16 @@ function RailTab({
   );
 }
 
+// Strip stray zero-width / soft-hyphen characters some source cells carry so the
+// rendered context reads cleanly. Built from code points (ZWSP, ZWNJ, ZWJ, BOM,
+// soft hyphen) so the source stays ASCII-reviewable — the literal characters are
+// invisible in a regex literal.
+const INVISIBLE_CHARS = [0x200b, 0x200c, 0x200d, 0xfeff, 0x00ad]
+  .map((c) => String.fromCharCode(c))
+  .join("");
+const INVISIBLE_RE = new RegExp(`[${INVISIBLE_CHARS}]`, "g");
 function cleanContext(s: string): string {
-  return s.replace(/[​-‍﻿­]/g, "");
+  return s.replace(INVISIBLE_RE, "");
 }
 
 function isHeadingLine(t: string): boolean {
@@ -727,15 +735,6 @@ export function ComplianceAdvisor({
     }
   }
 
-  // Question position (1-based) for the Files tab "This question" / header.
-  // Derived from the question key's position in the questionnaire question list.
-  // We import the QUESTION_DEF_BY_ID map but need the ordered list for position.
-  // The position is baked into citations from the backend; here we just need
-  // to match by question_key — the backend provides question_position on citations.
-  // We pass the question key so FileCard can match citations by question_key.
-  // The header "N files used for Q<pos>" reads from the first matching citation's
-  // question_position (since all citations for the same question share the same pos).
-
   if (collapsed) {
     return (
       <div className="flex h-full w-10 shrink-0 flex-col items-center gap-4 border-l border-border bg-card py-4">
@@ -1070,8 +1069,6 @@ function FilesTabWrapper({
 
   return (
     <FilesTab
-      systemId={systemId}
-      assessmentId={assessmentId}
       questionKey={questionKey}
       questionPosition={questionPosition}
       files={files}
@@ -1085,8 +1082,6 @@ function FilesTab({
   questionPosition,
   files,
 }: {
-  systemId?: string;
-  assessmentId?: string;
   questionKey?: string;
   questionPosition: number | null;
   files: AssessmentFile[];
