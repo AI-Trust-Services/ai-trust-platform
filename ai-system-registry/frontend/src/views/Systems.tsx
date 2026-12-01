@@ -64,8 +64,12 @@ const ACTION_LABEL: Record<AssessmentAction, string> = {
 
 // Hardcoded filter option lists — per issue #312 these mirror the spec exactly
 // rather than the backend enums. GPAI tiers are intentionally absent from the
-// risk filter; "TBD"/"Product manufacturer" have no backend org_role, so their
-// sentinel values never match a real row (by design — they filter to nothing).
+// risk filter. The org-role list shows only roles a system can actually be
+// assigned today: the solver + CO issue produce provider / deployer / both
+// (org_role_from_roles, ISSUABLE_ROLES), and "pending" = not yet assessed.
+// importer / distributor / authorised_representative are valid DB values but no
+// flow ever produces them (the solver discards them, the CO can't issue them,
+// and generation.py has no obligation templates), so they'd filter to nothing.
 const RISK_OPTIONS: { label: string; value: string }[] = [
   { label: "Pending", value: "pending" },
   { label: "Prohibited practice", value: "prohibited" },
@@ -75,13 +79,9 @@ const RISK_OPTIONS: { label: string; value: string }[] = [
 ];
 const ROLE_OPTIONS: { label: string; value: string }[] = [
   { label: "Pending", value: "pending" },
-  { label: "TBD", value: "__tbd__" },
   { label: "Provider", value: "provider" },
   { label: "Deployer", value: "deployer" },
-  { label: "Distributor", value: "distributor" },
-  { label: "Importer", value: "importer" },
-  { label: "Product manufacturer", value: "__product_manufacturer__" },
-  { label: "Authorised representative", value: "authorised_representative" },
+  { label: "Both Provider and Deployer", value: "both" },
 ];
 
 // ── OPEN ITEM (issue #312): "Owner / Created By" field source is undecided. ──
