@@ -227,7 +227,6 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 - General platform settings (platform name, support email)
 - Branding (logos, colours, org name) with draft/publish workflow
 - Bring-your-own-LLM provider configuration (OpenAI-compatible endpoint, test, activate)
-- External read API token display for integration consumers
 
 ### 2.7 Document Indexing (`document-indexing/`)
 
@@ -441,12 +440,12 @@ Evidence approved
 
 [5] Compliance Officer reviews
       Reviews question answers, evidence, and classification
-      Decision A — Approve (POST /approve):
+      Decision A — Issue Risk Classification (POST /assessment/issue):
         Assessment status: approved
         tier/org_role/classification snapshotted onto assessment row
         AuditEvent: assessment.approved
         ai_systems.compliance recalculated
-      Decision B — Return to owner (POST /return):
+      Decision B — Return to owner (POST /assessment/reject):
         Assessment status: returned
         System workflow_status: returned
         Owner must address CO comments and re-submit
@@ -516,7 +515,7 @@ Roles and their permissions are the single source of truth in `libs/authorizatio
 
 ### 5.3 Custom roles
 
-Organisations can create custom roles in the Admin UI. Custom roles are stored in Postgres (`custom_roles`, IDs prefixed `ROLE-`), and their permission tuples are written to OpenFGA. Any combination of the standard permissions can be assigned to a custom role.
+Organisations can create custom roles in the platform UI (Users / IAM). Custom roles are stored in Postgres (`custom_roles`, IDs prefixed `ROLE-`), and their permission tuples are written to OpenFGA. Any combination of the standard permissions can be assigned to a custom role.
 
 ### 5.4 Service principals
 
