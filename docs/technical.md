@@ -75,7 +75,7 @@
 |---|---|
 | `audit-flush-worker` | Polls Postgres every 5 s, batch-inserts `AuditEvent` rows into ClickHouse, deletes from Postgres |
 | `document-indexing-worker` | Claims `document_versions` rows with status `pending`, parses with Docling, embeds via embedding-service, writes chunks to `document_chunks` |
-| `policy-checker-worker` | Evaluates alert rules every 10–60 s against Postgres + ClickHouse, creates/auto-resolves events [MVP-off] |
+| `policy-checker-worker` | Evaluates alert rules every 60 s (configurable via `ALERT_POLL_INTERVAL`) against Postgres + ClickHouse, creates/auto-resolves events [MVP-off] |
 | `clickhouse-consumer` | Consumes OTLP spans from RabbitMQ, inserts into `otel.gen_ai_spans` [MVP-off] |
 
 ### 1.3 Infrastructure components
@@ -474,7 +474,7 @@ Evidence approved
 3. CO approves the evidence.
 4. The compliance cascade recalculates requirement/obligation/assessment scores automatically.
 5. Evidence can be versioned: a new version replaces the current file; previous versions are retained in `evidence_versions` for the audit trail.
-6. Evidence has an optional `validity_until` date; the `policy-checker-worker` alerts when evidence is expiring or expired and auto-marks it as `expired`.
+6. Evidence has an optional `validity_until` date; the `policy-checker-worker` alerts when evidence is expiring or expired and auto-marks it as `expired` [MVP-off].
 
 ### 4.4 LLM Pipelines
 
@@ -689,7 +689,7 @@ Every protected API endpoint calls `require_permission("resource:action")` via a
 
 **RBAC model:** flat — users are members of roles, roles grant permissions on a single `platform:global` object.
 
-**Permission naming:** `resource:action` (e.g. `systems:write`, `assessments:approve`). OpenFGA relation = `can_` + name with `:` → `_`. To add a permission, edit `libs/authorization/constants.py` only — the `openfga-provision` Job regenerates the model at startup.
+**Permission naming:** `resource:action` (e.g. `systems:write`, `assessments:approve`). OpenFGA relation = `can_` + verb + `_` + resource (e.g. `systems:write` → `can_write_systems`, `evidence:approve` → `can_approve_evidence`). To add a permission, edit `libs/authorization/constants.py` only — the `openfga-provision` Job regenerates the model at startup.
 
 See [docs/auth-flow.md](auth-flow.md) for the full authentication and authorisation flow diagram.
 
@@ -766,7 +766,7 @@ A high-risk AI system that is also a chatbot or generates synthetic content has 
 
 - The stored `tier` is always `high` (the waterfall returns at the first match).
 - `is_chatbot` and `generates_synthetic_content` are stored as independent boolean columns on `ai_systems`.
-- The compliance module generates both high-risk and transparency obligations/requirements when `co_issued_transparency` is set on the assessment.
+- The compliance module generates both high-risk and transparency obligations/requirements when `co_issued_transparency` is set on the AI system (snapshotted onto the assessment at issuance).
 
 ### 9.5 Governance chain traceability
 
