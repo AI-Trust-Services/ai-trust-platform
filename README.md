@@ -63,8 +63,7 @@ Browser
             ├─ users               — user management, role assignment
             ├─ admin               — SMTP, branding, LLM provider, external API
             ├─ document-indexing   — document chunking, embedding, hybrid RAG retrieval
-            ├─ cognee-eval         — EU AI Act graph Q&A (Kuzu graph DB)
-            └─ … (monitoring [off], alerts [off], decision-trace-analyzer [off], ai-test-bed [off])
+            └─ cognee-eval         — EU AI Act graph Q&A (Kuzu graph DB)
                  │
                  ├─ PostgreSQL 16 + pgvector   (primary store, all services)
                  ├─ ClickHouse 24.5            (append-only audit + telemetry)
