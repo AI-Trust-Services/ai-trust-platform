@@ -381,6 +381,7 @@ export default function AssessmentApp() {
 
   // Initial solver call once the prefill pipeline finishes and answers exist.
   const initialSolverDone = useRef(false);
+  useEffect(() => { initialSolverDone.current = false; }, [id]);
   useEffect(() => {
     if (!state || state.prefill_pending || initialSolverDone.current) return;
     // Resolve as soon as any question has an answer — AI-prefilled answers are
