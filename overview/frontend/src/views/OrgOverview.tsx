@@ -39,13 +39,13 @@ export default function OrgOverview() {
       .catch(() => setState("denied"));
   }, []);
 
-  if (state === "loading") return <main className="min-h-screen bg-[#f6f7fb]" />;
+  if (state === "loading") return <main className="min-h-screen bg-muted" />;
   if (state === "denied") return <Navigate to="/overview" replace />;
 
   const name = [me?.firstName, me?.lastName].filter(Boolean).join(" ").trim();
 
   return (
-    <main className="min-h-screen bg-[#f6f7fb]">
+    <main className="min-h-screen bg-muted">
       <div className="flex w-full flex-col gap-6 px-6 py-8">
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
