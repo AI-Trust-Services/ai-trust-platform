@@ -74,6 +74,10 @@ export default function CoIssueView() {
   const [tier, setTier] = useState<string>("");
   const [coTouched, setCoTouched] = useState(false);
   const [transparency, setTransparency] = useState(false);
+  // Separate touched-guard for transparency (#504): it tracks the solver's Art. 50
+  // recommendation independently of the tier, so a tier change never freezes or
+  // clears it — the value stays path-independent.
+  const [transparencyTouched, setTransparencyTouched] = useState(false);
   // Org role (#498). Separate touched-guard so the solver/state prefill doesn't
   // clobber a manual CO choice.
   const [orgRole, setOrgRole] = useState<string>("");
@@ -86,10 +90,20 @@ export default function CoIssueView() {
     if (coTouched || !solverResult) return;
     const derived = mapLabelToTier(solverResult.risk.labelId);
     if (derived) setTier(derived);
-    // Transparency is orthogonal to the risk tier — mirror the solver's
-    // TRANSPARENCY label into the checkbox (null = not assessed → leave off).
-    setTransparency(solverResult.transparency?.result ?? false);
   }, [solverResult, coTouched]);
+
+  // Transparency is orthogonal to the risk tier (it tracks the solver's Art. 50
+  // TRANSPARENCY recommendation, which depends on the chatbot/synthetic-content
+  // flags, not on the tier). Mirror that recommendation until the CO changes the
+  // transparency dropdown itself — guarded by its OWN touched flag so tier changes
+  // never freeze or clear it, and the value re-syncs if the solver re-runs. The
+  // prohibited case is handled purely by the read-time mask below (the value is
+  // kept, just hidden/greyed), so it reappears when the CO leaves prohibited —
+  // making step 3 identical regardless of the click path (#504).
+  useEffect(() => {
+    if (transparencyTouched || !solverResult) return;
+    setTransparency(solverResult.transparency?.result ?? false);
+  }, [solverResult, transparencyTouched]);
 
   // Prefill the role dropdown from the role resolved during prefill (state.org_role),
   // unless the CO has already chosen one. "pending"/null leaves it unselected so the
@@ -262,7 +276,6 @@ export default function CoIssueView() {
           onChange={(e) => {
             setCoTouched(true);
             setTier(e.target.value);
-            if (e.target.value === "prohibited") setTransparency(false);
           }}
         >
           <option value="">No risk classification</option>
@@ -279,7 +292,7 @@ export default function CoIssueView() {
           value={transparencyAllowed && transparency ? "transparency" : "none"}
           disabled={!transparencyAllowed}
           onChange={(e) => {
-            setCoTouched(true);
+            setTransparencyTouched(true);
             setTransparency(e.target.value === "transparency");
           }}
         >
