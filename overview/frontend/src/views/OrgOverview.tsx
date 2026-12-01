@@ -63,7 +63,7 @@ export default function OrgOverview() {
           </div>
           <Button
             variant="outline"
-            className="mt-7 self-start print:hidden"
+            className="mt-7 self-start bg-card print:hidden"
             onClick={() => window.print()}
           >
             <Download /> Export overview
