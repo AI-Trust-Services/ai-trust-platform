@@ -434,6 +434,16 @@ async def _confirm_all_and_submit(client: httpx.AsyncClient, system_id: str) -> 
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
+    # #498 — the CO must confirm every question before issuing. Confirming all keys is
+    # safe (the gate only requires non-gated keys); persisted via the autosave route.
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS)},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
 
 
 @pytest.mark.asyncio
@@ -486,6 +496,51 @@ async def test_issue_writes_co_issued_bundle(client: httpx.AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_co_issued_bundle_records_co_answer_edits(client: httpx.AsyncClient):
+    """#481: the CO's per-question answer edits sent with /issue are recorded in the
+    co_issued bundle under `co_answers` for audit traceability."""
+    system_id = await _create_system(client, "CO Edits System", "desc")
+    await _open_and_settle(client, system_id)
+    await _confirm_all_and_submit(client, system_id)
+
+    # The CO adjusted two questions before issuing (the frontend holds these as
+    # session-local overrides and autosaves them via /co-answers; #504 the issue
+    # endpoint rejects co_answers that differ from the persisted draft, so they
+    # must be saved first — exactly what the UI's flushCoSave does before issuing).
+    co_answers = {
+        "Scope_1": ["YES"],
+        "High_Risk_2": ["EMPLOYMENT_AND_WORKER_MANAGEMENT"],
+    }
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": co_answers,
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={
+            "tier": "high",
+            "org_role": "deployer",
+            "co_answers": co_answers,
+            "confirmed": True,
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    bundle = _fetch_output(system_id, "co_issued")
+    assert bundle is not None
+    assert bundle["co_issued"]["co_answers"] == co_answers
+    assert bundle["co_issued"]["org_role"] == "deployer"
+
+
+@pytest.mark.asyncio
 async def test_co_issued_bundle_reflects_resubmitted_answers(client: httpx.AsyncClient):
     """After a CO reject→resubmit, the co_issued bundle must carry the owner's
     FINAL answers, not the first submission. The user_confirmed layer is
@@ -532,6 +587,17 @@ async def test_co_issued_bundle_reflects_resubmitted_answers(client: httpx.Async
         f"/v1/systems/{system_id}/assessment/submit",
         json={"note": "resubmitted"},
         headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+    # #498 — a reject clears the CO's confirm progress, so the resubmitted answers
+    # must be freshly CO-confirmed before issuing.
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS)},
+        headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text
 

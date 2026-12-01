@@ -60,6 +60,8 @@ const router = createHashRouter([
         children: [
           { index: true, element: <AssessmentStartPage /> },
           { path: "q/:questionKey", element: <QuestionView /> },
+          // Read-only "issued classification" view for an approved cycle (#481).
+          { path: "issue", element: <CoIssueView /> },
         ],
       },
       {

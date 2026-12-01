@@ -68,6 +68,7 @@ from app.schemas.assessment import (
     ConfidenceCounts,
     ConfirmResponse,
     ContributorRef,
+    CoDraftAnswersRequest,
     IssueRequest,
     QuestionStateResponse,
     RejectRequest,
@@ -884,6 +885,25 @@ async def _build_state(
 
     conf = ConfidenceCounts()
     attention = 0
+    # For an ISSUED (CO-approved) cycle the owner's "View results" must show the CO's
+    # FINAL per-question answers, not the owner's submitted ones, so the questionnaire
+    # stays consistent with the issued classification (#498). ``co_draft_answers`` holds
+    # only the questions the CO actually changed; everything else keeps the owner/AI
+    # answer. Never applied while the cycle is still being reviewed (locked/returned) —
+    # the live CO review overlays its own session-local edits on the client.
+    co_issued_cycle = (frozen and assessment.tier is not None) or (
+        row.workflow_status == "approved"
+    )
+    co_final: dict[str, str] = {}
+    if co_issued_cycle:
+        for key, values in (assessment.co_draft_answers or {}).items():
+            if not values:
+                continue  # cleared override → keep the owner/AI answer
+            elif len(values) > 1 or QUESTION_TYPES.get(key) == "MULTISELECT":
+                co_final[key] = json.dumps(values)
+            else:
+                co_final[key] = values[0]
+
     questions: list[QuestionStateResponse] = []
     for q_key in ASSESSMENT_QUESTION_KEYS:
         st = states.get(q_key)
@@ -892,6 +912,10 @@ async def _build_state(
         ans = (st.answer if st and st.answer is not None else None) or _read_answer(
             row, answers, q_key
         )
+        # The CO's final override (issued cycle) wins over the owner's answer.
+        co_overridden = q_key in co_final
+        if co_overridden:
+            ans = co_final[q_key]
         if st is not None and st.confidence == "high":
             conf.high += 1
         elif st is not None and st.confidence == "medium":
@@ -927,6 +951,7 @@ async def _build_state(
                 ai_explanation=st.ai_explanation if st else None,
                 ai_original_answer=st.ai_original_answer if st else None,
                 llm_pending=llm_pending,
+                co_overridden=co_overridden,
             )
         )
 
@@ -1020,6 +1045,16 @@ async def _build_state(
         prefill_pending=assessment.llm_status == "pending",
         prefill_failed=assessment.llm_status == "failed",
         prefill_stub=assessment.llm_status == "stub",
+        # #481 — the CO's persisted in-review answer overrides for this cycle, so the
+        # frontend can re-seed them after the reviewer leaves and returns.
+        co_draft_answers=assessment.co_draft_answers or {},
+        # #481 — the CO's covering comment from /issue (per-cycle), for the read-only
+        # "issued classification" view.
+        co_issued_note=assessment.co_issued_note,
+        # #498 — the CO's confirm progress for this cycle (drives sidebar
+        # Complete/Incomplete in CO review mode + the issue gate).
+        co_confirmed_keys=assessment.co_confirmed_keys or [],
+        # #482 — the CO's latest rejection note while the cycle is `returned`.
         review_note=review_note,
     )
 
@@ -1630,6 +1665,48 @@ async def submit_assessment(
 # ── compliance officer: issue / reject (#348) ────────────────────────────────
 
 
+@router.put(
+    "/systems/{system_id}/assessment/co-answers",
+    response_model=AssessmentStateResponse,
+)
+async def save_co_draft_answers(
+    system_id: str,
+    body: CoDraftAnswersRequest,
+    request: Request,
+    _: str = Depends(require_permission(SYSTEMS_APPROVE)),
+):
+    """#481 — autosave the CO's in-review answer overrides for the current cycle.
+
+    Non-destructive: writes only ``Assessment.co_draft_answers`` (never
+    ``question_states.answer``), so the owner's submitted answers are untouched and
+    the CO's working selection survives leaving/returning the review. Only allowed
+    while the cycle is locked for CO review (``pending_review``)."""
+    user = _current_user(request)
+    async with SessionLocal() as session:
+        row = await _get_system(session, system_id)
+        if row.workflow_status != "pending_review":
+            raise HTTPException(
+                409,
+                f"Cannot save CO review answers from status '{row.workflow_status}' — "
+                "only while the assessment is submitted (locked) for review",
+            )
+        if row.compliance_officer_username and user != row.compliance_officer_username:
+            raise HTTPException(
+                403, "Only the assigned compliance officer may edit review answers"
+            )
+        assessment = await _current_assessment(session, system_id)
+        if assessment is None:
+            raise HTTPException(404, "No active assessment cycle")
+        assessment.co_draft_answers = body.answers
+        # #498 — persist the CO's confirm progress alongside the draft answers
+        # (filtered to known keys). Replaced wholesale — the client resends the full set.
+        _known = set(ASSESSMENT_QUESTION_KEYS)
+        assessment.co_confirmed_keys = [k for k in body.confirmed_keys if k in _known]
+        await session.commit()
+        row = await _get_system(session, system_id)
+        return await _build_state(session, row, user)
+
+
 def _notify_recipients(row: AISystem) -> list[str]:
     """Owner + registered contributors — the people notified of a CO decision."""
     out: list[str] = []
@@ -1679,19 +1756,64 @@ async def issue_classification(
                 403, "Only the assigned compliance officer may issue the classification"
             )
 
+        # #498 — the CO must confirm every applicable (non-gated) question before
+        # issuing, mirroring the owner's submit gate. Gating is evaluated against the
+        # CO's effective review answers (owner-submitted answers overlaid with the
+        # CO's draft overrides) so a question the CO's edits gated out never blocks.
+        assessment = await _current_assessment(session, system_id)
+        if assessment is None:
+            raise HTTPException(404, "No active assessment cycle")
+        states = await _states_by_key(session, assessment.id)
+        effective = _build_answers_dict(states, row)
+        # #504 — the gate validates applicability against the PERSISTED CO draft
+        # (co_draft_answers), but the dossier records body.co_answers. If the client
+        # sends a different map (an edit that never autosaved), the audited decision
+        # and the gate would diverge — a late edit could newly unlock a question the
+        # gate never required confirming. Require the client to save first so the
+        # gate and the dossier read the same review revision.
+        if body.co_answers and body.co_answers != (assessment.co_draft_answers or {}):
+            raise HTTPException(
+                409,
+                "Save the current CO review answers before issuing the classification",
+            )
+        for key, values in (assessment.co_draft_answers or {}).items():
+            if not values:
+                effective[key] = None
+            elif len(values) > 1 or QUESTION_TYPES.get(key) == "MULTISELECT":
+                effective[key] = json.dumps(values)
+            else:
+                effective[key] = values[0]
+        gated = get_all_gated_question_ids(effective)
+        confirmed = set(assessment.co_confirmed_keys or [])
+        missing = [
+            k for k in ASSESSMENT_QUESTION_KEYS if k not in gated and k not in confirmed
+        ]
+        if missing:
+            raise HTTPException(
+                422,
+                "Confirm every question before issuing the classification — "
+                f"{len(missing)} still unconfirmed",
+            )
+
         row.tier = body.tier
         row.co_issued_transparency = bool(body.transparency)
         row.basis = f"Risk classification issued by compliance officer {user}."
         row.workflow_status = "approved"
         row.assignee_username = None
+        # #498: the CO may confirm/adjust the org role on the issue page. An explicit
+        # role wins over whatever the prefill solver resolved; when the CO sends none,
+        # the solver-resolved role on the row is kept.
+        if body.org_role:
+            row.org_role = body.org_role
         # org_role stays "pending" until an assessment resolves it (normally set by
         # the prefill classifier). If it never resolved — e.g. the classifier returned
-        # no role — fall back to the conservative EU AI Act default so a *completed*
-        # classification always carries a concrete role, never "pending", and still
-        # generates its governance chain below (provider = the broadest obligation set).
+        # no role, and the CO didn't set one either — fall back to the conservative
+        # EU AI Act default so a *completed* classification always carries a concrete
+        # role, never "pending", and still generates its governance chain below
+        # (provider = the broadest obligation set).
         if row.org_role == "pending":
             row.org_role = "provider"
-        assessment = await _current_assessment(session, system_id)
+        # `assessment` already loaded above for the confirm gate (non-None).
         if assessment is not None:
             assessment.status = "approved"
             assessment.confirmed_by = user
@@ -1707,6 +1829,9 @@ async def issue_classification(
             assessment.generates_synthetic_content = row.generates_synthetic_content
             assessment.assessment_sources = row.assessment_sources
             assessment.classification_rationale = row.classification_rationale
+            # #481 — snapshot the CO's covering comment on the cycle so the read-only
+            # issued view can show it (also in the workflow step + co_issued dossier).
+            assessment.co_issued_note = body.note
             # Generate the governance chain (obligations + requirements) for the
             # now-final tier, in THIS transaction so it is atomic with the approve:
             # created iff the commit succeeds, and never persisted on failure.
@@ -1754,6 +1879,14 @@ async def issue_classification(
             "assessment_sources": row.assessment_sources,
             "issued_by": user,
             "note": body.note,
+            # #481: the CO's per-question answer edits (deltas) that drove the
+            # resolver preview — recorded for audit traceability ("CO changed these
+            # answers → issued these labels"). Prefer the body (current client state);
+            # fall back to the persisted draft so the record is complete even if the
+            # client sent none. Empty dict when the CO made no edits.
+            "co_answers": body.co_answers
+            or (assessment.co_draft_answers if assessment else None)
+            or {},
         }
         await session.commit()
         row = await _get_system(session, system_id)
@@ -1843,6 +1976,13 @@ async def reject_assessment(
         assessment = await _current_assessment(session, system_id)
         if assessment is not None:
             assessment.status = "returned"
+            # #498 — a reject voids the CO's review of THIS submission. Clear the
+            # confirm progress and in-review answer overrides so the resubmitted
+            # answers must be freshly reviewed before issuing: otherwise the issue
+            # gate would still see the stale confirmations and pass without the CO
+            # re-reviewing the revised answers, and old overrides could mask them.
+            assessment.co_confirmed_keys = None
+            assessment.co_draft_answers = None
         session.add(
             SystemWorkflowStep(
                 id=new_id("SWS"),
