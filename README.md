@@ -104,7 +104,7 @@ See [docs/architecture.md](docs/architecture.md) for the full component map, Gen
 
 ```bash
 cp .env.example .env   # fill in credentials — defaults work for local dev
-make up                # creates a kind cluster, builds images, and deploys the full platform
+make up                # prompts for tenancy mode (default: single-tenant), then creates a kind cluster, builds images, and deploys
 ```
 
 The platform is then available at **http://localhost:8080**.
