@@ -67,6 +67,11 @@ class QuestionStateResponse(BaseModel):
     # not yet received an AI answer. Clears automatically once the batch that
     # covers this question completes.
     llm_pending: bool = False
+    # True when `answer` is the compliance officer's FINAL override issued at
+    # /issue (#498), not the owner's submitted answer. Set only on an approved
+    # cycle so the owner's "View results" shows the issued answer consistently with
+    # the issued classification; the UI labels it "Adjusted by Compliance Officer".
+    co_overridden: bool = False
 
 
 class AnswerRequest(BaseModel):

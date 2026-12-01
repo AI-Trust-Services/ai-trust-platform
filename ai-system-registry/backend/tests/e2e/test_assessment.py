@@ -1605,6 +1605,55 @@ async def test_issue_rejects_invalid_org_role(client: httpx.AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_issued_cycle_shows_co_final_answers_to_owner(
+    client: httpx.AsyncClient,
+):
+    """#498: once the CO issues, the owner's view of the assessment must show the CO's
+    FINAL per-question answers (not the owner's submitted ones) so the questionnaire is
+    consistent with the issued classification. The overridden question is flagged
+    `co_overridden`; untouched questions keep the owner answer and are not flagged."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+    from app.assessment_catalogue import QUESTION_TYPES
+
+    system_id = await _submit_as_owner(client)
+
+    # Pick a plain PREDEFINED (single-value) question the CO will override.
+    qkey = next(
+        k for k in ASSESSMENT_QUESTION_KEYS if QUESTION_TYPES.get(k) == "PREDEFINED"
+    )
+    # CO overrides that one answer to "NO" and confirms every question (issue gate).
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {qkey: ["NO"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "co_answers": {qkey: ["NO"]}, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    # The OWNER opens the finished assessment — must see the CO's final answer.
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    by_key = {q["question_key"]: q for q in state["questions"]}
+    assert by_key[qkey]["answer"] == "NO", "owner must see the CO's issued answer"
+    assert by_key[qkey]["co_overridden"] is True
+    # An untouched question is not flagged and keeps its own (owner/AI) answer.
+    other = next(k for k in ASSESSMENT_QUESTION_KEYS if k != qkey)
+    assert by_key[other]["co_overridden"] is False
+
+
+@pytest.mark.asyncio
 async def test_co_draft_answers_autosave_persist_and_nondestructive(
     client: httpx.AsyncClient,
 ):

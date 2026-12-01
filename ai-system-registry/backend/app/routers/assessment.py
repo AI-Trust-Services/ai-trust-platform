@@ -885,6 +885,25 @@ async def _build_state(
 
     conf = ConfidenceCounts()
     attention = 0
+    # For an ISSUED (CO-approved) cycle the owner's "View results" must show the CO's
+    # FINAL per-question answers, not the owner's submitted ones, so the questionnaire
+    # stays consistent with the issued classification (#498). ``co_draft_answers`` holds
+    # only the questions the CO actually changed; everything else keeps the owner/AI
+    # answer. Never applied while the cycle is still being reviewed (locked/returned) —
+    # the live CO review overlays its own session-local edits on the client.
+    co_issued_cycle = (frozen and assessment.tier is not None) or (
+        row.workflow_status == "approved"
+    )
+    co_final: dict[str, str] = {}
+    if co_issued_cycle:
+        for key, values in (assessment.co_draft_answers or {}).items():
+            if not values:
+                continue  # cleared override → keep the owner/AI answer
+            elif len(values) > 1 or QUESTION_TYPES.get(key) == "MULTISELECT":
+                co_final[key] = json.dumps(values)
+            else:
+                co_final[key] = values[0]
+
     questions: list[QuestionStateResponse] = []
     for q_key in ASSESSMENT_QUESTION_KEYS:
         st = states.get(q_key)
@@ -893,6 +912,10 @@ async def _build_state(
         ans = (st.answer if st and st.answer is not None else None) or _read_answer(
             row, answers, q_key
         )
+        # The CO's final override (issued cycle) wins over the owner's answer.
+        co_overridden = q_key in co_final
+        if co_overridden:
+            ans = co_final[q_key]
         if st is not None and st.confidence == "high":
             conf.high += 1
         elif st is not None and st.confidence == "medium":
@@ -928,6 +951,7 @@ async def _build_state(
                 ai_explanation=st.ai_explanation if st else None,
                 ai_original_answer=st.ai_original_answer if st else None,
                 llm_pending=llm_pending,
+                co_overridden=co_overridden,
             )
         )
 

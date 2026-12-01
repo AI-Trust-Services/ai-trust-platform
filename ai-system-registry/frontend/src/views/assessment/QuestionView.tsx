@@ -120,6 +120,11 @@ export default function QuestionView() {
       : null;
 
   const changedFromAi = qState?.answer_source === "manual";
+  // #498 — on an approved cycle the backend overlays the compliance officer's FINAL
+  // per-question answer onto `answer`, flagged here. The owner's read-only "View
+  // results" then shows the issued answer (consistent with the issued classification),
+  // labelled as the CO's, not "Pre-filled AI answer".
+  const coOverridden = qState?.co_overridden ?? false;
   // The compliance reviewer is any user with systems:approve. This mirrors the
   // branch in AssessmentApp (line ~108) which checks can("systems:approve") first,
   // before can("systems:write") — the CO role actually holds both, so the
@@ -165,18 +170,20 @@ export default function QuestionView() {
   // "ai_prefilled" (no change-gate), but is NOT a pre-fill — only a concrete AI
   // answer (confidence set) is "Pre-filled AI answer"; anything else the user
   // typed is "Manual entry".
-  const answerSourceLabel = changedFromAi
-    ? "Manual entry"
-    : qState?.answer === "NOT_ENOUGH_INFORMATION" ||
-        qState?.answer === '["NOT_ENOUGH_INFORMATION"]'
-      ? "AI found no supporting evidence"
-      : qState?.answer === "CONFLICT" || qState?.answer === '["CONFLICT"]'
-        ? "AI found conflicting evidence"
-        : !qState?.answer
-          ? "Not answered by AI"
-          : qState?.confidence
-            ? "Pre-filled AI answer"
-            : "Manual entry";
+  const answerSourceLabel = coOverridden
+    ? "Adjusted by Compliance Officer"
+    : changedFromAi
+      ? "Manual entry"
+      : qState?.answer === "NOT_ENOUGH_INFORMATION" ||
+          qState?.answer === '["NOT_ENOUGH_INFORMATION"]'
+        ? "AI found no supporting evidence"
+        : qState?.answer === "CONFLICT" || qState?.answer === '["CONFLICT"]'
+          ? "AI found conflicting evidence"
+          : !qState?.answer
+            ? "Not answered by AI"
+            : qState?.confidence
+              ? "Pre-filled AI answer"
+              : "Manual entry";
   // Whether a comment that SATISFIES the backend change-gate exists — i.e. one
   // recorded at/after the last answer change. Backend-computed (mirrors the
   // confirm gate) so a stale pre-change comment doesn't enable a confirm the
@@ -542,6 +549,17 @@ export default function QuestionView() {
               references={qState?.ai_references?.length ?? 0}
               onClick={() => setConfModalOpen(true)}
             />
+          </div>
+        ) : coOverridden ? (
+          <div className="mt-3 opacity-60">
+            <ConfidenceIndicator
+              level={qState?.confidence ?? null}
+              references={qState?.ai_references?.length ?? 0}
+              onClick={() => setConfModalOpen(true)}
+            />
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Applies to the AI&rsquo;s suggested answer, not the Compliance Officer&rsquo;s final answer.
+            </p>
           </div>
         ) : !changedFromAi ? (
           <div className="mt-3">

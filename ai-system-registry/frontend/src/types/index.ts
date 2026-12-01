@@ -123,6 +123,11 @@ export interface QuestionState {
   // True while the background prefill pipeline is running and this question
   // has not yet received an AI answer. Clears when the batch covering it completes.
   llm_pending: boolean;
+  // True when `answer` is the compliance officer's FINAL override issued at /issue
+  // (#498), shown on the owner's read-only "View results" so the questionnaire is
+  // consistent with the issued classification. UI labels it "Adjusted by Compliance
+  // Officer". Optional — only present on an approved cycle.
+  co_overridden?: boolean;
 }
 
 export interface ConfidenceCounts {
