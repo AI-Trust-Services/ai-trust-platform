@@ -7,15 +7,6 @@ import {
   type RiskKey,
 } from "./data";
 
-/** Largest count in each risk column — drives the heatmap pill intensity. */
-const COLUMN_MAX: Record<RiskKey, number> = MATRIX_COLUMNS.reduce(
-  (acc, key) => {
-    acc[key] = Math.max(...BUSINESS_AREAS.map((r) => r[key]), 1);
-    return acc;
-  },
-  {} as Record<RiskKey, number>,
-);
-
 function rowTotal(row: BusinessAreaRow): number {
   return MATRIX_COLUMNS.reduce((sum, key) => sum + row[key], 0);
 }
@@ -24,11 +15,12 @@ function MatrixCell({ riskKey, count }: { riskKey: RiskKey; count: number }) {
   if (count === 0) {
     return <span className="text-center text-muted-foreground/40">·</span>;
   }
-  // Tint the category color toward white; denser cells read darker. Gray
-  // "not yet classified" pills flip to white text once dark enough for contrast.
-  const intensity = 32 + Math.round((count / COLUMN_MAX[riskKey]) * 38); // 32–70 %
+  // Absolute scale: the more systems in a cell, the stronger the fill — the same
+  // count reads the same colour across every column. Steps are wide (20 pts) so
+  // 1 → 2 → 3 is clearly distinguishable; text flips to white on the strongest fill.
+  const intensity = Math.min(92, 30 + count * 20); // 1→50, 2→70, 3→90 %
   const bg = `color-mix(in srgb, ${RISK_META[riskKey].color} ${intensity}%, white)`;
-  const light = riskKey === "unclassified" && intensity >= 60;
+  const light = intensity >= 85;
   return (
     <div
       className="flex h-8 items-center justify-center rounded-lg text-sm font-semibold tabular-nums"
