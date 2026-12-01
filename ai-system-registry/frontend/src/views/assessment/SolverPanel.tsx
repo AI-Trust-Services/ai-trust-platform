@@ -91,11 +91,6 @@ export function SolverPanel({ solverResult, pending, heading, role }: SolverPane
           <span className="rounded-full bg-[#eaecee] px-3 py-1 text-xs font-medium text-[#556b82]">
             AI-generated · not final
           </span>
-          {!heading && (
-            <span className="rounded-full bg-[#eef3ff] px-3 py-1 text-xs font-medium text-[#1147E9]">
-              Rule-based · updates on each confirm
-            </span>
-          )}
         </div>
         {heading && role && (
           <p className="shrink-0 text-sm text-muted-foreground">
