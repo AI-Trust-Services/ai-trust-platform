@@ -484,7 +484,7 @@ Three pipelines are orchestrated by the registry backend:
 |---|---|---|
 | **1 — Questionnaire** | `POST /questionnaire-llm-run` | Answers all questionnaire questions using indexed documents + registration data; stores result in MinIO |
 | **2 — Classification** | `POST /classification-llm-run` | Derives per-label EU AI Act risk/role classifications from questionnaire results; stores in MinIO |
-| **3 — Prefill orchestration** | `POST /assessment/open` | Runs pipelines 1 + 2, then seeds `question_states` with AI-prefilled answers, confidence levels, and evidence references |
+| **3 — Prefill orchestration** | `POST /assessment/open` (and `/start-new`, which calls open internally) | Runs pipelines 1 + 2, then seeds `question_states` with AI-prefilled answers, confidence levels, and evidence references |
 
 **Key design constraint:** The LLM never decides the EU AI Act tier. Pipeline 3 may reclassify the system (via `classifier.py`) based on flags extracted from the questionnaire, but the final tier is always determined by the deterministic rule engine.
 
@@ -707,7 +707,7 @@ All significant actions are logged to an immutable ClickHouse table (`otel.audit
 | Mode | Description |
 |---|---|
 | `single` (default) | One organisation. All data in the `public` Postgres schema. |
-| `jwt` | Multi-tenant. Tenant resolved from OIDC claim `tenant_id`. Schema-per-tenant Postgres, per-tenant ClickHouse DB, per-tenant MinIO prefix (`t/<tenant>/`). Fail-closed: no valid tenant → 401. |
+| `jwt` | Multi-tenant. Tenant resolved from OIDC token: `tenant_id` claim, or org parsed from `iss` (`/realms/<org>`) as fallback. Schema-per-tenant Postgres, per-tenant ClickHouse DB, per-tenant MinIO prefix (`t/<tenant>/`). Fail-closed: no valid tenant → 401. |
 | `header` | Tenant resolved from an upstream-injected `X-Tenant-Id` header. **Only safe behind a trusted proxy** that sets and strips the header — never expose directly to clients. |
 
 Schema-per-tenant means one tenant's queries cannot inadvertently read another tenant's data. See [docs/tenancy-model.md](tenancy-model.md) for the full model.
