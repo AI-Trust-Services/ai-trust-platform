@@ -93,7 +93,7 @@
       },
       {
         pathSegment: "dashboard",
-        label: "Compliance Overview",
+        label: "Organisation overview",
         icon: "pie-chart",
         viewUrl: "/overview/#/dashboard",
         navigationContext: "dashboard",
