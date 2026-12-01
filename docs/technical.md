@@ -171,7 +171,7 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 | `POST` | `/v1/assessments` | Create assessment (auto-generates obligations + requirements) |
 | `POST` | `/v1/assessments/{id}/advance-from-classification` | Move assessment out of questionnaire_pending to draft |
 | `POST` | `/v1/assessments/{id}/submit` | Submit for CO review |
-| `POST` | `/v1/assessments/{id}/approve` | CO approves |
+| `POST` | `/v1/assessments/{id}/approve` | CO approves evidence or compliance items within an assessment (distinct from risk classification issuance — see §4.2) |
 | `POST` | `/v1/assessments/{id}/reopen` | Reopen an approved assessment |
 | `POST` | `/v1/assessments/{id}/abort` | Abort an assessment |
 | `POST` | `/v1/assessments/{id}/historicize` | Mark assessment as inactive (archived) |
@@ -198,6 +198,8 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 **Purpose:** Immutable, queryable record of all significant platform actions.
 
 **Instrumented actions:** `system.registered`, `system.imported`, `system.deleted`, `system.reclassified`, `assessment.created`, `assessment.submitted`, `assessment.approved`, `assessment.aborted`, `assessment.aborted_under_review`, `assessment.historicized`, `assessment.deleted`, `evidence.uploaded`, `evidence.approved`, `evidence.rejected`, `evidence.deleted`.
+
+> **Note:** `assessment.returned` (CO returns to owner) is logged at application level only (`logger.info`) — it does not produce an `AuditEvent` row and is not queryable via the audit trail.
 
 **Data flow:** `log_audit_event()` → `AuditEvent` row committed atomically with the business action → `audit-flush-worker` batch-inserts into ClickHouse every 5 s → ClickHouse two-tier storage (hot: local disk < 7 days; cold: MinIO, auto-moved; never deleted).
 
@@ -313,7 +315,8 @@ ai_systems (SYS-XXXXXXXX)
 ├── id, name, version, intended_purpose
 ├── tier: prohibited | gpai-systemic | gpai-standard | high |
 │         transparency | minimal_no | pending
-├── org_role: provider | deployer | both | importer | distributor
+├── org_role: pending | provider | deployer | both | importer | distributor |
+│             authorised_representative
 ├── lifecycle: development | testing | prod_ready | market | service | updated | decommissioned
 ├── workflow_status: draft | business_pending | technical_pending |
 │                    pending_review | info_requested | approved | rejected |
@@ -454,7 +457,8 @@ Evidence approved
         Cascade recalculates scores
 
 [6] Evidence → requirement fulfilment
-      CO uploads evidence files (POST /evidence, links to requirement_ids)
+      Any user with evidence:write (AI Engineer, Business Owner, Compliance Officer)
+      uploads evidence files (POST /evidence, links to requirement_ids)
       CO approves evidence (POST /evidence/{id}/approve)
       Cascade: requirement → obligation → assessment score → ai_systems.compliance
 
@@ -552,8 +556,6 @@ Organisations can create custom roles in the platform UI (Users / IAM). Custom r
 
 - **Configuration:** Admin UI → Mail Service (host, port, credentials, TLS)
 - **Used by:** AI system registration notifications
-
-> **Known limitation:** Admin UI SMTP changes do not affect registry emails — the registry reads SMTP configuration from environment variables directly. Both the Admin UI settings and the env vars must be updated to change the SMTP configuration globally. See [§10](#10-known-limitations).
 
 ### 6.5 Langfuse (optional LLM tracing)
 
@@ -655,7 +657,7 @@ All credentials are stored in a Kubernetes Secret `ai-trust-env` created by `k8s
 | Compliance Advisor | `ADVISOR_TRACING` (`false`), `ADVISOR_TOOL_CALLS_LIMIT` (`10`), `ADVISOR_REQUEST_LIMIT`, `ADVISOR_TOKEN_LIMIT`, `ADVISOR_TIMEOUT_SECONDS`, `COGNEE_BACKEND_URL`, `INDEXING_BACKEND_URL` |
 | Langfuse | `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` |
 | cognee-eval | `COGNEE_READONLY` (`true`), `COGNEE_GRAPH_TAG` (digest-pinned snapshot ref) |
-| Tenancy | `TENANCY_MODE` (`single` or `jwt`) |
+| Tenancy | `TENANCY_MODE` (`single`, `jwt`, or `header`) |
 | External API | `EXTERNAL_API_TOKEN`, `EXTERNAL_API_SERVICE_PRINCIPAL` |
 | Batch import | `ENABLE_BATCH_IMPORT` (`false`) — enables the bulk AI system import endpoint (`POST /v1/intake/batch`); off by default |
 
@@ -787,11 +789,13 @@ When an assessment is approved, the classification is **snapshotted** onto the a
 
 | org_role | Description |
 |---|---|
+| `pending` | Default at registration — before first CO risk classification issuance |
 | `provider` | Places the AI system on the market |
 | `deployer` | Uses the AI system in a professional context |
 | `both` | Develops and deploys the system internally |
 | `importer` | Imports an AI system from outside the EU |
 | `distributor` | Makes an AI system available on the market |
+| `authorised_representative` | Represents a non-EU provider within the EU |
 
 When `org_role = "both"`, the platform generates the **union** of provider and deployer obligation sets (disjoint cluster IDs, no duplicates).
 
@@ -803,7 +807,6 @@ When `org_role = "both"`, the platform generates the **union** of provider and d
 |---|---|
 | **Indexing gate inconsistency** | Starting an assessment while documents are still being indexed is blocked from the systems list table but not from the system detail page entry points. Documents uploaded after `/open` is called are not part of that assessment cycle. |
 | **Multi-replica document-indexing-worker** | The current single-replica design uses a simple `FOR UPDATE SKIP LOCKED` queue. A multi-replica setup would require a heartbeat/lease mechanism to handle crashed workers safely. |
-| **SMTP dual-config** | The registry reads SMTP configuration from environment variables directly; changes made in the Admin UI do not propagate to registry email sending. Both sources must be updated when changing SMTP settings. |
 
 ---
 
@@ -841,7 +844,7 @@ When `org_role = "both"`, the platform generates the **union** of provider and d
 | **OCM** | Open Component Model — the packaging format used to deploy the platform to Gardener |
 | **oauth2-proxy** | Reverse-proxy that enforces OIDC authentication at the cluster edge; all browser traffic passes through it before reaching any backend |
 | **OpenFGA** | Open Fine-Grained Authorisation — the RBAC engine used for all permission checks |
-| **org_role** | The EU AI Act organisational role of the entity using the system: provider, deployer, both, importer, distributor |
+| **org_role** | The EU AI Act organisational role of the entity using the system: `pending` (pre-classification default), `provider`, `deployer`, `both`, `importer`, `distributor`, `authorised_representative` |
 | **pgvector** | PostgreSQL extension providing vector similarity search, used for document chunk embeddings (384-dim) |
 | **Prefill** | Automatic population of assessment answers using the LLM questionnaire pipeline |
 | **Requirement** | A specific, verifiable step within an obligation (e.g. `P-RM-01 "Document risk management procedures"`) |
