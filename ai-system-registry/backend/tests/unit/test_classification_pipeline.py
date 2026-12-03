@@ -35,7 +35,7 @@ def test_collect_question_ids_atomic():
 def test_collect_question_ids_nested_all_any():
     node = {
         "all": [
-            {"questionId": "Q1", "operator": "IN", "values": ["YES", "PARTIALLY"]},
+            {"questionId": "Q1", "operator": "IN", "values": ["YES", "NOT_APPLICABLE"]},
             {
                 "any": [
                     {"questionId": "Q2", "operator": "EQUALS", "value": "NO"},
