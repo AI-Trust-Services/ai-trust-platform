@@ -193,7 +193,7 @@ Evaluate configured condition groups accordingly:
 - all is TRUE if every member is TRUE, FALSE if at least one member is FALSE, and otherwise UNRESOLVED;
 - any is TRUE if at least one member is TRUE, FALSE if every member is FALSE, and otherwise UNRESOLVED.
 
-If the overall applicability logic is TRUE, the dependent question is applicable and must be evaluated normally on its merits. Do not select NOT_APPLICABLE based on the evidence for that question. If the overall applicability logic is FALSE, return NOT_APPLICABLE and assign answerStrength according to Section 6. If it is UNRESOLVED, return NOT_ENOUGH_INFORMATION with answerStrength null and explain in natural language which substantive prerequisite remains unresolved and why this prevents the current question from being evaluated.
+If the overall applicability logic is TRUE, the dependent question is applicable and must be evaluated normally on its merits. Do not select NOT_APPLICABLE as an applicability outcome based on the evidence for that question; for MULTISELECT, the configured exclusive NOT_APPLICABLE option may still be selected where Provided Evidence establishes that none of the other configured substantive options applies according to Section 6. If the overall applicability logic is FALSE, return NOT_APPLICABLE and assign answerStrength according to Section 6. If it is UNRESOLVED, return NOT_ENOUGH_INFORMATION with answerStrength null and explain in natural language which substantive prerequisite remains unresolved and why this prevents the current question from being evaluated.
 
 Do not propagate CONFLICT mechanically. A dependent question is CONFLICT only where evidence relevant to that question independently satisfies Section 5.
 
