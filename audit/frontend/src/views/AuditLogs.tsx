@@ -261,7 +261,7 @@ function DetailPanel({ event, loading, onClose }: DetailPanelProps) {
             )}
             <div className="flex flex-col gap-0.5">
               <span className="text-xs text-muted-foreground">Source</span>
-              <span className="capitalize">{event.source}</span>
+              <span>{event.source === "ui" ? "UI" : event.source}</span>
             </div>
             {Object.keys(event.changes).length > 0 && (
             <div className="flex flex-col gap-1.5">
