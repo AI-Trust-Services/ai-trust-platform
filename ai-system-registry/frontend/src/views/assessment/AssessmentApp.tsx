@@ -40,6 +40,12 @@ interface AssessmentCtx {
   coConfirmed: string[];
   // Confirm/unconfirm a question as the CO. Persists (best-effort) and re-solves.
   toggleCoConfirm: (questionKey: string, confirmed: boolean) => void;
+  // Questions whose answer was changed AFTER being CO-confirmed: the previously
+  // sufficient comment no longer counts, so a fresh comment is required before the CO
+  // can re-confirm. Session-local (resets on a full reload). Cleared by markCoCommented.
+  coStaleKeys: string[];
+  // Clear a question's stale flag — a fresh comment satisfies the re-change gate.
+  markCoCommented: (questionKey: string) => void;
   // #504 — await the pending CO autosaves and persist the freshest answers; rejects
   // on a persistence failure. The issue flow calls this before issuing so the audited
   // answers match the server's persisted draft (and a failed save blocks the issue).
@@ -230,6 +236,11 @@ export default function AssessmentApp() {
   const [coConfirmed, setCoConfirmed] = useState<string[]>([]);
   const coConfirmedRef = useRef(coConfirmed);
   coConfirmedRef.current = coConfirmed;
+  // Questions changed AFTER being CO-confirmed — their prior comment no longer counts
+  // (session-local; a fresh comment via markCoCommented clears the flag).
+  const [coStaleKeys, setCoStaleKeys] = useState<string[]>([]);
+  const coStaleKeysRef = useRef(coStaleKeys);
+  coStaleKeysRef.current = coStaleKeys;
   // stateRef lets fetchSolverResult read the latest state without being recreated
   // on every state update (avoids re-triggering effects that depend on it).
   const stateRef = useRef(state);
@@ -291,7 +302,7 @@ export default function AssessmentApp() {
     coSaveChain.current = coSaveChain.current
       .catch(() => {})
       .then(() =>
-        api.saveCoAnswers(id, coOverridesRef.current, coConfirmedRef.current),
+        api.saveCoAnswers(id, coOverridesRef.current, coConfirmedRef.current, coStaleKeysRef.current),
       )
       .catch(() => {}); // best-effort — keep the chain alive on a failed save
   }, [id]);
@@ -304,7 +315,7 @@ export default function AssessmentApp() {
   const flushCoSave = useCallback(async () => {
     if (!id) return;
     await coSaveChain.current.catch(() => {});
-    await api.saveCoAnswers(id, coOverridesRef.current, coConfirmedRef.current);
+    await api.saveCoAnswers(id, coOverridesRef.current, coConfirmedRef.current, coStaleKeysRef.current);
   }, [id]);
 
   // Set a CO override and immediately re-solve with the fresh map. Writing the ref
@@ -317,6 +328,17 @@ export default function AssessmentApp() {
       const next = { ...coOverridesRef.current, [questionKey]: values };
       coOverridesRef.current = next;
       setCoOverrides(next);
+      // Changing an already-CONFIRMED answer invalidates the comment that justified
+      // it — the CO must leave a fresh comment before re-confirming (user rule: an
+      // earlier comment is fine until confirmed, but a post-confirm change needs a
+      // new one). A change to a not-yet-confirmed answer carries no such debt.
+      if (coConfirmedRef.current.includes(questionKey)) {
+        const stale = coStaleKeysRef.current.includes(questionKey)
+          ? coStaleKeysRef.current
+          : [...coStaleKeysRef.current, questionKey];
+        coStaleKeysRef.current = stale;
+        setCoStaleKeys(stale);
+      }
       const nextConfirmed = coConfirmedRef.current.filter((k) => k !== questionKey);
       coConfirmedRef.current = nextConfirmed;
       setCoConfirmed(nextConfirmed);
@@ -325,6 +347,15 @@ export default function AssessmentApp() {
     },
     [fetchSolverResult, queueCoSave],
   );
+
+  // A fresh CO comment clears the question's stale flag — the re-change is now
+  // explained, so the CO may re-confirm.
+  const markCoCommented = useCallback((questionKey: string) => {
+    if (!coStaleKeysRef.current.includes(questionKey)) return;
+    const next = coStaleKeysRef.current.filter((k) => k !== questionKey);
+    coStaleKeysRef.current = next;
+    setCoStaleKeys(next);
+  }, []);
 
   // #498 — confirm/unconfirm a question as the CO. Mirrors the server set, autosaves
   // (serialized, best-effort) and re-solves so the preliminary classification updates.
@@ -359,13 +390,22 @@ export default function AssessmentApp() {
       !isAssignedCo(state)
     )
       return;
-    if (Object.keys(coOverridesRef.current).length || coConfirmedRef.current.length) {
+    if (
+      Object.keys(coOverridesRef.current).length ||
+      coConfirmedRef.current.length ||
+      coStaleKeysRef.current.length
+    ) {
       coSeeded.current = true; // local edits exist — don't overwrite from server
       return;
     }
     const draft = state.co_draft_answers;
     const confirmed = state.co_confirmed_keys;
-    if ((draft && Object.keys(draft).length) || (confirmed && confirmed.length)) {
+    const stale = state.co_stale_keys;
+    if (
+      (draft && Object.keys(draft).length) ||
+      (confirmed && confirmed.length) ||
+      (stale && stale.length)
+    ) {
       coSeeded.current = true;
       if (draft && Object.keys(draft).length) {
         coOverridesRef.current = draft;
@@ -374,6 +414,10 @@ export default function AssessmentApp() {
       if (confirmed && confirmed.length) {
         coConfirmedRef.current = confirmed;
         setCoConfirmed(confirmed);
+      }
+      if (stale && stale.length) {
+        coStaleKeysRef.current = stale;
+        setCoStaleKeys(stale);
       }
       void fetchSolverResult();
     }
@@ -477,7 +521,7 @@ export default function AssessmentApp() {
   }
 
   return (
-    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, flushCoSave, coAllConfirmed }}>
+    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, flushCoSave, coAllConfirmed, coStaleKeys, markCoCommented }}>
       <div className="flex h-full flex-col">
         {state.prefill_failed && (
           <div className="flex shrink-0 items-center gap-2 border-b border-[#fca5a5]/40 bg-[#fef2f2] px-6 py-2 text-sm text-[#991b1b]">

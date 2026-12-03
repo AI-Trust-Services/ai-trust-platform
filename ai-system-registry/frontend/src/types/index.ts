@@ -193,6 +193,10 @@ export interface AssessmentState {
   // Drives the sidebar Complete/Incomplete in CO review mode + the issue gate; empty
   // for the owner/contributor view.
   co_confirmed_keys: string[];
+  // Rule C: question_keys the CO changed again after confirming — the prior comment is
+  // void, a fresh one is required before re-confirming. Persisted so the gate survives a
+  // refresh; empty for the owner/contributor view.
+  co_stale_keys?: string[];
   // #482: the CO's most recent rejection note while the cycle is `returned`.
   // null unless the live cycle was sent back with comments.
   review_note: ReviewNote | null;

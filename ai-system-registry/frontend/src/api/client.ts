@@ -223,11 +223,16 @@ export const api = {
     systemId: string,
     answers: Record<string, string[]>,
     confirmedKeys: string[] = [],
+    staleKeys: string[] = [],
   ) =>
     request<AssessmentState>(`/systems/${encodeURIComponent(systemId)}/assessment/co-answers`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answers, confirmed_keys: confirmedKeys }),
+      body: JSON.stringify({
+        answers,
+        confirmed_keys: confirmedKeys,
+        stale_keys: staleKeys,
+      }),
     }),
   getAssessmentFiles: (systemId: string, assessmentId: string) =>
     request<AssessmentFile[]>(
