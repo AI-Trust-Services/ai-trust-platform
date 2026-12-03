@@ -382,7 +382,13 @@ def test_not_applicable_with_low_strength_raises_for_predefined():
 def test_not_applicable_with_low_strength_allowed_for_multiselect():
     # MULTISELECT exhaustion case: NOT_APPLICABLE + LOW is permitted by the prompt contract
     raw = _result_with(
-        [{"value": "NOT_APPLICABLE", "answerStrength": "LOW", "reason": "No option applies."}],
+        [
+            {
+                "value": "NOT_APPLICABLE",
+                "answerStrength": "LOW",
+                "reason": "No option applies.",
+            }
+        ],
         questionType="MULTISELECT",
     )
     validate_questionnaire_batch(raw)  # must not raise

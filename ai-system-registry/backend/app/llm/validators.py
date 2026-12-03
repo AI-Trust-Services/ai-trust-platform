@@ -255,7 +255,11 @@ def _answer_errors(
                     f"{path}: value {value!r} needs answerStrength HIGH, MEDIUM or LOW (null is only for "
                     f"{_NOT_ENOUGH_INFORMATION}/{_CONFLICT})"
                 )
-            if value == _NOT_APPLICABLE and strength == "LOW" and question_type != "MULTISELECT":
+            if (
+                value == _NOT_APPLICABLE
+                and strength == "LOW"
+                and question_type != "MULTISELECT"
+            ):
                 errors.append(
                     f"{path}: {_NOT_APPLICABLE} must not have answerStrength LOW"
                 )
