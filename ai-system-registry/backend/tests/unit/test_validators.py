@@ -370,13 +370,13 @@ def test_substantive_answer_without_strength_raises():
         validate_questionnaire_batch(raw)
 
 
-def test_not_applicable_with_low_strength_raises_for_predefined():
-    # PREDEFINED: NOT_APPLICABLE + LOW is still forbidden
+def test_not_applicable_with_low_strength_allowed_for_predefined():
+    # §6/§9: NOT_APPLICABLE + LOW is permitted for PREDEFINED when multiple weak
+    # prerequisites jointly establish applicability = FALSE
     raw = _result_with(
         [{"value": "NOT_APPLICABLE", "answerStrength": "LOW", "reason": "x"}]
     )
-    with pytest.raises(LLMParseError, match="must not have answerStrength LOW"):
-        validate_questionnaire_batch(raw)
+    validate_questionnaire_batch(raw)  # must not raise
 
 
 def test_not_applicable_with_low_strength_allowed_for_multiselect():
