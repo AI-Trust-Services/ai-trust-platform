@@ -15,7 +15,7 @@ import json
 from datetime import UTC, datetime, timezone
 from typing import Any
 
-from ai_trust_authorization import require_permission
+from ai_trust_authorization import check_permission, require_permission
 from ai_trust_authorization.constants import (
     SYSTEMS_APPROVE,
     SYSTEMS_READ,
@@ -64,12 +64,12 @@ from app.schemas.assessment import (
     AssessmentFileResponse,
     AssessmentStateResponse,
     AssignRequest,
+    CoDraftAnswersRequest,
     CommentCreate,
     CommentResponse,
     ConfidenceCounts,
     ConfirmResponse,
     ContributorRef,
-    CoDraftAnswersRequest,
     IssueRequest,
     QuestionStateResponse,
     RejectRequest,
@@ -290,27 +290,27 @@ async def _comment_counts(session, assessment_id: str) -> dict[str, int]:
 async def _qualifying_comment_keys(
     session, assessment_id: str, states: dict[str, QuestionState]
 ) -> set[str]:
-    """Question keys that have a non-deleted comment recorded AT/AFTER the answer
-    last changed — i.e. a comment that *qualifies* for the mandatory-comment-on-
-    change confirm gate. Mirrors the gate in ``confirm_question`` so the frontend
-    can enable/disable Confirm exactly as the backend will accept it. Questions
-    whose ``answer_changed_at`` is null are treated as 'any non-deleted comment
-    qualifies' (same fallback as the gate). Scoped to one assessment cycle."""
+    """Question keys whose comment CURRENTLY satisfies the mandatory-comment-on-change
+    gate (rule C). A key qualifies when it has a non-deleted comment AND the answer has
+    not been changed again since it was last confirmed (``needs_fresh_comment``). A
+    comment made *before* the change counts — until a post-confirmation change voids it,
+    at which point a fresh comment is required. Mirrors ``confirm_question`` so the
+    frontend enables/disables Confirm exactly as the backend will accept it. Scoped to
+    one assessment cycle."""
     result = await session.execute(
-        select(QuestionComment.question_key, func.max(QuestionComment.created_at))
+        select(QuestionComment.question_key)
         .where(
             QuestionComment.assessment_id == assessment_id,
             QuestionComment.deleted_at.is_(None),
         )
-        .group_by(QuestionComment.question_key)
+        .distinct()
     )
-    latest_by_key = {k: ts for k, ts in result.all()}
-    qualifying: set[str] = set()
-    for key, latest in latest_by_key.items():
-        changed_at = states.get(key).answer_changed_at if states.get(key) else None
-        if changed_at is None or (latest is not None and latest >= changed_at):
-            qualifying.add(key)
-    return qualifying
+    commented = {k for (k,) in result.all()}
+    return {
+        k
+        for k in commented
+        if not (states.get(k) is not None and states[k].needs_fresh_comment)
+    }
 
 
 def _needs_attention(
@@ -381,6 +381,26 @@ _LOCKED_STATUSES = frozenset({"pending_review", "approved"})
 def _is_editable(row: AISystem) -> bool:
     """Assessment-level gate: false once submitted/locked or approved."""
     return row.workflow_status not in _LOCKED_STATUSES
+
+
+async def _may_comment(row: AISystem, state: QuestionState | None, user: str) -> bool:
+    """Who may add/delete a comment on a question right now.
+
+    Two paths:
+    - **Owner/assignee** on an editable cycle — the pre-existing rule (`_is_editable`
+      + `_may_edit`), unchanged.
+    - **Reviewing CO** on a submitted (`pending_review`, locked) cycle — so the CO can
+      document review decisions while the assessment is locked to the owner. Must be the
+      assigned CO (if one is assigned) and hold `systems:approve`; the owner is excluded
+      (they are locked out during review).
+    """
+    if _is_editable(row) and _may_edit(row, state, user):
+        return True
+    if row.workflow_status == "pending_review" and user != _system_owner(row):
+        if row.compliance_officer_username and user != row.compliance_officer_username:
+            return False
+        return await check_permission(user, SYSTEMS_APPROVE)
+    return False
 
 
 def _status_label(row: AISystem) -> str:
@@ -1064,6 +1084,7 @@ async def _build_state(
         # #498 — the CO's confirm progress for this cycle (drives sidebar
         # Complete/Incomplete in CO review mode + the issue gate).
         co_confirmed_keys=assessment.co_confirmed_keys or [],
+        co_stale_keys=assessment.co_stale_keys or [],
         # #482 — the CO's latest rejection note while the cycle is `returned`.
         review_note=review_note,
     )
@@ -1179,6 +1200,12 @@ async def save_answer(
                 # A genuine change: record when it happened (drives the mandatory-
                 # comment-on-change gate) and revert any prior confirmation (re-edit
                 # ⇒ Incomplete — including a revert back to the AI original).
+                # Rule C: if the answer was ALREADY confirmed, changing it voids the
+                # comment that justified that confirmation — require a fresh one before
+                # re-confirming. A change to a not-yet-confirmed answer carries no such
+                # debt (a comment made before the change still counts).
+                if state.confirmed_at is not None:
+                    state.needs_fresh_comment = True
                 state.answer_changed_at = change_ts
                 state.confirmed_at = None
                 state.confirmed_by = None
@@ -1230,21 +1257,30 @@ async def confirm_question(
         )
         current = current.strip()
         changed = _changed_from_ai(state, current)
+        # NOTE (binary vs multi-option): the gate only fires when the answer differs
+        # from the AI original (`_changed_from_ai`). On a binary YES/NO question the
+        # only way to "change again" after confirming is to revert to the AI original,
+        # which is NOT a change (changed=False) and correctly needs no comment — so the
+        # needs_fresh_comment clause has no visible effect there. It bites only on the
+        # multi-option (MULTISELECT) questions, where you can switch between two
+        # distinct non-AI option sets: the second switch is still `changed` AND carries
+        # needs_fresh_comment, so a fresh comment is required.
         if changed:
-            # Require a non-deleted comment recorded AT/AFTER the answer change —
-            # not merely that some comment exists (which an unrelated earlier
-            # comment would satisfy). answer_changed_at is set by save_answer on a
-            # genuine change; if it is somehow NULL, fall back to any-comment.
-            # Scoped to THIS assessment cycle.
-            q = select(QuestionComment).where(
-                QuestionComment.assessment_id == assessment.id,
-                QuestionComment.question_key == question_key,
-                QuestionComment.deleted_at.is_(None),
-            )
-            if state.answer_changed_at is not None:
-                q = q.where(QuestionComment.created_at >= state.answer_changed_at)
-            result = await session.execute(q)
-            if not result.scalars().first():
+            # Rule C: a changed answer needs a comment to confirm. Any non-deleted
+            # comment on the question counts (one made before the change is fine) —
+            # UNLESS the answer was changed again after a prior confirmation
+            # (needs_fresh_comment), in which case that earlier comment is void and a
+            # fresh one is required. Scoped to THIS assessment cycle.
+            has_comment = (
+                await session.execute(
+                    select(QuestionComment.id).where(
+                        QuestionComment.assessment_id == assessment.id,
+                        QuestionComment.question_key == question_key,
+                        QuestionComment.deleted_at.is_(None),
+                    )
+                )
+            ).first() is not None
+            if not has_comment or state.needs_fresh_comment:
                 raise HTTPException(
                     422,
                     "A comment explaining the change is required before confirming",
@@ -1252,6 +1288,7 @@ async def confirm_question(
 
         state.confirmed_at = datetime.now(UTC)
         state.confirmed_by = user
+        state.needs_fresh_comment = False
         await session.commit()
 
     # Re-solve with manual overrides so tier reflects the latest confirmed answers.
@@ -1390,13 +1427,16 @@ async def add_comment(
     user = _current_user(request)
     async with SessionLocal() as session:
         row = await _get_system(session, system_id)
-        if not _is_editable(row):
-            raise HTTPException(409, "Assessment is locked and cannot be edited")
         assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
-        # Commenting follows the same edit right as the answer: owner any, an
-        # assignee only their own question (mirrors can_edit / the UI gate).
-        if not _may_edit(row, state, user):
+        # Commenting is allowed to the owner/assignee on an editable cycle, and to the
+        # reviewing CO while the cycle is locked for review (so review rationale can be
+        # recorded even though the assessment is read-only to the owner).
+        if not await _may_comment(row, state, user):
+            # Preserve the documented locked contract (409) for everyone but the
+            # reviewing CO; a non-assignee on an editable cycle still gets 403.
+            if not _is_editable(row):
+                raise HTTPException(409, "Assessment is locked and cannot be edited")
             raise HTTPException(403, "You are not assigned to this question")
         comment = QuestionComment(
             id=new_id("QCM"),
@@ -1407,6 +1447,11 @@ async def add_comment(
             body=body.body,
         )
         session.add(comment)
+        # Rule C: a fresh comment clears a post-confirmation-change debt so the answer
+        # can be (re-)confirmed. Only meaningful in the owner/contributor edit flow
+        # (the CO's equivalent is tracked client-side + co_stale_keys); harmless here.
+        if state is not None and state.needs_fresh_comment:
+            state.needs_fresh_comment = False
         await session.commit()
         await session.refresh(comment)
         return CommentResponse.model_validate(comment)
@@ -1430,7 +1475,9 @@ async def delete_comment(
     user = _current_user(request)
     async with SessionLocal() as session:
         row = await _get_system(session, system_id)
-        if not _is_editable(row):
+        # Editable cycle (owner/assignee) OR the reviewing CO on a locked cycle may
+        # reach the author/owner delete check below; otherwise the cycle is locked.
+        if not _is_editable(row) and not await _may_comment(row, None, user):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
         assessment = await _ensure_assessment(session, row, user)
         result = await session.execute(
@@ -1723,6 +1770,9 @@ async def save_co_draft_answers(
         # (filtered to known keys). Replaced wholesale — the client resends the full set.
         _known = set(ASSESSMENT_QUESTION_KEYS)
         assessment.co_confirmed_keys = [k for k in body.confirmed_keys if k in _known]
+        # Rule C — persist the CO's stale set (answers re-changed after confirming) so
+        # the Confirm-button gate survives a refresh. Replaced wholesale like the others.
+        assessment.co_stale_keys = [k for k in body.stale_keys if k in _known]
         await session.commit()
         row = await _get_system(session, system_id)
         return await _build_state(session, row, user)
@@ -1797,6 +1847,9 @@ async def issue_classification(
                 409,
                 "Save the current CO review answers before issuing the classification",
             )
+        # Snapshot the owner's submitted answers before overlaying the CO's draft, so
+        # we can tell which questions the CO actually CHANGED (mandatory-comment gate).
+        owner_baseline = dict(effective)
         for key, values in (assessment.co_draft_answers or {}).items():
             if not values:
                 effective[key] = None
@@ -1815,6 +1868,43 @@ async def issue_classification(
                 "Confirm every question before issuing the classification — "
                 f"{len(missing)} still unconfirmed",
             )
+
+        # Mandatory-comment-on-change gate (rule C): every answer the CO changed from
+        # the owner's submission must carry a comment by the issuing CO. A comment made
+        # before the change counts — UNLESS the answer was changed again after being
+        # confirmed (co_stale_keys), where the old comment is void and a fresh one is
+        # required. (A stale key is also unconfirmed, so the all-confirmed gate above
+        # already blocks it; this is the explicit, self-documenting backstop.)
+        changed_keys = [
+            k
+            for k in (assessment.co_draft_answers or {})
+            if effective.get(k) != owner_baseline.get(k)
+        ]
+        if changed_keys:
+            commented = set(
+                (
+                    await session.execute(
+                        select(QuestionComment.question_key)
+                        .where(
+                            QuestionComment.assessment_id == assessment.id,
+                            QuestionComment.author_username == user,
+                            QuestionComment.deleted_at.is_(None),
+                            QuestionComment.question_key.in_(changed_keys),
+                        )
+                        .distinct()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            stale = set(assessment.co_stale_keys or [])
+            uncommented = [k for k in changed_keys if k not in commented or k in stale]
+            if uncommented:
+                raise HTTPException(
+                    422,
+                    "Add a comment explaining each changed answer before issuing — "
+                    f"{len(uncommented)} change(s) without a comment",
+                )
 
         row.tier = body.tier
         row.co_issued_transparency = bool(body.transparency)
@@ -2015,6 +2105,7 @@ async def reject_assessment(
             # re-reviewing the revised answers, and old overrides could mask them.
             assessment.co_confirmed_keys = None
             assessment.co_draft_answers = None
+            assessment.co_stale_keys = None
         session.add(
             SystemWorkflowStep(
                 id=new_id("SWS"),
