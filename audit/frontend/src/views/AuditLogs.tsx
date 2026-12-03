@@ -39,7 +39,7 @@ const ACTION_LABELS: Record<string, string> = {
   "system.updated": "Updated",
   "system.deleted": "Deleted",
   "system.reclassified": "Reclassified",
-  "assessment.created": "Created",
+  "assessment.created": "Started",
   "assessment.submitted": "Submitted",
   "assessment.sent_for_review": "Sent for Review",
   "assessment.approved": "Approved",
