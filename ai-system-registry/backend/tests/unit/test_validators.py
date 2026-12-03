@@ -371,12 +371,22 @@ def test_substantive_answer_without_strength_raises():
         validate_questionnaire_batch(raw)
 
 
-def test_not_applicable_with_low_strength_raises():
+def test_not_applicable_with_low_strength_raises_for_predefined():
+    # PREDEFINED: NOT_APPLICABLE + LOW is still forbidden
     raw = _result_with(
         [{"value": "NOT_APPLICABLE", "answerStrength": "LOW", "reason": "x"}]
     )
     with pytest.raises(LLMParseError, match="must not have answerStrength LOW"):
         validate_questionnaire_batch(raw)
+
+
+def test_not_applicable_with_low_strength_allowed_for_multiselect():
+    # MULTISELECT exhaustion case: NOT_APPLICABLE + LOW is permitted by the prompt contract
+    raw = _result_with(
+        [{"value": "NOT_APPLICABLE", "answerStrength": "LOW", "reason": "No option applies."}],
+        questionType="MULTISELECT",
+    )
+    validate_questionnaire_batch(raw)  # must not raise
 
 
 def test_not_applicable_is_exclusive_in_multiselect():
