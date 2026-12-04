@@ -135,10 +135,10 @@ function SystemRowView({
         <button
           type="button"
           onClick={openSystem}
-          className="flex flex-col items-start text-left"
+          className="flex w-full flex-col items-start text-left"
         >
           <span
-            className="truncate font-medium text-foreground underline underline-offset-2"
+            className="block w-full truncate font-medium text-foreground underline underline-offset-2"
             title={system.name}
           >
             {system.name}
