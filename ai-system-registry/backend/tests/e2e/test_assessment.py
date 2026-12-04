@@ -1267,6 +1267,70 @@ async def test_co_issue_blocked_when_changed_answer_is_stale(client: httpx.Async
 
 
 @pytest.mark.asyncio
+async def test_co_restoring_multiselect_answer_is_not_a_change(
+    client: httpx.AsyncClient,
+):
+    """Regression: a CO draft that restores the owner's MULTISELECT answer — same
+    options, reordered — must NOT count as a change at /issue, so no comment is
+    required. A raw-string compare would differ (the owner's JSON.stringify form has no
+    spaces, the backend json.dumps form does; order differs too); the gate canonicalizes
+    with _norm_answer."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    system_id = await _create_system(client)
+    r = await client.post(
+        f"/v1/systems/{system_id}/workflow/assign",
+        json={"compliance_officer_username": _CO},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    await _open(client, system_id)
+    # Scope_1=YES ungates Scope_2 (a MULTISELECT). Owner answers it in the frontend's
+    # JSON.stringify form (no spaces).
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/Scope_1/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/Scope_2/answer",
+        json={"answer": '["Defense","Research"]'},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    await _confirm_all_as_owner(client, system_id, state)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "done"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # CO restores the SAME Scope_2 answer, reordered — not a change, so no comment.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {"Scope_2": ["Research", "Defense"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+            "stale_keys": [],
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
 async def test_co_issue_rejects_co_answers_differing_from_saved_draft(
     client: httpx.AsyncClient,
 ):

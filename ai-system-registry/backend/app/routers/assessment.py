@@ -1857,7 +1857,7 @@ async def issue_classification(
         changed_keys = [
             k
             for k in (assessment.co_draft_answers or {})
-            if effective.get(k) != owner_baseline.get(k)
+            if _norm_answer(effective.get(k)) != _norm_answer(owner_baseline.get(k))
         ]
         if changed_keys:
             commented = set(
