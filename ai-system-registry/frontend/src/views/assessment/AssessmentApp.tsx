@@ -349,13 +349,19 @@ export default function AssessmentApp() {
   );
 
   // A fresh CO comment clears the question's stale flag — the re-change is now
-  // explained, so the CO may re-confirm.
-  const markCoCommented = useCallback((questionKey: string) => {
-    if (!coStaleKeysRef.current.includes(questionKey)) return;
-    const next = coStaleKeysRef.current.filter((k) => k !== questionKey);
-    coStaleKeysRef.current = next;
-    setCoStaleKeys(next);
-  }, []);
+  // explained, so the CO may re-confirm. Persist the cleared set (best-effort autosave)
+  // so refreshing before the next confirm doesn't re-seed the stale key and wrongly
+  // re-block Confirm even though the fresh comment already exists.
+  const markCoCommented = useCallback(
+    (questionKey: string) => {
+      if (!coStaleKeysRef.current.includes(questionKey)) return;
+      const next = coStaleKeysRef.current.filter((k) => k !== questionKey);
+      coStaleKeysRef.current = next;
+      setCoStaleKeys(next);
+      queueCoSave();
+    },
+    [queueCoSave],
+  );
 
   // #498 — confirm/unconfirm a question as the CO. Mirrors the server set, autosaves
   // (serialized, best-effort) and re-solves so the preliminary classification updates.
