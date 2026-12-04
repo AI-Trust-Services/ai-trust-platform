@@ -41,7 +41,8 @@ VALID_TIERS = frozenset(
         "gpai-systemic",
         "gpai-standard",
         "high",
-        "minimal",
+        "transparency",
+        "minimal_no",
         "pending",
     }
 )

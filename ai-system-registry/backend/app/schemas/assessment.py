@@ -245,7 +245,7 @@ class SubmitRequest(BaseModel):
 # ── Compliance Officer end view (#348) ───────────────────────────────────────
 
 # Tiers the CO may issue.
-ISSUABLE_TIERS = frozenset({"minimal", "high", "prohibited"})
+ISSUABLE_TIERS = frozenset({"minimal_no", "high", "prohibited"})
 
 # Organisation roles the CO may confirm/adjust at issue time (#498). Mirrors exactly
 # what the hierarchy solver emits (``org_role_from_roles`` → provider/deployer/both)

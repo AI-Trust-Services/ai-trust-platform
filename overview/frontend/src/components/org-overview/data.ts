@@ -22,7 +22,7 @@ export const DATA_DATE = new Date().toLocaleDateString("en-GB", {
 });
 export const TOTAL_SYSTEMS = 18;
 
-export type RiskKey = "minimal" | "high" | "prohibited" | "unclassified";
+export type RiskKey = "minimal_no" | "high" | "prohibited" | "unclassified";
 
 /**
  * Label + chart color per risk category. `label` is the full form (breakdown
@@ -30,17 +30,17 @@ export type RiskKey = "minimal" | "high" | "prohibited" | "unclassified";
  * Colors map to the governed status ramp.
  */
 export const RISK_META: Record<RiskKey, { label: string; short: string; color: string }> = {
-  minimal: { label: "Minimal or no risk", short: "Minimal", color: "var(--success)" },
+  minimal_no: { label: "Minimal or no risk", short: "Minimal", color: "var(--success)" },
   high: { label: "High risk", short: "High risk", color: "var(--warning)" },
   prohibited: { label: "Prohibited practice", short: "Prohibited", color: "var(--destructive)" },
   unclassified: { label: "Not yet classified", short: "Not yet classified", color: "#94a3b8" },
 };
 
-/** Legend / donut order follows the Figma (row-wise: minimal, high, prohibited, unclassified). */
-export const RISK_ORDER: RiskKey[] = ["minimal", "high", "prohibited", "unclassified"];
+/** Legend / donut order follows the Figma (row-wise: minimal_no, high, prohibited, unclassified). */
+export const RISK_ORDER: RiskKey[] = ["minimal_no", "high", "prohibited", "unclassified"];
 
 export const RISK_COUNTS: Record<RiskKey, number> = {
-  minimal: 5,
+  minimal_no: 5,
   high: 3,
   prohibited: 1,
   unclassified: 9,
@@ -48,7 +48,7 @@ export const RISK_COUNTS: Record<RiskKey, number> = {
 
 /** Systems with a risk classification issued (everything except "not yet classified"). */
 export const CLASSIFIED_COUNT =
-  RISK_COUNTS.minimal + RISK_COUNTS.high + RISK_COUNTS.prohibited;
+  RISK_COUNTS.minimal_no + RISK_COUNTS.high + RISK_COUNTS.prohibited;
 
 /** Article 50 transparency obligations progress (shown as a callout in the breakdown card). */
 export const TRANSPARENCY = {
@@ -114,24 +114,24 @@ export interface BusinessAreaRow {
   area: string;
   prohibited: number;
   high: number;
-  minimal: number;
+  minimal_no: number;
   unclassified: number;
 }
 
 export const BUSINESS_AREAS: BusinessAreaRow[] = [
-  { area: "Customer Service", prohibited: 1, high: 0, minimal: 1, unclassified: 1 },
-  { area: "Digital Channels", prohibited: 0, high: 1, minimal: 0, unclassified: 0 },
-  { area: "Engineering", prohibited: 0, high: 0, minimal: 0, unclassified: 1 },
-  { area: "Finance", prohibited: 0, high: 0, minimal: 0, unclassified: 1 },
-  { area: "Insurance", prohibited: 0, high: 2, minimal: 0, unclassified: 0 },
-  { area: "Marketing", prohibited: 0, high: 0, minimal: 2, unclassified: 1 },
-  { area: "Operations", prohibited: 0, high: 0, minimal: 1, unclassified: 0 },
-  { area: "People & HR", prohibited: 0, high: 0, minimal: 0, unclassified: 3 },
-  { area: "Retail Lending", prohibited: 0, high: 0, minimal: 0, unclassified: 2 },
-  { area: "Risk", prohibited: 0, high: 0, minimal: 1, unclassified: 0 },
+  { area: "Customer Service", prohibited: 1, high: 0, minimal_no: 1, unclassified: 1 },
+  { area: "Digital Channels", prohibited: 0, high: 1, minimal_no: 0, unclassified: 0 },
+  { area: "Engineering", prohibited: 0, high: 0, minimal_no: 0, unclassified: 1 },
+  { area: "Finance", prohibited: 0, high: 0, minimal_no: 0, unclassified: 1 },
+  { area: "Insurance", prohibited: 0, high: 2, minimal_no: 0, unclassified: 0 },
+  { area: "Marketing", prohibited: 0, high: 0, minimal_no: 2, unclassified: 1 },
+  { area: "Operations", prohibited: 0, high: 0, minimal_no: 1, unclassified: 0 },
+  { area: "People & HR", prohibited: 0, high: 0, minimal_no: 0, unclassified: 3 },
+  { area: "Retail Lending", prohibited: 0, high: 0, minimal_no: 0, unclassified: 2 },
+  { area: "Risk", prohibited: 0, high: 0, minimal_no: 1, unclassified: 0 },
 ];
 
 export const BUSINESS_AREA_COUNT = BUSINESS_AREAS.length;
 
 /** Risk categories shown as matrix columns, left-to-right (a "Total" column is appended). */
-export const MATRIX_COLUMNS: RiskKey[] = ["prohibited", "high", "minimal", "unclassified"];
+export const MATRIX_COLUMNS: RiskKey[] = ["prohibited", "high", "minimal_no", "unclassified"];

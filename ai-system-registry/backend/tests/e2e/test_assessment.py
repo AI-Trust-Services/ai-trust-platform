@@ -1849,7 +1849,7 @@ async def test_issue_minimal_tier_generates_no_obligations(
     await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
-        json={"tier": "minimal", "confirmed": True},
+        json={"tier": "minimal_no", "confirmed": True},
         headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text
