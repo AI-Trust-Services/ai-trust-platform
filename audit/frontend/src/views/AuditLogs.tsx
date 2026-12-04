@@ -156,7 +156,13 @@ function ChangesDiff({ changes }: { changes: AuditEventDetail["changes"] }) {
   // a flat value (llm_provider actions record changes as plain field→value).
   const isDiff = (v: unknown): v is { before?: unknown; after?: unknown } =>
     typeof v === "object" && v !== null && ("before" in v || "after" in v);
-  const fmt = (v: unknown) => (v === null || v === "" ? "—" : String(v));
+  const fmt = (v: unknown) => {
+    if (v === null || v === "") return "—";
+    const s = String(v);
+    return s.includes("_")
+      ? s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+      : s;
+  };
 
   return (
     <div className="flex flex-col gap-2">
