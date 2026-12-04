@@ -23,6 +23,7 @@ from ai_trust_authorization.constants import (
 )
 from ai_trust_logging import get_logger
 from ai_trust_persistence import SessionLocal
+from ai_trust_persistence.audit import log_audit_event
 from ai_trust_persistence.governance import (
     generate_obligations_in_session,
     generate_requirements_in_session,
@@ -30,6 +31,7 @@ from ai_trust_persistence.governance import (
 )
 from ai_trust_persistence.models.ai_system import AISystem
 from ai_trust_persistence.models.assessment import Assessment
+from ai_trust_persistence.models.assessment_dossier import AssessmentDossier
 from ai_trust_persistence.models.obligation import Obligation
 from ai_trust_persistence.models.question_comment import QuestionComment
 from ai_trust_persistence.models.question_state import QuestionState
@@ -58,6 +60,8 @@ from app.questionnaire_gating import get_all_gated_question_ids, is_gated
 from app.questionnaire_required import QUESTION_LABEL
 from app.schemas.assessment import (
     AnswerRequest,
+    AssessmentFileCitation,
+    AssessmentFileResponse,
     AssessmentStateResponse,
     AssignRequest,
     CommentCreate,
@@ -65,15 +69,17 @@ from app.schemas.assessment import (
     ConfidenceCounts,
     ConfirmResponse,
     ContributorRef,
+    CoDraftAnswersRequest,
     IssueRequest,
     QuestionStateResponse,
     RejectRequest,
+    ReviewNote,
     SourceDocumentRef,
     SubmitRequest,
     _validate_question_key,
 )
 from app.schemas.hierarchy_solver import LabelOverrides
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 
 router = APIRouter(tags=["assessment"])
@@ -430,7 +436,7 @@ async def _current_assessment(session, system_id: str) -> Assessment | None:
     return result.scalar_one_or_none()
 
 
-async def _ensure_assessment(session, row: AISystem) -> Assessment:
+async def _ensure_assessment(session, row: AISystem, actor: str) -> Assessment:
     """Return the current (non-inactive) compliance Assessment for this system,
     creating a fresh ``questionnaire_pending`` one if none exists. Idempotent;
     caller owns the transaction. Keeps the governance tables (owner's Assessments
@@ -463,6 +469,15 @@ async def _ensure_assessment(session, row: AISystem) -> Assessment:
     session.add(assessment)
     # Flush so the new id is usable as an FK by freshly-seeded question_states.
     await session.flush()
+    log_audit_event(
+        session,
+        actor=actor,
+        action="assessment.created",
+        resource_type="assessment",
+        resource_id=assessment.id,
+        ai_system_id=row.id,
+        ai_system_name=row.name,
+    )
     return assessment
 
 
@@ -608,12 +623,37 @@ async def _run_prefill_background(
             )
 
     try:
+        # Read the pinned document version_ids from this cycle's dossier snapshot
+        # so retrieval is restricted to exactly the docs frozen at /open.
+        version_ids: list[str] | None = None
+        async with SessionLocal() as session:
+            dossier = (
+                await session.execute(
+                    select(AssessmentDossier).where(
+                        AssessmentDossier.assessment_id == assessment_id
+                    )
+                )
+            ).scalar_one_or_none()
+            if dossier:
+                docs = (dossier.inputs or {}).get("documents") or []
+                ids = [d["version_id"] for d in docs if d.get("version_id")]
+                version_ids = ids or None
+            else:
+                logger.warning(
+                    "assessment.prefill.dossier_missing",
+                    extra={"assessment_id": assessment_id, "system_id": system_id},
+                )
+                raise RuntimeError(
+                    f"Dossier missing for assessment {assessment_id} — cannot pin document versions"
+                )
+
         out = await run_assessment_prefill_pipeline(
             system_id,
             username,
             batch_callback=_on_batch,
             on_questionnaire_done=_on_questionnaire_done,
             on_classification_done=_on_classification_done,
+            version_ids=version_ids,
         )
         if out.classification_error is not None:
             logger.warning(
@@ -669,7 +709,7 @@ async def open_assessment(
     """
     async with SessionLocal() as session:
         row = await _get_system(session, system_id)
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, _current_user(request))
         existing = await _states_by_key(session, assessment.id)
         if existing:
             if assessment.llm_status in ("failed", "pending", "stub"):
@@ -704,26 +744,12 @@ async def open_assessment(
                     ai_explanation=None,
                 )
             )
-        # #366: freeze the assessment dossier (inputs/config/prompts) at start,
-        # atomically with seeding this cycle. Best-effort — a snapshot failure
-        # must not block starting the assessment. The savepoint is what makes it
-        # best-effort: without it a failed snapshot query (or a deferred INSERT
-        # violation surfacing at the outer commit) would abort the whole txn and
-        # still 500 /open. begin_nested() flushes the INSERT here, so any failure
-        # rolls back only the dossier and leaves the seeded question_states intact.
-        try:
-            async with session.begin_nested():
-                await create_dossier_in_session(session, row, assessment.id)
-                await session.flush()
-        except Exception as exc:  # noqa: BLE001
-            logger.error(
-                "assessment.dossier_create_failed",
-                extra={
-                    "system_id": system_id,
-                    "assessment_id": assessment.id,
-                    "error": str(exc),
-                },
-            )
+        # #366 / #469: freeze the assessment dossier (inputs/config/prompts) at start,
+        # atomically with seeding this cycle. The snapshot IS the pipeline input — if
+        # snapshotting fails the assessment cannot proceed (the prefill would have no
+        # pinned document set). Let this bubble as a plain error; the caller returns 500
+        # and assessment.llm_status is never set to "pending", so the next /open retries.
+        await create_dossier_in_session(session, row, assessment.id)
         assessment.llm_status = "pending"
         await session.commit()
         logger.info(
@@ -744,6 +770,107 @@ async def open_assessment(
         return await _build_state(session, row, _current_user(request), assessment)
 
 
+# -- position lookup (1-based, stable across a session) ----------------------
+_QUESTION_POSITION: dict[str, int] = {
+    key: i + 1 for i, key in enumerate(ASSESSMENT_QUESTION_KEYS)
+}
+
+
+@router.get(
+    "/systems/{system_id}/assessment/files",
+    response_model=list[AssessmentFileResponse],
+    dependencies=[Depends(require_permission(SYSTEMS_READ))],
+)
+async def get_assessment_files(
+    system_id: str,
+    assessment_id: str = Query(...),
+) -> list[AssessmentFileResponse]:
+    """Return the pinned document snapshot for an assessment cycle, with per-file
+    citation lists derived from AI-answer references.
+
+    The file list comes from ``assessment_dossiers.inputs.documents`` (frozen at
+    ``/open``). Citations are built by matching each question's ``ai_references``
+    against file basenames (case-insensitive) — no server-side resolution of
+    document IDs or page numbers.
+    """
+    async with SessionLocal() as session:
+        # Verify the system exists and the assessment belongs to it.
+        await _get_system(session, system_id)
+
+        dossier = (
+            await session.execute(
+                select(AssessmentDossier).where(
+                    AssessmentDossier.assessment_id == assessment_id,
+                    AssessmentDossier.ai_system_id == system_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if dossier is None:
+            return []
+
+        docs: list[dict] = (dossier.inputs or {}).get("documents") or []
+        if not docs:
+            return []
+
+        states = (
+            (
+                await session.execute(
+                    select(QuestionState).where(
+                        QuestionState.assessment_id == assessment_id,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    # Build citation lists: for each question with ai_references, match by filename
+    # basename against each doc.
+    file_citations: dict[str, list[AssessmentFileCitation]] = {
+        d["version_id"]: [] for d in docs if d.get("version_id")
+    }
+    for state in states:
+        refs = state.ai_references or []
+        if not refs:
+            continue
+        pos = _QUESTION_POSITION.get(state.question_key, 0)
+        for ref in refs:
+            if ref.get("sourceType") != "Document":
+                continue
+            source_name = (ref.get("source") or "").strip()
+            if not source_name:
+                continue
+            source_base = source_name.lower()
+            for doc in docs:
+                vid = doc.get("version_id")
+                if not vid:
+                    continue
+                doc_base = (doc.get("filename") or "").lower()
+                if doc_base == source_base or doc_base.endswith("/" + source_base):
+                    file_citations[vid].append(
+                        AssessmentFileCitation(
+                            question_key=state.question_key,
+                            question_position=pos,
+                            quote=ref.get("quote") or None,
+                            location=ref.get("location") or None,
+                        )
+                    )
+                    break  # each ref matches at most one file
+
+    return [
+        AssessmentFileResponse(
+            document_id=d.get("document_id", ""),
+            version_id=d.get("version_id", ""),
+            filename=d.get("filename", ""),
+            version_label=d.get("version_label"),
+            indexed_at=d.get("indexed_at"),
+            citations=file_citations.get(d.get("version_id", ""), []),
+        )
+        for d in docs
+        if d.get("version_id")
+    ]
+
+
 async def _build_state(
     session,
     row: AISystem,
@@ -754,7 +881,7 @@ async def _build_state(
     # specific (possibly historical/approved) assessment can be passed for a
     # read-only "View results" of that cycle.
     if assessment is None:
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user or "unknown")
     current = await _current_assessment(session, row.id)
     is_current = current is not None and current.id == assessment.id
     # A historical (non-current) cycle is always read-only; the live cycle uses
@@ -768,6 +895,25 @@ async def _build_state(
 
     conf = ConfidenceCounts()
     attention = 0
+    # For an ISSUED (CO-approved) cycle the owner's "View results" must show the CO's
+    # FINAL per-question answers, not the owner's submitted ones, so the questionnaire
+    # stays consistent with the issued classification (#498). ``co_draft_answers`` holds
+    # only the questions the CO actually changed; everything else keeps the owner/AI
+    # answer. Never applied while the cycle is still being reviewed (locked/returned) —
+    # the live CO review overlays its own session-local edits on the client.
+    co_issued_cycle = (frozen and assessment.tier is not None) or (
+        row.workflow_status == "approved"
+    )
+    co_final: dict[str, str] = {}
+    if co_issued_cycle:
+        for key, values in (assessment.co_draft_answers or {}).items():
+            if not values:
+                continue  # cleared override → keep the owner/AI answer
+            elif len(values) > 1 or QUESTION_TYPES.get(key) == "MULTISELECT":
+                co_final[key] = json.dumps(values)
+            else:
+                co_final[key] = values[0]
+
     questions: list[QuestionStateResponse] = []
     for q_key in ASSESSMENT_QUESTION_KEYS:
         st = states.get(q_key)
@@ -776,6 +922,10 @@ async def _build_state(
         ans = (st.answer if st and st.answer is not None else None) or _read_answer(
             row, answers, q_key
         )
+        # The CO's final override (issued cycle) wins over the owner's answer.
+        co_overridden = q_key in co_final
+        if co_overridden:
+            ans = co_final[q_key]
         if st is not None and st.confidence == "high":
             conf.high += 1
         elif st is not None and st.confidence == "medium":
@@ -811,6 +961,7 @@ async def _build_state(
                 ai_explanation=st.ai_explanation if st else None,
                 ai_original_answer=st.ai_original_answer if st else None,
                 llm_pending=llm_pending,
+                co_overridden=co_overridden,
             )
         )
 
@@ -852,6 +1003,31 @@ async def _build_state(
             seen.add(uname)
             contributor_refs.append(ContributorRef(username=uname))
 
+    # #482: while the live cycle is `returned`, surface the CO's most recent
+    # rejection note to the owner. Bounded to this cycle (created_at >= the
+    # assessment's start) so a stale note from a prior cycle never leaks through —
+    # SystemWorkflowStep is per-system, not per-cycle.
+    review_note = None
+    if not frozen and row.workflow_status == "returned":
+        step = (
+            await session.execute(
+                select(SystemWorkflowStep)
+                .where(
+                    SystemWorkflowStep.system_id == row.id,
+                    SystemWorkflowStep.step == "assessment_returned",
+                    SystemWorkflowStep.created_at >= assessment.created_at,
+                )
+                .order_by(SystemWorkflowStep.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if step and step.note:
+            review_note = ReviewNote(
+                note=step.note,
+                author=step.actor_username,
+                created_at=step.created_at,
+            )
+
     return AssessmentStateResponse(
         system_id=row.id,
         assessment_id=assessment.id,
@@ -879,6 +1055,17 @@ async def _build_state(
         prefill_pending=assessment.llm_status == "pending",
         prefill_failed=assessment.llm_status == "failed",
         prefill_stub=assessment.llm_status == "stub",
+        # #481 — the CO's persisted in-review answer overrides for this cycle, so the
+        # frontend can re-seed them after the reviewer leaves and returns.
+        co_draft_answers=assessment.co_draft_answers or {},
+        # #481 — the CO's covering comment from /issue (per-cycle), for the read-only
+        # "issued classification" view.
+        co_issued_note=assessment.co_issued_note,
+        # #498 — the CO's confirm progress for this cycle (drives sidebar
+        # Complete/Incomplete in CO review mode + the issue gate).
+        co_confirmed_keys=assessment.co_confirmed_keys or [],
+        # #482 — the CO's latest rejection note while the cycle is `returned`.
+        review_note=review_note,
     )
 
 
@@ -940,7 +1127,7 @@ async def save_answer(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         all_states = await _states_by_key(session, assessment.id)
         state = all_states.get(question_key)
         if not _may_edit(row, state, user):
@@ -1031,7 +1218,7 @@ async def confirm_question(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
         if state is None:
             raise HTTPException(404, "Question has no state; open the assessment first")
@@ -1081,7 +1268,7 @@ async def confirm_question(
                 manual_answers[key] = (
                     parsed if isinstance(parsed, list) else [st.answer]
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 manual_answers[key] = [st.answer]
     if manual_answers:
         try:
@@ -1120,7 +1307,7 @@ async def unconfirm_question(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
         if state is None:
             raise HTTPException(404, "Question has no state")
@@ -1205,7 +1392,7 @@ async def add_comment(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
         # Commenting follows the same edit right as the answer: owner any, an
         # assignee only their own question (mirrors can_edit / the UI gate).
@@ -1245,7 +1432,7 @@ async def delete_comment(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         result = await session.execute(
             select(QuestionComment).where(
                 QuestionComment.id == comment_id,
@@ -1285,7 +1472,7 @@ async def assign_question(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
         # Owner may reassign any; a current assignee may reassign their own.
         if not _may_edit(row, state, user):
@@ -1358,7 +1545,7 @@ async def unassign_question(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
         if not _may_edit(row, state, user):
             raise HTTPException(403, "Only the owner or current assignee may unassign")
@@ -1388,7 +1575,7 @@ async def finalize_assessment(
         row = await _get_system(session, system_id)
         if user != _system_owner(row):
             raise HTTPException(403, "Only the owner may finalize the assessment")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         states = await _states_by_key(session, assessment.id)
         # Build current answers to evaluate gating — same pattern as save_answer.
         _current_answers = _build_answers_dict(states, row)
@@ -1451,6 +1638,17 @@ async def submit_assessment(
                 note=body.note,
             )
         )
+        if assessment is not None:
+            log_audit_event(
+                session,
+                actor=user,
+                action="assessment.sent_for_review",
+                resource_type="assessment",
+                resource_id=assessment.id,
+                ai_system_id=system_id,
+                ai_system_name=row.name,
+                changes={"status": {"before": "draft", "after": "pending_review"}},
+            )
         await session.commit()
         assessment_id = assessment.id if assessment is not None else None
         row = await _get_system(session, system_id)
@@ -1486,6 +1684,48 @@ async def submit_assessment(
 
 
 # ── compliance officer: issue / reject (#348) ────────────────────────────────
+
+
+@router.put(
+    "/systems/{system_id}/assessment/co-answers",
+    response_model=AssessmentStateResponse,
+)
+async def save_co_draft_answers(
+    system_id: str,
+    body: CoDraftAnswersRequest,
+    request: Request,
+    _: str = Depends(require_permission(SYSTEMS_APPROVE)),
+):
+    """#481 — autosave the CO's in-review answer overrides for the current cycle.
+
+    Non-destructive: writes only ``Assessment.co_draft_answers`` (never
+    ``question_states.answer``), so the owner's submitted answers are untouched and
+    the CO's working selection survives leaving/returning the review. Only allowed
+    while the cycle is locked for CO review (``pending_review``)."""
+    user = _current_user(request)
+    async with SessionLocal() as session:
+        row = await _get_system(session, system_id)
+        if row.workflow_status != "pending_review":
+            raise HTTPException(
+                409,
+                f"Cannot save CO review answers from status '{row.workflow_status}' — "
+                "only while the assessment is submitted (locked) for review",
+            )
+        if row.compliance_officer_username and user != row.compliance_officer_username:
+            raise HTTPException(
+                403, "Only the assigned compliance officer may edit review answers"
+            )
+        assessment = await _current_assessment(session, system_id)
+        if assessment is None:
+            raise HTTPException(404, "No active assessment cycle")
+        assessment.co_draft_answers = body.answers
+        # #498 — persist the CO's confirm progress alongside the draft answers
+        # (filtered to known keys). Replaced wholesale — the client resends the full set.
+        _known = set(ASSESSMENT_QUESTION_KEYS)
+        assessment.co_confirmed_keys = [k for k in body.confirmed_keys if k in _known]
+        await session.commit()
+        row = await _get_system(session, system_id)
+        return await _build_state(session, row, user)
 
 
 def _notify_recipients(row: AISystem) -> list[str]:
@@ -1537,19 +1777,64 @@ async def issue_classification(
                 403, "Only the assigned compliance officer may issue the classification"
             )
 
+        # #498 — the CO must confirm every applicable (non-gated) question before
+        # issuing, mirroring the owner's submit gate. Gating is evaluated against the
+        # CO's effective review answers (owner-submitted answers overlaid with the
+        # CO's draft overrides) so a question the CO's edits gated out never blocks.
+        assessment = await _current_assessment(session, system_id)
+        if assessment is None:
+            raise HTTPException(404, "No active assessment cycle")
+        states = await _states_by_key(session, assessment.id)
+        effective = _build_answers_dict(states, row)
+        # #504 — the gate validates applicability against the PERSISTED CO draft
+        # (co_draft_answers), but the dossier records body.co_answers. If the client
+        # sends a different map (an edit that never autosaved), the audited decision
+        # and the gate would diverge — a late edit could newly unlock a question the
+        # gate never required confirming. Require the client to save first so the
+        # gate and the dossier read the same review revision.
+        if body.co_answers and body.co_answers != (assessment.co_draft_answers or {}):
+            raise HTTPException(
+                409,
+                "Save the current CO review answers before issuing the classification",
+            )
+        for key, values in (assessment.co_draft_answers or {}).items():
+            if not values:
+                effective[key] = None
+            elif len(values) > 1 or QUESTION_TYPES.get(key) == "MULTISELECT":
+                effective[key] = json.dumps(values)
+            else:
+                effective[key] = values[0]
+        gated = get_all_gated_question_ids(effective)
+        confirmed = set(assessment.co_confirmed_keys or [])
+        missing = [
+            k for k in ASSESSMENT_QUESTION_KEYS if k not in gated and k not in confirmed
+        ]
+        if missing:
+            raise HTTPException(
+                422,
+                "Confirm every question before issuing the classification — "
+                f"{len(missing)} still unconfirmed",
+            )
+
         row.tier = body.tier
         row.co_issued_transparency = bool(body.transparency)
         row.basis = f"Risk classification issued by compliance officer {user}."
         row.workflow_status = "approved"
         row.assignee_username = None
+        # #498: the CO may confirm/adjust the org role on the issue page. An explicit
+        # role wins over whatever the prefill solver resolved; when the CO sends none,
+        # the solver-resolved role on the row is kept.
+        if body.org_role:
+            row.org_role = body.org_role
         # org_role stays "pending" until an assessment resolves it (normally set by
         # the prefill classifier). If it never resolved — e.g. the classifier returned
-        # no role — fall back to the conservative EU AI Act default so a *completed*
-        # classification always carries a concrete role, never "pending", and still
-        # generates its governance chain below (provider = the broadest obligation set).
+        # no role, and the CO didn't set one either — fall back to the conservative
+        # EU AI Act default so a *completed* classification always carries a concrete
+        # role, never "pending", and still generates its governance chain below
+        # (provider = the broadest obligation set).
         if row.org_role == "pending":
             row.org_role = "provider"
-        assessment = await _current_assessment(session, system_id)
+        # `assessment` already loaded above for the confirm gate (non-None).
         if assessment is not None:
             assessment.status = "approved"
             assessment.confirmed_by = user
@@ -1565,6 +1850,9 @@ async def issue_classification(
             assessment.generates_synthetic_content = row.generates_synthetic_content
             assessment.assessment_sources = row.assessment_sources
             assessment.classification_rationale = row.classification_rationale
+            # #481 — snapshot the CO's covering comment on the cycle so the read-only
+            # issued view can show it (also in the workflow step + co_issued dossier).
+            assessment.co_issued_note = body.note
             # Generate the governance chain (obligations + requirements) for the
             # now-final tier, in THIS transaction so it is atomic with the approve:
             # created iff the commit succeeds, and never persisted on failure.
@@ -1612,7 +1900,26 @@ async def issue_classification(
             "assessment_sources": row.assessment_sources,
             "issued_by": user,
             "note": body.note,
+            # #481: the CO's per-question answer edits (deltas) that drove the
+            # resolver preview — recorded for audit traceability ("CO changed these
+            # answers → issued these labels"). Prefer the body (current client state);
+            # fall back to the persisted draft so the record is complete even if the
+            # client sent none. Empty dict when the CO made no edits.
+            "co_answers": body.co_answers
+            or (assessment.co_draft_answers if assessment else None)
+            or {},
         }
+        if assessment is not None:
+            log_audit_event(
+                session,
+                actor=user,
+                action="assessment.approved",
+                resource_type="assessment",
+                resource_id=assessment.id,
+                ai_system_id=system_id,
+                ai_system_name=system_name,
+                changes={"status": {"before": "pending_review", "after": "approved"}},
+            )
         await session.commit()
         row = await _get_system(session, system_id)
         state = await _build_state(session, row, user)
@@ -1701,6 +2008,13 @@ async def reject_assessment(
         assessment = await _current_assessment(session, system_id)
         if assessment is not None:
             assessment.status = "returned"
+            # #498 — a reject voids the CO's review of THIS submission. Clear the
+            # confirm progress and in-review answer overrides so the resubmitted
+            # answers must be freshly reviewed before issuing: otherwise the issue
+            # gate would still see the stale confirmations and pass without the CO
+            # re-reviewing the revised answers, and old overrides could mask them.
+            assessment.co_confirmed_keys = None
+            assessment.co_draft_answers = None
         session.add(
             SystemWorkflowStep(
                 id=new_id("SWS"),
@@ -1712,6 +2026,17 @@ async def reject_assessment(
             )
         )
         system_name = row.name
+        if assessment is not None:
+            log_audit_event(
+                session,
+                actor=user,
+                action="assessment.rejected",
+                resource_type="assessment",
+                resource_id=assessment.id,
+                ai_system_id=system_id,
+                ai_system_name=system_name,
+                changes={"status": {"before": "pending_review", "after": "returned"}},
+            )
         await session.commit()
         row = await _get_system(session, system_id)
         state = await _build_state(session, row, user)

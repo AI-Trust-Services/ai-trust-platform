@@ -41,8 +41,8 @@ from app.schemas.hierarchy_solver import LabelOverrides
 # PROHIBITED label via the SOCIAL_SCORING rule.
 #
 # Config rule (risk_role_classification_config.json):
-#   SOCIAL_SCORING -> {"questionId": "Prohibited_8", "operator": "IN",
-#                      "values": ["YES", "PARTIALLY"]}
+#   SOCIAL_SCORING -> {"questionId": "Prohibited_8", "operator": "EQUALS",
+#                      "value": "YES"}
 # so "YES" is a matching answer value.
 # ---------------------------------------------------------------------------
 

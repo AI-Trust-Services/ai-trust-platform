@@ -6,7 +6,7 @@ import type {
   RegisterSystemInput, IndexedDocument, AssessmentRow,
   ComplianceAssessment, AuditEventListResponse,
   AssessmentState, QuestionState, QuestionComment,
-  AdvisorAnswer, ResolveResponse, LabelOverrides,
+  AdvisorAnswer, AssessmentFile, ResolveResponse, LabelOverrides,
 } from "../types"
 
 const API_BASE = import.meta.env.VITE_REGISTRY_API_BASE;
@@ -196,7 +196,14 @@ export const api = {
   // Compliance Officer end view (#348).
   issueClassification: (
     systemId: string,
-    data: { tier: string; transparency: boolean; note?: string; confirmed: boolean; org_role?: string },
+    data: {
+      tier: string;
+      transparency: boolean;
+      note?: string;
+      confirmed: boolean;
+      org_role?: string;
+      co_answers?: Record<string, string[]>;
+    },
   ) =>
     request<AssessmentState>(`/systems/${encodeURIComponent(systemId)}/assessment/issue`, {
       method: "POST",
@@ -209,6 +216,23 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ note }),
     }),
+  // #481/#498 — autosave the CO's in-review answer overrides + confirm progress
+  // (non-destructive; never touches the owner's submitted answers). Only valid while
+  // the cycle is locked.
+  saveCoAnswers: (
+    systemId: string,
+    answers: Record<string, string[]>,
+    confirmedKeys: string[] = [],
+  ) =>
+    request<AssessmentState>(`/systems/${encodeURIComponent(systemId)}/assessment/co-answers`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ answers, confirmed_keys: confirmedKeys }),
+    }),
+  getAssessmentFiles: (systemId: string, assessmentId: string) =>
+    request<AssessmentFile[]>(
+      `/systems/${encodeURIComponent(systemId)}/assessment/files?assessment_id=${encodeURIComponent(assessmentId)}`,
+    ),
 
   // ── Model Cards ────────────────────────────────────────────────────────────
   getModels: () => request<ModelCard[]>("/model-cards?limit=200"),

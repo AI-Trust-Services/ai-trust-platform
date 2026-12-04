@@ -60,11 +60,13 @@ const router = createHashRouter([
         children: [
           { index: true, element: <AssessmentStartPage /> },
           { path: "q/:questionKey", element: <QuestionView /> },
+          // Read-only "issued classification" view for an approved cycle (#481).
+          { path: "issue", element: <CoIssueView /> },
         ],
       },
       {
         path: "systems/:id/hierarchy-test",
-        element: <HierarchySolverTester />,
+        element: <RequirePermission anyOf={SYSTEM_PERMS}><HierarchySolverTester /></RequirePermission>,
       },
       {
         path: "models",

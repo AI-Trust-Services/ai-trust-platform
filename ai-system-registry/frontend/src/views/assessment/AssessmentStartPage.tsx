@@ -1,15 +1,17 @@
 import { useNavigate, useParams } from "react-router";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2, Undo2 } from "lucide-react";
 import { useAssessment } from "./AssessmentApp";
 import { ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
 import { usePermissions } from "../../hooks/usePermissions";
 import { isGated } from "../../config/aiQuestionnaire";
 import { SolverPanel } from "./SolverPanel";
+import { cn } from "@/lib/utils";
 
 export default function AssessmentStartPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { state, basePath, solverResult } = useAssessment();
+  const { state, basePath, solverResult, coAllConfirmed } = useAssessment();
+  const issued = state.workflow_status === "approved";
   const { can } = usePermissions();
   const counts = state.confidence_counts;
   const total = counts.high + counts.medium + counts.low || 1;
@@ -38,6 +40,21 @@ export default function AssessmentStartPage() {
         preliminary risk classification, then review and confirm each AI-proposed answer before submitting.
       </p>
 
+      {state.review_note && (
+        <div className="mt-4 rounded-xl border border-[#d14343]/40 bg-[#fef2f2] px-5 py-4">
+          <div className="flex items-start gap-3">
+            <Undo2 className="mt-0.5 size-5 shrink-0 text-[#d14343]" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[#991b1b]">Returned by Compliance Officer</p>
+              <p className="mt-0.5 text-xs text-[#991b1b]/80">
+                {state.review_note.author} · {new Date(state.review_note.created_at).toLocaleString()}
+              </p>
+              <p className="mt-2 whitespace-pre-wrap text-sm text-foreground">{state.review_note.note}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {state.prefill_pending && (
         <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#e0a008]/40 bg-[#fffbeb] px-5 py-3 text-sm text-[#854d0e]">
           <Loader2 className="size-4 shrink-0 animate-spin" />
@@ -46,7 +63,63 @@ export default function AssessmentStartPage() {
       )}
 
       <div className="mt-6">
-        <SolverPanel solverResult={solverResult} pending={state.prefill_pending} />
+        {issued ? (
+          <div className="rounded-xl border border-border bg-card p-6">
+            <h2 className="mt-4 text-lg font-bold">
+              Risk Classification:{" "}
+              <span className="text-[#1147E9]">
+                {state.tier.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+              </span>
+            </h2>
+            <div className="mt-3 grid grid-cols-4 gap-2">
+              {["minimal", "high", "prohibited"].slice(0, 1).map((key) => (
+                <div
+                  key={key}
+                  className={
+                    "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                    (state.tier === "minimal"
+                      ? "border-[#1147E9] font-semibold text-[#1147E9]"
+                      : "border-border text-muted-foreground")
+                  }
+                >
+                  Minimal or no risk
+                </div>
+              ))}
+              <div
+                className={
+                  "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                  (state.transparency
+                    ? "border-[#d97706] font-semibold text-[#d97706]"
+                    : "border-border text-muted-foreground")
+                }
+              >
+                Transparency obligations
+              </div>
+              <div
+                className={
+                  "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                  (state.tier === "high"
+                    ? "border-[#1147E9] font-semibold text-[#1147E9]"
+                    : "border-border text-muted-foreground")
+                }
+              >
+                High-risk
+              </div>
+              <div
+                className={
+                  "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                  (state.tier === "prohibited"
+                    ? "border-[#1147E9] font-semibold text-[#1147E9]"
+                    : "border-border text-muted-foreground")
+                }
+              >
+                Prohibited practice
+              </div>
+            </div>
+          </div>
+        ) : (
+          <SolverPanel solverResult={solverResult} />
+        )}
       </div>
 
       <div className="mt-6 rounded-xl border border-border bg-card p-6">
@@ -108,9 +181,24 @@ export default function AssessmentStartPage() {
         {canIssue && (
           <button
             onClick={() => navigate(`/systems/${id}/assessment/issue`)}
-            className="rounded-md border border-[#1147E9] px-5 py-2.5 text-sm font-semibold text-[#1147E9] hover:bg-[#eef3ff]"
+            disabled={!coAllConfirmed}
+            title={coAllConfirmed ? undefined : "Confirm every question before issuing"}
+            className={cn(
+              "rounded-md border px-5 py-2.5 text-sm font-semibold",
+              coAllConfirmed
+                ? "border-[#1147E9] text-[#1147E9] hover:bg-[#eef3ff]"
+                : "cursor-not-allowed border-[#9db4f5] text-[#9db4f5]",
+            )}
           >
             Issue a Risk Classification
+          </button>
+        )}
+        {state.status_label === "approved" && (
+          <button
+            onClick={() => navigate(`${basePath}/issue`)}
+            className="rounded-md border border-[#1147E9] px-5 py-2.5 text-sm font-semibold text-[#1147E9] hover:bg-[#eef3ff]"
+          >
+            View issued classification
           </button>
         )}
         <span className="text-sm text-muted-foreground">You may review the assessment in any order.</span>

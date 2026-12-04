@@ -135,6 +135,15 @@ async def create_assessment(
                 status="questionnaire_pending",
             )
             session.add(row)
+            log_audit_event(
+                session,
+                actor=current_user,
+                action="assessment.created",
+                resource_type="assessment",
+                resource_id=row.id,
+                ai_system_id=body.ai_system_id,
+                ai_system_name=system.name,
+            )
             await session.commit()
             await session.refresh(row)
             logger.info(
@@ -205,7 +214,9 @@ async def create_assessment(
     response_model=AssessmentResponse,
     dependencies=[Depends(require_permission(SYSTEMS_WRITE))],
 )
-async def advance_from_classification(assessment_id: str) -> AssessmentResponse:
+async def advance_from_classification(
+    assessment_id: str, request: Request
+) -> AssessmentResponse:
     """Called after risk classification sets the system tier.
 
     Generates obligations + requirements for the now-known tier, then advances
@@ -258,6 +269,20 @@ async def advance_from_classification(assessment_id: str) -> AssessmentResponse:
         # diverge on failure.
         system.workflow_status = "pending_review"
 
+        current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
+        log_audit_event(
+            session,
+            actor=current_user,
+            action="assessment.sent_for_review",
+            resource_type="assessment",
+            resource_id=assessment_id,
+            ai_system_id=row.ai_system_id,
+            ai_system_name=system.name,
+            changes={
+                "status": {"before": "questionnaire_pending", "after": "pending_review"}
+            },
+        )
+
         await session.commit()
         await session.refresh(row)
 
@@ -277,7 +302,7 @@ async def advance_from_classification(assessment_id: str) -> AssessmentResponse:
     response_model=AssessmentResponse,
     dependencies=[Depends(require_permission(ASSESSMENTS_WRITE))],
 )
-async def reopen_assessment(assessment_id: str) -> AssessmentResponse:
+async def reopen_assessment(assessment_id: str, request: Request) -> AssessmentResponse:
     """Revert a pending_review assessment back to questionnaire_pending.
 
     Called by the compliance officer's reject / request-info actions (via the
@@ -304,6 +329,26 @@ async def reopen_assessment(assessment_id: str) -> AssessmentResponse:
 
         row.status = "questionnaire_pending"
         row.updated_at = datetime.now(timezone.utc)
+
+        system = (
+            await session.execute(
+                select(AISystem).where(AISystem.id == row.ai_system_id)
+            )
+        ).scalar_one_or_none()
+
+        current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
+        log_audit_event(
+            session,
+            actor=current_user,
+            action="assessment.rejected",
+            resource_type="assessment",
+            resource_id=assessment_id,
+            ai_system_id=row.ai_system_id,
+            ai_system_name=system.name if system else "",
+            changes={
+                "status": {"before": "pending_review", "after": "questionnaire_pending"}
+            },
+        )
 
         await session.commit()
         await session.refresh(row)

@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_trust_persistence.database import engine
+from ai_trust_persistence.models import AISystem, AuditEvent, Obligation
 from tests.e2e.conftest import (
+    _test_engine,
     create_assessment,
     create_obligation,
     create_requirement,
@@ -450,9 +455,6 @@ async def test_generated_obligations_carry_cluster_id(
 ):
     # cluster_id is internal (not exposed in the API) but must be persisted so
     # carry-forward and control generation key off it.
-    from ai_trust_persistence.models import Obligation
-    from sqlalchemy import select
-
     system = await create_system(tier="high")
     ass = await create_assessment(client, system["id"])
     rows = (
@@ -796,12 +798,6 @@ async def test_requirement_owner_carried_forward_from_prior(client: httpx.AsyncC
 
 async def _set_system_tier(system_id: str, tier: str) -> None:
     """Directly set a system's tier (simulates risk classification completing)."""
-    from ai_trust_persistence.models import AISystem
-    from sqlalchemy import update
-    from sqlalchemy.ext.asyncio import AsyncSession
-
-    from tests.e2e.conftest import _test_engine
-
     async with AsyncSession(_test_engine) as session:
         await session.execute(
             update(AISystem).where(AISystem.id == system_id).values(tier=tier)
@@ -856,3 +852,77 @@ async def test_advance_from_classification_is_idempotent_after_reopen(
     req2 = (await client.get(f"/v1/requirements?ai_system_id={system['id']}")).json()
     assert len(obs2) == len(obs1)
     assert len(req2) == len(req1)
+
+
+# ---------------------------------------------------------------------------
+# Audit events
+# ---------------------------------------------------------------------------
+
+
+async def _get_audit_events(assessment_id: str) -> list[dict]:
+    async with AsyncSession(_test_engine) as session:
+        rows = (
+            (
+                await session.execute(
+                    select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return [
+            {
+                "action": r.action,
+                "actor": r.actor_username,
+                "ai_system_id": r.ai_system_id,
+            }
+            for r in rows
+        ]
+
+
+async def test_create_assessment_pending_tier_emits_audit_event(
+    client: httpx.AsyncClient,
+):
+    system = await create_system(tier="pending")
+    ass = await create_assessment(client, system["id"])
+    assert ass["status"] == "questionnaire_pending"
+
+    events = await _get_audit_events(ass["id"])
+    assert any(
+        e["action"] == "assessment.created" and e["ai_system_id"] == system["id"]
+        for e in events
+    )
+
+
+async def test_advance_from_classification_emits_audit_event(client: httpx.AsyncClient):
+    system = await create_system(tier="pending")
+    ass = await create_assessment(client, system["id"])
+    await _set_system_tier(system["id"], "high")
+
+    r = await client.post(f"/v1/assessments/{ass['id']}/advance-from-classification")
+    assert r.status_code == 200, r.text
+
+    events = await _get_audit_events(ass["id"])
+    assert any(
+        e["action"] == "assessment.sent_for_review"
+        and e["ai_system_id"] == system["id"]
+        for e in events
+    )
+
+
+async def test_reopen_assessment_emits_assessment_rejected_audit_event(
+    client: httpx.AsyncClient,
+):
+    system = await create_system(tier="pending")
+    ass = await create_assessment(client, system["id"])
+    await _set_system_tier(system["id"], "high")
+
+    await client.post(f"/v1/assessments/{ass['id']}/advance-from-classification")
+    r = await client.post(f"/v1/assessments/{ass['id']}/reopen")
+    assert r.status_code == 200, r.text
+
+    events = await _get_audit_events(ass["id"])
+    assert any(
+        e["action"] == "assessment.rejected" and e["ai_system_id"] == system["id"]
+        for e in events
+    )

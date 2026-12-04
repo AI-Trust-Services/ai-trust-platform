@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ChevronLeft, Loader2, Lock, MoreVertical, Users, SignalHigh, SignalMedium, SignalLow, Trash2 } from "lucide-react";
+import { ChevronLeft, Loader2, Lock, MoreVertical, Users, SignalHigh, SignalMedium, SignalLow, Trash2, Check } from "lucide-react";
 import type { ConfidenceLevel, QuestionComment, QuestionState } from "../../types";
 import { api } from "../../api/client";
 import { usePermissions } from "../../hooks/usePermissions";
@@ -12,6 +12,7 @@ import {
   isPredefined,
   isMultiselect,
   isGated,
+  withCoOverrides,
 } from "../../config/aiQuestionnaire";
 import {
   Dialog,
@@ -74,7 +75,7 @@ function ConfidenceIndicator({
 export default function QuestionView() {
   const { id, questionKey } = useParams();
   const navigate = useNavigate();
-  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult } = useAssessment();
+  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm } = useAssessment();
 
   // Trigger the lazy user-map fetch on first QuestionView mount. AssessmentApp
   // guards with a ref so this is a no-op on every subsequent question navigation.
@@ -101,8 +102,10 @@ export default function QuestionView() {
   const idx = questionKey ? ORDERED_QUESTION_KEYS.indexOf(questionKey) : -1;
   // Skip gated questions when navigating prev/next so the user never lands on
   // a locked placeholder after confirming or pressing the navigation buttons.
-  const currentAnswersForNav: Record<string, string | null> = Object.fromEntries(
-    state.questions.map((q) => [q.question_key, q.answer ?? null]),
+  // CO overrides are overlaid so the CO's edits open/close dependent questions (#481).
+  const currentAnswersForNav: Record<string, string | null> = withCoOverrides(
+    Object.fromEntries(state.questions.map((q) => [q.question_key, q.answer ?? null])),
+    coOverrides,
   );
   const prevKey =
     idx > 0
@@ -117,6 +120,11 @@ export default function QuestionView() {
       : null;
 
   const changedFromAi = qState?.answer_source === "manual";
+  // #498 — on an approved cycle the backend overlays the compliance officer's FINAL
+  // per-question answer onto `answer`, flagged here. The owner's read-only "View
+  // results" then shows the issued answer (consistent with the issued classification),
+  // labelled as the CO's, not "Pre-filled AI answer".
+  const coOverridden = qState?.co_overridden ?? false;
   // The compliance reviewer is any user with systems:approve. This mirrors the
   // branch in AssessmentApp (line ~108) which checks can("systems:approve") first,
   // before can("systems:write") — the CO role actually holds both, so the
@@ -126,6 +134,33 @@ export default function QuestionView() {
   // (no systems:approve) instead greys the indicator out once the AI answer is
   // overridden.
   const isComplianceReviewer = can("systems:approve");
+  // #481 — CO per-question review/edit mode: the compliance reviewer, on the LIVE
+  // submitted (locked) cycle, may adjust answers without the assessment being
+  // `editable` for the owner. Historical ("View results") cycles stay read-only.
+  const isHistoricalView = basePath.includes("/assessment/view/");
+  // Only the ASSIGNED compliance officer may edit in review; any other approver
+  // falls through to the read-only reviewer view. Mirrors the backend 403 on
+  // /co-answers, /issue and /reject (assessment.py) — without this the UI would
+  // show local edits/confirmations that /co-answers then rejects with 403 (#504).
+  const coReviewMode =
+    isComplianceReviewer &&
+    !isHistoricalView &&
+    state.status_label === "locked" &&
+    (!state.compliance_officer_username ||
+      state.compliance_officer_username === currentUser);
+  // #481 — a question that is visible ONLY because of the CO's override was GATED
+  // under the owner's originally-submitted answers: the owner never answered it (it
+  // was locked during their fill), so its stored answer is leftover AI prefill, not a
+  // real choice. Present such a question fresh for the CO — no default selection, no
+  // owner/AI provenance — the CO is the first to actually answer it. Derived from the
+  // owner's base answers only (not CO overrides), so it is stable per question.
+  const freshlyUnlockedForCo =
+    coReviewMode &&
+    !!questionKey &&
+    isGated(
+      questionKey,
+      Object.fromEntries(state.questions.map((q) => [q.question_key, q.answer ?? null])),
+    );
   // Provenance line under the input. `answer_source` is seeded "ai_prefilled" for
   // EVERY question at /open, so it alone does not mean the AI answered this one —
   // an unanswered question would otherwise claim "Pre-filled AI answer" (#383).
@@ -135,18 +170,20 @@ export default function QuestionView() {
   // "ai_prefilled" (no change-gate), but is NOT a pre-fill — only a concrete AI
   // answer (confidence set) is "Pre-filled AI answer"; anything else the user
   // typed is "Manual entry".
-  const answerSourceLabel = changedFromAi
-    ? "Manual entry"
-    : qState?.answer === "NOT_ENOUGH_INFORMATION" ||
-        qState?.answer === '["NOT_ENOUGH_INFORMATION"]'
-      ? "AI found no supporting evidence"
-      : qState?.answer === "CONFLICT" || qState?.answer === '["CONFLICT"]'
-        ? "AI found conflicting evidence"
-        : !qState?.answer
-          ? "Not answered by AI"
-          : qState?.confidence
-            ? "Pre-filled AI answer"
-            : "Manual entry";
+  const answerSourceLabel = coOverridden
+    ? "Adjusted by Compliance Officer"
+    : changedFromAi
+      ? "Manual entry"
+      : qState?.answer === "NOT_ENOUGH_INFORMATION" ||
+          qState?.answer === '["NOT_ENOUGH_INFORMATION"]'
+        ? "AI found no supporting evidence"
+        : qState?.answer === "CONFLICT" || qState?.answer === '["CONFLICT"]'
+          ? "AI found conflicting evidence"
+          : !qState?.answer
+            ? "Not answered by AI"
+            : qState?.confidence
+              ? "Pre-filled AI answer"
+              : "Manual entry";
   // Whether a comment that SATISFIES the backend change-gate exists — i.e. one
   // recorded at/after the last answer change. Backend-computed (mirrors the
   // confirm gate) so a stale pre-change comment doesn't enable a confirm the
@@ -164,8 +201,19 @@ export default function QuestionView() {
     busy || !canEdit || (changedFromAi && !hasQualifyingComment);
 
   useEffect(() => {
-    setAnswer(qState?.answer ?? "");
-  }, [qState?.answer, questionKey]);
+    // In CO review mode a persisted override (e.g. an edited DESCRIPTIVE answer)
+    // must win over the owner's submitted answer — otherwise returning to the
+    // question shows the owner's text and blurring overwrites the saved CO draft
+    // (#481). A CO-freshly-unlocked question has no real stored answer → blank.
+    const override = coReviewMode && questionKey ? coOverrides[questionKey] : undefined;
+    setAnswer(
+      override
+        ? (override[0] ?? "")
+        : freshlyUnlockedForCo
+          ? ""
+          : (qState?.answer ?? ""),
+    );
+  }, [qState?.answer, questionKey, freshlyUnlockedForCo, coReviewMode, coOverrides]);
 
   useEffect(() => {
     if (!id || !questionKey) return;
@@ -270,14 +318,26 @@ export default function QuestionView() {
     if (nextKey && id) navigate(`${basePath}/q/${nextKey}`);
   };
 
+  // #498 — CO per-question confirm. Records the CO's confirmation (persisted + re-
+  // solves so the preliminary classification updates), then advances like the owner's
+  // confirm. The CO may confirm the AI/owner answer unchanged.
+  const coConfirm = () => {
+    if (!questionKey) return;
+    toggleCoConfirm(questionKey, true);
+    if (nextKey) navigate(`${basePath}/q/${nextKey}`);
+  };
+  const coConfirmedThis = !!questionKey && coConfirmed.includes(questionKey);
+
   if (!def || !questionKey) {
     return <div className="p-8 text-sm text-muted-foreground">Unknown question.</div>;
   }
 
   // Build a flat answers map from the loaded assessment state so isGated() can
-  // evaluate the full dependency chain without additional API calls.
-  const currentAnswers: Record<string, string | null> = Object.fromEntries(
-    state.questions.map((q) => [q.question_key, q.answer ?? null]),
+  // evaluate the full dependency chain without additional API calls. CO overrides
+  // are overlaid so a CO edit to a gating question unlocks/locks its dependents (#481).
+  const currentAnswers: Record<string, string | null> = withCoOverrides(
+    Object.fromEntries(state.questions.map((q) => [q.question_key, q.answer ?? null])),
+    coOverrides,
   );
 
   if (isGated(questionKey, currentAnswers)) {
@@ -365,6 +425,53 @@ export default function QuestionView() {
     return raw;
   };
 
+  // #481 — value arrays used by the CO review mode: parse a raw stored answer
+  // (PREDEFINED value / MULTISELECT JSON array / DESCRIPTIVE text) into a value list.
+  const parseAnswerValues = (raw: string | null | undefined): string[] => {
+    if (!raw) return [];
+    if (isMultiselect(def)) {
+      try {
+        const a = JSON.parse(raw) as string[];
+        return Array.isArray(a) ? a : [raw];
+      } catch {
+        return [raw];
+      }
+    }
+    return [raw];
+  };
+  // For a CO-freshly-unlocked question there is no owner answer and the AI prefill
+  // was produced outside the gating context, so treat both as empty — no
+  // pre-selection, no provenance markers (#481).
+  const ownerValues = freshlyUnlockedForCo ? [] : parseAnswerValues(qState?.answer);
+  const aiValues = freshlyUnlockedForCo ? [] : parseAnswerValues(qState?.ai_original_answer);
+  // The CO's working value = their override if set, else the owner's submitted answer.
+  const coValue = coOverrides[questionKey] ?? ownerValues;
+  // #498 — whether the CO has a REAL answer to confirm. "Not enough information" /
+  // "Conflict" / empty are not real answers: the CO must pick something before
+  // confirming, otherwise a confirm would persist nothing meaningful. For DESCRIPTIVE
+  // the live textarea value (`answer`) is the source; for PREDEFINED/MULTISELECT the
+  // selected option value(s).
+  const _isRealVal = (v: string | undefined | null): boolean =>
+    !!v && v !== "NOT_ENOUGH_INFORMATION" && v !== "CONFLICT";
+  const coHasAnswer = isMultiselect(def)
+    ? coValue.some(_isRealVal)
+    : isPredefined(def)
+      ? _isRealVal(coValue[0])
+      : _isRealVal(answer.trim() || null);
+  // Per-option provenance markers (CO review mode): literal "AI" / "Owner" pills (not
+  // the owner's name/initials — #498) so the CO sees which source proposed an option.
+  const ProvenancePill = ({ label }: { label: string }) => (
+    <span className="rounded-full bg-[#eaecee] px-2 py-0.5 text-[10px] font-medium text-[#556b82]">
+      {label}
+    </span>
+  );
+  const sourceMarkers = (val: string) => (
+    <span className="ml-2 inline-flex items-center gap-1">
+      {aiValues.includes(val) && <ProvenancePill label="AI" />}
+      {ownerValues.includes(val) && <ProvenancePill label="Owner" />}
+    </span>
+  );
+
   return (
     <div className="mx-auto max-w-3xl px-8 py-8">
       <div className="rounded-xl border border-border bg-card p-6">
@@ -435,7 +542,26 @@ export default function QuestionView() {
               block on ai_original_answer avoids a misleading "AI suggested answer /
               Not answered by AI" card when the owner manually filled a question the
               AI skipped (answer_source flips to manual even with no AI original). */}
-        {!changedFromAi ? (
+        {coReviewMode ? (
+          <div className="mt-3">
+            <ConfidenceIndicator
+              level={qState?.confidence ?? null}
+              references={qState?.ai_references?.length ?? 0}
+              onClick={() => setConfModalOpen(true)}
+            />
+          </div>
+        ) : coOverridden ? (
+          <div className="mt-3 opacity-60">
+            <ConfidenceIndicator
+              level={qState?.confidence ?? null}
+              references={qState?.ai_references?.length ?? 0}
+              onClick={() => setConfModalOpen(true)}
+            />
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Applies to the AI&rsquo;s suggested answer, not the Compliance Officer&rsquo;s final answer.
+            </p>
+          </div>
+        ) : !changedFromAi ? (
           <div className="mt-3">
             <ConfidenceIndicator
               level={qState?.confidence ?? null}
@@ -476,8 +602,72 @@ export default function QuestionView() {
         )}
 
         <div className="mt-5 space-y-2">
-          {isPredefined(def) ? (
-            def.allowedAnswers.map((opt) => (
+          {coReviewMode ? (
+            <>
+              {isPredefined(def) ? (
+                def.allowedAnswers.filter((opt) => opt !== "NOT_APPLICABLE").map((opt) => (
+                  <label key={opt} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name={questionKey}
+                      checked={coValue[0] === opt}
+                      onChange={() => setCoOverride(questionKey, [opt])}
+                    />
+                    <span>{optionLabel(opt)}</span>
+                    {sourceMarkers(opt)}
+                  </label>
+                ))
+              ) : isMultiselect(def) ? (
+                def.allowedAnswers.map((opt) => (
+                  <label key={opt.value} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={coValue.includes(opt.value)}
+                      onChange={() => {
+                        const next = coValue.includes(opt.value)
+                          ? coValue.filter((v) => v !== opt.value)
+                          : [...coValue, opt.value];
+                        setCoOverride(questionKey, next);
+                      }}
+                    />
+                    <span>{opt.label}</span>
+                    {sourceMarkers(opt.value)}
+                  </label>
+                ))
+              ) : (
+                <div className="space-y-2">
+                  {!freshlyUnlockedForCo && (
+                    <div className="flex flex-col gap-2 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-2">
+                        <ProvenancePill label="AI" />
+                        <span>{formatAnswerForDisplay(qState?.ai_original_answer ?? null)}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <ProvenancePill label="Owner" />
+                        <span>{formatAnswerForDisplay(qState?.answer ?? null)}</span>
+                      </div>
+                    </div>
+                  )}
+                  <textarea
+                    className="min-h-24 w-full rounded-md border border-border p-3 text-sm"
+                    value={answer === "NOT_ENOUGH_INFORMATION" ? "" : answer}
+                    onChange={(e) => setAnswer(e.target.value)}
+                    onBlur={() => {
+                      // Only persist when the text actually changed from the
+                      // current effective CO answer — setCoOverride clears this
+                      // question's confirmation, so blurring an unchanged textarea
+                      // must NOT reset an already-confirmed review (#504).
+                      if (answer !== (coValue[0] ?? "")) {
+                        setCoOverride(questionKey, [answer]);
+                      }
+                    }}
+                    placeholder="Enter your answer"
+                  />
+                </div>
+              )}
+            </>
+          ) : isPredefined(def) ? (
+            def.allowedAnswers.filter((opt) => opt !== "NOT_APPLICABLE").map((opt) => (
               <label key={opt} className="flex cursor-pointer items-center gap-2 text-sm">
                 <input
                   type="radio"
@@ -518,7 +708,7 @@ export default function QuestionView() {
               placeholder="Enter your answer"
             />
           )}
-          <p className="text-xs text-muted-foreground">{answerSourceLabel}</p>
+          {!coReviewMode && <p className="text-xs text-muted-foreground">{answerSourceLabel}</p>}
         </div>
 
         {changedFromAi && !hasQualifyingComment && canEdit && (
@@ -598,16 +788,37 @@ export default function QuestionView() {
           >
             Next
           </button>
-          <button
-            onClick={onConfirm}
-            disabled={confirmDisabled}
-            className={cn(
-              "rounded-md px-4 py-1.5 text-sm font-semibold text-white",
-              confirmDisabled ? "cursor-not-allowed bg-[#9db4f5]" : "bg-[#1147E9] hover:bg-[#0d39c4]",
-            )}
-          >
-            Confirm
-          </button>
+          {coReviewMode ? (
+            <button
+              onClick={coConfirm}
+              disabled={!coConfirmedThis && !coHasAnswer}
+              title={
+                !coConfirmedThis && !coHasAnswer ? "Select an answer before confirming" : undefined
+              }
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md px-4 py-1.5 text-sm font-semibold",
+                coConfirmedThis
+                  ? "border border-[#1a9d5c] text-[#1a5c35] hover:bg-[#f0fdf4]"
+                  : !coHasAnswer
+                    ? "cursor-not-allowed bg-[#9db4f5] text-white"
+                    : "bg-[#1147E9] text-white hover:bg-[#0d39c4]",
+              )}
+            >
+              {coConfirmedThis && <Check className="size-4" />}
+              {coConfirmedThis ? "Confirmed" : "Confirm"}
+            </button>
+          ) : (
+            <button
+              onClick={onConfirm}
+              disabled={confirmDisabled}
+              className={cn(
+                "rounded-md px-4 py-1.5 text-sm font-semibold text-white",
+                confirmDisabled ? "cursor-not-allowed bg-[#9db4f5]" : "bg-[#1147E9] hover:bg-[#0d39c4]",
+              )}
+            >
+              Confirm
+            </button>
+          )}
         </div>
       </div>
 
