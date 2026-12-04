@@ -25,6 +25,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 const SEV_CLASS: Record<string, string> = {
   error: "bg-[#fde8e8] text-[#8b0000]",
   warning: "bg-[#fff3c4] text-[#7a5900]",
+  info: "bg-muted text-muted-foreground",
 };
 
 export function AlertRules({ rules, onRefresh }: Props) {
