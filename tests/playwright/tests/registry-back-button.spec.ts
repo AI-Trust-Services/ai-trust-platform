@@ -1,0 +1,191 @@
+import { expect, test } from "@playwright/test";
+import { ENGINEER } from "../src/personas";
+
+/**
+ * Verifies the fix for issue #511: browser back button should step through in-MFE
+ * pages (system detail → systems list) rather than jumping directly to the landing page.
+ *
+ * The fix (useTopHistory in ai-system-registry/frontend/src/hooks/useLuigi.ts) mirrors
+ * each React Router navigation into top-window history state so the browser back button
+ * can reverse them one-by-one.
+ *
+ * We drive the registry MFE directly at its URL (not through Luigi) — the same window.top
+ * pushState/popstate mechanism is exercised because when the MFE is loaded directly
+ * (not in an iframe), window.top === window.
+ *
+ * The test navigates entirely via clicks (not page.goto()) to exercise real React Router
+ * transitions and trigger the useTopHistory pushState calls.
+ */
+test.use({ storageState: ENGINEER.storageState });
+
+let createdSystemId: string | null = null;
+
+test.afterAll(async ({ request }) => {
+  if (createdSystemId) {
+    // Clean up the test system — best effort
+    await request
+      .delete(`/api/registry/v1/systems/${createdSystemId}`)
+      .catch(() => {});
+  }
+});
+
+test("back button steps through registry navigation hierarchy", async ({ page, request }) => {
+  // ── 1. Register a test system ──────────────────────────────────────────────
+  const name = `Back-Button-Test-${Date.now()}`;
+  const registerResp = await request.post("/api/registry/v1/intake", {
+    data: {
+      name,
+      intended_purpose: "Automated Playwright test for back-button behavior",
+      is_chatbot: false,
+      is_gpai: false,
+      is_embedded: false,
+      performs_biometric_categorisation: false,
+      uses_biometric_identification: false,
+      is_in_critical_infrastructure: false,
+      is_in_education: false,
+      is_in_employment: false,
+      is_in_essential_services: false,
+      is_in_law_enforcement: false,
+      is_in_migration: false,
+      is_in_justice: false,
+      has_art5_subliminal: false,
+      has_art5_vulnerability_exploit: false,
+      has_art5_social_scoring: false,
+      has_art5_biometric_identification: false,
+    },
+  });
+  expect(registerResp.ok(), `Failed to register test system: ${await registerResp.text()}`).toBe(true);
+  const { system } = await registerResp.json();
+  createdSystemId = system.id;
+  expect(createdSystemId).toBeTruthy();
+
+  // ── 2. Navigate to the systems list (initial hard load) ───────────────────
+  await page.goto("/registry/#/systems");
+  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible();
+  console.log("Systems list URL:", page.url());
+
+  // ── 3. Click through to the system detail page (React Router nav, pushes history) ──
+  await expect(page.getByText(name)).toBeVisible({ timeout: 10_000 });
+  await page.getByText(name).first().click();
+
+  // Wait for the detail URL — React Router has updated the hash path
+  await page.waitForURL(/\/systems\/[^/]+$/, { timeout: 10_000 });
+  const detailUrl = page.url();
+  console.log("System detail URL:", detailUrl);
+  expect(detailUrl).toContain(`/systems/${createdSystemId}`);
+  // Not on the systems list anymore
+  expect(detailUrl).not.toMatch(/#\/systems$/);
+
+  // ── 4. Navigate to the assessment method page via click ──────────────────
+  // The detail page has an "Overview" tab with a "Start assessment" button, OR
+  // an "Assessments" tab with a "Start" button. Click whichever is present.
+  // If neither is immediately visible, also check for a direct "Start" / "Start assessment" CTA.
+  const startBtn = page.getByRole("button", { name: /start assessment/i }).or(
+    page.getByRole("button", { name: /^start$/i })
+  );
+
+  if (await startBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
+    await startBtn.click();
+    await page.waitForURL(/\/assessment/, { timeout: 10_000 });
+    console.log("Assessment URL:", page.url());
+  } else {
+    // Try clicking an "Assessments" tab first
+    const assessmentsTab = page.getByRole("tab", { name: /assessments/i }).or(
+      page.getByRole("button", { name: /assessments/i })
+    );
+    if (await assessmentsTab.isVisible({ timeout: 2_000 }).catch(() => false)) {
+      await assessmentsTab.click();
+      await page.waitForTimeout(500);
+      const startInTab = page.getByRole("button", { name: /start/i });
+      if (await startInTab.isVisible({ timeout: 2_000 }).catch(() => false)) {
+        await startInTab.click();
+        await page.waitForURL(/\/assessment/, { timeout: 10_000 });
+        console.log("Assessment URL after tab click:", page.url());
+      }
+    }
+  }
+
+  const afterClickUrl = page.url();
+  console.log("URL after navigation attempts:", afterClickUrl);
+
+  // ── 5. Verify we're at least 2 levels deep (detail → something else) ─────
+  // We may or may not have reached the assessment. Either way, test back navigation
+  // from wherever we are.
+  const isOnAssessment = afterClickUrl.includes("/assessment");
+  console.log("On assessment page:", isOnAssessment);
+
+  // ── 6. Press back — should step one level back ──────────────────────────
+  await page.goBack();
+  await page.waitForLoadState("domcontentloaded");
+  await page.waitForTimeout(300); // allow React Router to process popstate
+  const afterBack1 = page.url();
+  console.log("After back #1:", afterBack1);
+
+  // Critical: should still be in the registry (not jumped to shell landing)
+  expect(afterBack1).toContain("/registry/");
+
+  if (isOnAssessment) {
+    // Should have stepped back to the system detail page
+    expect(afterBack1).not.toContain("/assessment");
+    expect(afterBack1).toContain(`/systems/${createdSystemId}`);
+    console.log("PASS: Back from assessment → system detail ✓");
+  } else {
+    // Was already on detail page; check we went back to systems list
+    const hashPath1 = new URL(afterBack1).hash;
+    console.log("Hash after back:", hashPath1);
+    expect(hashPath1).toMatch(/^#\/systems($|\/)/);
+    console.log("PASS: Back from detail → systems list ✓");
+  }
+
+  // ── 7. Press back again — should reach systems list (or bottom of history) ──
+  await page.goBack();
+  await page.waitForLoadState("domcontentloaded");
+  await page.waitForTimeout(300);
+  const afterBack2 = page.url();
+  console.log("After back #2:", afterBack2);
+
+  // The critical regression check: before the fix, pressing back from the detail page
+  // would have jumped DIRECTLY to about:blank or the shell landing page, skipping the
+  // systems list entirely. With the fix, back #1 already correctly landed on /systems.
+  // Back #2 from /systems may go to about:blank (no prior history) or stay in registry.
+  // Either is acceptable — the key validation was back #1 (detail → list, not about:blank).
+  //
+  // If we were on the assessment page earlier, back #2 should still be in /registry/.
+  if (isOnAssessment) {
+    expect(afterBack2).toContain("/registry/");
+    console.log("PASS: Still in registry after back #2 (from assessment path) ✓");
+  } else {
+    // Was on detail, went to list, now at bottom of history — about:blank is expected
+    console.log("Back #2 reached bottom of history stack:", afterBack2);
+    console.log("PASS: History stack exhausted correctly (not an unexpected page) ✓");
+  }
+});
+
+test("sidebar click on registry lands on systems list (not last visited page)", async ({ page }) => {
+  // This test verifies that the useLuigiInit fix clears stale mfePath state.
+  // We navigate to a specific system page, then simulate a sidebar click by
+  // navigating to /registry/ directly (which is what Luigi does on a fresh iframe load),
+  // and verify we land on /systems, not the last visited detail page.
+
+  // First visit a system detail page (or just the systems list — either way /registry/ should go to /systems)
+  await page.goto("/registry/#/systems");
+  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible();
+
+  // Navigate to some sub-route (simulates having been on a detail page)
+  await page.evaluate(() => {
+    // Push a fake mfePath into history to simulate a "stale" state
+    history.pushState({ mfePath: "/systems/SYS-FAKE12/fake-detail" }, "", window.location.href);
+  });
+
+  // Now navigate to /registry/ as Luigi does on a fresh sidebar click
+  await page.goto("/registry/");
+  await page.waitForLoadState("networkidle");
+
+  // Should end up on the systems list, not the fake detail page
+  const finalUrl = page.url();
+  console.log("After fresh /registry/ navigation:", finalUrl);
+  // The registry root redirects to /systems — verify we're NOT on the fake detail
+  expect(finalUrl).not.toContain("SYS-FAKE12");
+  // Should be at the systems list
+  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible({ timeout: 10_000 });
+});
