@@ -33,8 +33,10 @@ export async function seedSubmittedAssessment(
     const s = await api.get(`${R}/systems/${id}/assessment/state`);
     if (!s.ok()) throw new Error(`state poll ${s.status()}: ${await s.text()}`);
     const state = await s.json();
+    if (state.prefill_failed) throw new Error("assessment prefill failed");
     questions = state.questions ?? [];
     if (!state.prefill_pending) break;
+    if (i === 39) throw new Error("assessment prefill did not complete within the polling budget");
     await new Promise((r) => setTimeout(r, 1500));
   }
   if (questions.length === 0) throw new Error("prefill produced no questions");
