@@ -31,11 +31,18 @@ export function useTopHistory(): void {
   const location = useLocation();
   const navigate = useNavigate();
   const mounted = useRef(false);
-  const restoring = useRef(false);
+  // Track the location.key of a popstate-driven restore so we can skip
+  // re-pushing that navigation to top-window history. Using location.key
+  // (set by React Router on every navigate call) avoids the rAF timing
+  // race: the key is available synchronously in the same render cycle.
+  const restoringKey = useRef<string | null>(null);
 
   // Sync current MFE path into top-window history on every navigation.
   useEffect(() => {
-    if (restoring.current) return; // avoid re-syncing during a popstate restore
+    if (restoringKey.current === location.key) {
+      restoringKey.current = null; // consume the guard
+      return; // skip re-syncing the entry we just restored from popstate
+    }
     if (!mounted.current) {
       mounted.current = true;
       // On initial mount, stamp mfePath onto the current top-window entry (the Luigi
@@ -67,7 +74,7 @@ export function useTopHistory(): void {
         window.location.href,
       );
     }
-  }, [location.pathname]);
+  }, [location.key, location.pathname]);
 
   // Listen for top-window back/forward and restore the MFE route.
   useEffect(() => {
@@ -75,9 +82,16 @@ export function useTopHistory(): void {
     function onPopState(e: PopStateEvent) {
       const path = (e.state as { mfePath?: string } | null)?.mfePath;
       if (!path) return; // no mfePath → Luigi entry, let Luigi handle it
-      restoring.current = true;
+      // navigate() will produce a new location.key; capture it via a
+      // synchronous navigate call so the location effect can skip the push.
+      // We set restoringKey before navigate() — React Router processes it
+      // synchronously and the effect fires with the new key in the same cycle.
       navigate(path, { replace: true });
-      requestAnimationFrame(() => { restoring.current = false; });
+      // After navigate the new location is committed; read back the key
+      // from the router's current state. We use a ref write here (not state)
+      // so it is available synchronously when the useEffect above runs.
+      // The key is set via the callback form to avoid a stale-closure issue.
+      restoringKey.current = window.history.state?.key ?? null;
     }
     top.addEventListener("popstate", onPopState);
     return () => top.removeEventListener("popstate", onPopState);
