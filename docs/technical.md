@@ -749,8 +749,8 @@ The platform implements support for **Regulation (EU) 2024/1689**:
 | GPAI with systemic risk (Art. 51) | `gpai-systemic` |
 | GPAI without systemic risk | `gpai-standard` |
 | High-risk AI system (Annex III) | `high` |
-| AI system with transparency obligations (Art. 50) | `limited` (planned rename: `transparency`, issue #325) |
-| Minimal or no risk | `minimal` (planned rename: `minimal_no`, issue #325) |
+| AI system with transparency obligations (Art. 50) | `transparency` |
+| Minimal or no risk | `minimal_no` |
 | Classification pending | `pending` |
 
 ### 9.3 Deterministic classification
