@@ -76,6 +76,12 @@ class Assessment(Base):
     # co_draft_answers); empty/NULL for the owner/contributor flow.
     co_confirmed_keys: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
+    # Rule C (CO flow): question_keys the CO changed again AFTER confirming them, so a
+    # fresh comment is required before re-confirming. Reported by the client and
+    # persisted so it survives a page refresh (mirrors question_states.needs_fresh_comment
+    # for the owner). Cleared on reject alongside the other CO review state.
+    co_stale_keys: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+
     # Tracks whether the AI prefill pipeline is running in the background.
     # "pending" = pipeline running; null = done (or not started); "failed" = errored.
     llm_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
