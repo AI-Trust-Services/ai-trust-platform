@@ -75,7 +75,7 @@ function ConfidenceIndicator({
 export default function QuestionView() {
   const { id, questionKey } = useParams();
   const navigate = useNavigate();
-  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, coStaleKeys, markCoCommented } = useAssessment();
+  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, coStaleKeys, markCoCommented, restaleCoQuestion } = useAssessment();
 
   // Trigger the lazy user-map fetch on first QuestionView mount. AssessmentApp
   // guards with a ref so this is a no-op on every subsequent question navigation.
@@ -295,6 +295,10 @@ export default function QuestionView() {
       await api.deleteComment(id, questionKey, commentId);
       setComments((prev) => prev.filter((x) => x.id !== commentId));
       markSaved();
+      // Deleting the comment that justified a CO answer change voids it — re-stale the
+      // question so a fresh comment is required before re-confirming (owner uses the
+      // server-side answer_changed_at cutoff; the CO's is client-tracked).
+      if (coReviewMode && coChanged) restaleCoQuestion(questionKey);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Delete failed");
     } finally {

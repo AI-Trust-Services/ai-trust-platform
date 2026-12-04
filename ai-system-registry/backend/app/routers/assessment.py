@@ -291,26 +291,34 @@ async def _qualifying_comment_keys(
     session, assessment_id: str, states: dict[str, QuestionState]
 ) -> set[str]:
     """Question keys whose comment CURRENTLY satisfies the mandatory-comment-on-change
-    gate (rule C). A key qualifies when it has a non-deleted comment AND the answer has
-    not been changed again since it was last confirmed (``needs_fresh_comment``). A
-    comment made *before* the change counts — until a post-confirmation change voids it,
-    at which point a fresh comment is required. Mirrors ``confirm_question`` so the
-    frontend enables/disables Confirm exactly as the backend will accept it. Scoped to
-    one assessment cycle."""
+    gate (rule C) — mirrors ``confirm_question`` so the frontend enables/disables Confirm
+    exactly as the backend will accept. A comment made before the change counts, UNLESS
+    the answer was changed again after a prior confirmation (``needs_fresh_comment``), in
+    which case the (latest surviving) comment must be recorded at/after ``answer_changed_at``.
+    Using max(created_at) over NON-deleted comments means deleting the fresh comment
+    correctly drops the key back out of the qualifying set. Scoped to one cycle."""
     result = await session.execute(
-        select(QuestionComment.question_key)
+        select(QuestionComment.question_key, func.max(QuestionComment.created_at))
         .where(
             QuestionComment.assessment_id == assessment_id,
             QuestionComment.deleted_at.is_(None),
         )
-        .distinct()
+        .group_by(QuestionComment.question_key)
     )
-    commented = {k for (k,) in result.all()}
-    return {
-        k
-        for k in commented
-        if not (states.get(k) is not None and states[k].needs_fresh_comment)
-    }
+    latest_by_key = {k: ts for k, ts in result.all()}
+    qualifying: set[str] = set()
+    for key, latest in latest_by_key.items():
+        st = states.get(key)
+        if (
+            st is not None
+            and st.needs_fresh_comment
+            and st.answer_changed_at is not None
+        ):
+            if latest is not None and latest >= st.answer_changed_at:
+                qualifying.add(key)
+        else:
+            qualifying.add(key)
+    return qualifying
 
 
 def _needs_attention(
@@ -1269,18 +1277,18 @@ async def confirm_question(
             # Rule C: a changed answer needs a comment to confirm. Any non-deleted
             # comment on the question counts (one made before the change is fine) —
             # UNLESS the answer was changed again after a prior confirmation
-            # (needs_fresh_comment), in which case that earlier comment is void and a
-            # fresh one is required. Scoped to THIS assessment cycle.
-            has_comment = (
-                await session.execute(
-                    select(QuestionComment.id).where(
-                        QuestionComment.assessment_id == assessment.id,
-                        QuestionComment.question_key == question_key,
-                        QuestionComment.deleted_at.is_(None),
-                    )
-                )
-            ).first() is not None
-            if not has_comment or state.needs_fresh_comment:
+            # (needs_fresh_comment), in which case the comment must be recorded AT/AFTER
+            # that change (`answer_changed_at`): a comment left before it — including the
+            # one that justified the prior confirmation, or one whose fresh successor was
+            # later deleted — no longer qualifies. Scoped to THIS assessment cycle.
+            q = select(QuestionComment.id).where(
+                QuestionComment.assessment_id == assessment.id,
+                QuestionComment.question_key == question_key,
+                QuestionComment.deleted_at.is_(None),
+            )
+            if state.needs_fresh_comment and state.answer_changed_at is not None:
+                q = q.where(QuestionComment.created_at >= state.answer_changed_at)
+            if (await session.execute(q)).first() is None:
                 raise HTTPException(
                     422,
                     "A comment explaining the change is required before confirming",
@@ -1288,7 +1296,10 @@ async def confirm_question(
 
         state.confirmed_at = datetime.now(UTC)
         state.confirmed_by = user
-        state.needs_fresh_comment = False
+        # NB: needs_fresh_comment is NOT cleared here. It is a sticky "this answer has
+        # been changed-after-confirmation" mode flag; once set, the gate keeps requiring
+        # a comment at/after answer_changed_at, so deleting the fresh comment and trying
+        # to re-confirm is correctly re-blocked. save_answer only ever (re)sets it.
         await session.commit()
 
     # Re-solve with manual overrides so tier reflects the latest confirmed answers.
@@ -1447,11 +1458,6 @@ async def add_comment(
             body=body.body,
         )
         session.add(comment)
-        # Rule C: a fresh comment clears a post-confirmation-change debt so the answer
-        # can be (re-)confirmed. Only meaningful in the owner/contributor edit flow
-        # (the CO's equivalent is tracked client-side + co_stale_keys); harmless here.
-        if state is not None and state.needs_fresh_comment:
-            state.needs_fresh_comment = False
         await session.commit()
         await session.refresh(comment)
         return CommentResponse.model_validate(comment)

@@ -2129,17 +2129,31 @@ async def test_state_has_qualifying_comment_tracks_change_gate(
     ).json()
     assert _q(st, qkey)["has_qualifying_comment"] is False
     # A fresh comment after the re-change → qualifies again.
-    await client.post(
+    fresh = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
         json={"body": "post-re-change justification"},
         headers=_hdr(_OWNER),
     )
+    assert fresh.status_code == 200, fresh.text
     st = (
         await client.get(
             f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
         )
     ).json()
     assert _q(st, qkey)["has_qualifying_comment"] is True
+    # Deleting that fresh comment must re-void the change: the old pre-change comment
+    # (before answer_changed_at) does NOT qualify again.
+    r = await client.delete(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments/{fresh.json()['id']}",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 204, r.text
+    st = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assert _q(st, qkey)["has_qualifying_comment"] is False
 
 
 # ── per-assessment-cycle: start-new + frozen history + by-id view ────────────
