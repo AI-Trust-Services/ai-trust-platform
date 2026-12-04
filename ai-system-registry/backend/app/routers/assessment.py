@@ -23,6 +23,7 @@ from ai_trust_authorization.constants import (
 )
 from ai_trust_logging import get_logger
 from ai_trust_persistence import SessionLocal
+from ai_trust_persistence.audit import log_audit_event
 from ai_trust_persistence.governance import (
     generate_obligations_in_session,
     generate_requirements_in_session,
@@ -435,7 +436,7 @@ async def _current_assessment(session, system_id: str) -> Assessment | None:
     return result.scalar_one_or_none()
 
 
-async def _ensure_assessment(session, row: AISystem) -> Assessment:
+async def _ensure_assessment(session, row: AISystem, actor: str) -> Assessment:
     """Return the current (non-inactive) compliance Assessment for this system,
     creating a fresh ``questionnaire_pending`` one if none exists. Idempotent;
     caller owns the transaction. Keeps the governance tables (owner's Assessments
@@ -468,6 +469,15 @@ async def _ensure_assessment(session, row: AISystem) -> Assessment:
     session.add(assessment)
     # Flush so the new id is usable as an FK by freshly-seeded question_states.
     await session.flush()
+    log_audit_event(
+        session,
+        actor=actor,
+        action="assessment.created",
+        resource_type="assessment",
+        resource_id=assessment.id,
+        ai_system_id=row.id,
+        ai_system_name=row.name,
+    )
     return assessment
 
 
@@ -699,7 +709,7 @@ async def open_assessment(
     """
     async with SessionLocal() as session:
         row = await _get_system(session, system_id)
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, _current_user(request))
         existing = await _states_by_key(session, assessment.id)
         if existing:
             if assessment.llm_status in ("failed", "pending", "stub"):
@@ -871,7 +881,7 @@ async def _build_state(
     # specific (possibly historical/approved) assessment can be passed for a
     # read-only "View results" of that cycle.
     if assessment is None:
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user or "unknown")
     current = await _current_assessment(session, row.id)
     is_current = current is not None and current.id == assessment.id
     # A historical (non-current) cycle is always read-only; the live cycle uses
@@ -1117,7 +1127,7 @@ async def save_answer(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         all_states = await _states_by_key(session, assessment.id)
         state = all_states.get(question_key)
         if not _may_edit(row, state, user):
@@ -1208,7 +1218,7 @@ async def confirm_question(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
         if state is None:
             raise HTTPException(404, "Question has no state; open the assessment first")
@@ -1297,7 +1307,7 @@ async def unconfirm_question(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
         if state is None:
             raise HTTPException(404, "Question has no state")
@@ -1382,7 +1392,7 @@ async def add_comment(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
         # Commenting follows the same edit right as the answer: owner any, an
         # assignee only their own question (mirrors can_edit / the UI gate).
@@ -1422,7 +1432,7 @@ async def delete_comment(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         result = await session.execute(
             select(QuestionComment).where(
                 QuestionComment.id == comment_id,
@@ -1462,7 +1472,7 @@ async def assign_question(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
         # Owner may reassign any; a current assignee may reassign their own.
         if not _may_edit(row, state, user):
@@ -1535,7 +1545,7 @@ async def unassign_question(
         row = await _get_system(session, system_id)
         if not _is_editable(row):
             raise HTTPException(409, "Assessment is locked and cannot be edited")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         state = await _load_state(session, assessment.id, question_key)
         if not _may_edit(row, state, user):
             raise HTTPException(403, "Only the owner or current assignee may unassign")
@@ -1565,7 +1575,7 @@ async def finalize_assessment(
         row = await _get_system(session, system_id)
         if user != _system_owner(row):
             raise HTTPException(403, "Only the owner may finalize the assessment")
-        assessment = await _ensure_assessment(session, row)
+        assessment = await _ensure_assessment(session, row, user)
         states = await _states_by_key(session, assessment.id)
         # Build current answers to evaluate gating — same pattern as save_answer.
         _current_answers = _build_answers_dict(states, row)
@@ -1628,6 +1638,17 @@ async def submit_assessment(
                 note=body.note,
             )
         )
+        if assessment is not None:
+            log_audit_event(
+                session,
+                actor=user,
+                action="assessment.sent_for_review",
+                resource_type="assessment",
+                resource_id=assessment.id,
+                ai_system_id=system_id,
+                ai_system_name=row.name,
+                changes={"status": {"before": "draft", "after": "pending_review"}},
+            )
         await session.commit()
         assessment_id = assessment.id if assessment is not None else None
         row = await _get_system(session, system_id)
@@ -1888,6 +1909,17 @@ async def issue_classification(
             or (assessment.co_draft_answers if assessment else None)
             or {},
         }
+        if assessment is not None:
+            log_audit_event(
+                session,
+                actor=user,
+                action="assessment.approved",
+                resource_type="assessment",
+                resource_id=assessment.id,
+                ai_system_id=system_id,
+                ai_system_name=system_name,
+                changes={"status": {"before": "pending_review", "after": "approved"}},
+            )
         await session.commit()
         row = await _get_system(session, system_id)
         state = await _build_state(session, row, user)
@@ -1994,6 +2026,17 @@ async def reject_assessment(
             )
         )
         system_name = row.name
+        if assessment is not None:
+            log_audit_event(
+                session,
+                actor=user,
+                action="assessment.rejected",
+                resource_type="assessment",
+                resource_id=assessment.id,
+                ai_system_id=system_id,
+                ai_system_name=system_name,
+                changes={"status": {"before": "pending_review", "after": "returned"}},
+            )
         await session.commit()
         row = await _get_system(session, system_id)
         state = await _build_state(session, row, user)
