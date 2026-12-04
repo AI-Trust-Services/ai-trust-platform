@@ -918,10 +918,14 @@ async def test_submit_emits_sent_for_review_audit_event(client: httpx.AsyncClien
 
     async with AsyncSession(engine) as session:
         rows = (
-            await session.execute(
-                select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+            (
+                await session.execute(
+                    select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
     events = [{"action": row.action, "ai_system_id": row.ai_system_id} for row in rows]
     assert any(
         e["action"] == "assessment.sent_for_review" and e["ai_system_id"] == system_id
@@ -949,10 +953,14 @@ async def test_issue_emits_approved_audit_event(client: httpx.AsyncClient):
 
     async with AsyncSession(engine) as session:
         rows = (
-            await session.execute(
-                select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+            (
+                await session.execute(
+                    select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
     events = [{"action": row.action, "ai_system_id": row.ai_system_id} for row in rows]
     assert any(
         e["action"] == "assessment.approved" and e["ai_system_id"] == system_id
@@ -979,10 +987,14 @@ async def test_reject_emits_rejected_audit_event(client: httpx.AsyncClient):
 
     async with AsyncSession(engine) as session:
         rows = (
-            await session.execute(
-                select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+            (
+                await session.execute(
+                    select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
     events = [{"action": row.action, "ai_system_id": row.ai_system_id} for row in rows]
     assert any(
         e["action"] == "assessment.rejected" and e["ai_system_id"] == system_id
