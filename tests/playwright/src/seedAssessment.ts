@@ -31,6 +31,7 @@ export async function seedSubmittedAssessment(
   let questions: Array<{ question_key: string }> = [];
   for (let i = 0; i < 40; i++) {
     const s = await api.get(`${R}/systems/${id}/assessment/state`);
+    if (!s.ok()) throw new Error(`state poll ${s.status()}: ${await s.text()}`);
     const state = await s.json();
     questions = state.questions ?? [];
     if (!state.prefill_pending) break;
@@ -39,8 +40,12 @@ export async function seedSubmittedAssessment(
   if (questions.length === 0) throw new Error("prefill produced no questions");
 
   // Confirm every question (gated ones are harmless extras; the submit gate ignores them).
+  // 422 = validation error (e.g. gated question), 409 = already confirmed — both safe to skip.
   for (const q of questions) {
-    await api.post(`${R}/systems/${id}/assessment/questions/${q.question_key}/confirm`);
+    const r = await api.post(`${R}/systems/${id}/assessment/questions/${q.question_key}/confirm`);
+    if (!r.ok() && ![409, 422].includes(r.status())) {
+      throw new Error(`confirm ${q.question_key}: ${r.status()} ${await r.text()}`);
+    }
   }
 
   const finalize = await api.post(`${R}/systems/${id}/assessment/finalize`);
