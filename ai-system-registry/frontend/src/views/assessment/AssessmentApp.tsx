@@ -46,6 +46,9 @@ interface AssessmentCtx {
   coStaleKeys: string[];
   // Clear a question's stale flag — a fresh comment satisfies the re-change gate.
   markCoCommented: (questionKey: string) => void;
+  // Re-mark a question stale + unconfirm it — used when the CO deletes the comment that
+  // justified a changed answer, so the justification must be re-provided.
+  restaleCoQuestion: (questionKey: string) => void;
   // #504 — await the pending CO autosaves and persist the freshest answers; rejects
   // on a persistence failure. The issue flow calls this before issuing so the audited
   // answers match the server's persisted draft (and a failed save blocks the issue).
@@ -363,6 +366,26 @@ export default function AssessmentApp() {
     [queueCoSave],
   );
 
+  // Deleting a comment that justified a CO answer change voids it: re-mark the question
+  // stale and drop its confirmation so a fresh comment is required before re-confirming
+  // (mirrors the owner gate, where deleting the fresh comment re-blocks confirm). The
+  // caller only invokes this for a CO-changed question in review. Persisted so it holds
+  // across a refresh.
+  const restaleCoQuestion = useCallback(
+    (questionKey: string) => {
+      const stale = coStaleKeysRef.current.includes(questionKey)
+        ? coStaleKeysRef.current
+        : [...coStaleKeysRef.current, questionKey];
+      coStaleKeysRef.current = stale;
+      setCoStaleKeys(stale);
+      const nextConfirmed = coConfirmedRef.current.filter((k) => k !== questionKey);
+      coConfirmedRef.current = nextConfirmed;
+      setCoConfirmed(nextConfirmed);
+      queueCoSave();
+    },
+    [queueCoSave],
+  );
+
   // #498 — confirm/unconfirm a question as the CO. Mirrors the server set, autosaves
   // (serialized, best-effort) and re-solves so the preliminary classification updates.
   const toggleCoConfirm = useCallback(
@@ -527,7 +550,7 @@ export default function AssessmentApp() {
   }
 
   return (
-    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, flushCoSave, coAllConfirmed, coStaleKeys, markCoCommented }}>
+    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, flushCoSave, coAllConfirmed, coStaleKeys, markCoCommented, restaleCoQuestion }}>
       <div className="flex h-full flex-col">
         {state.prefill_failed && (
           <div className="flex shrink-0 items-center gap-2 border-b border-[#fca5a5]/40 bg-[#fef2f2] px-6 py-2 text-sm text-[#991b1b]">
