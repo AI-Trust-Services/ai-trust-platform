@@ -800,7 +800,7 @@ When an assessment is approved, the classification is **snapshotted** onto the a
 
 When `org_role = "both"`, the platform generates the **union** of provider and deployer obligation sets (disjoint cluster IDs, no duplicates).
 
-### 9.8 Obligation clusters (source: AI Act Requirements ID Structure v3.1)
+### 9.8 Obligation clusters
 
 Each cluster maps to one obligation in the compliance chain. Requirements within a cluster are stored with a stable `requirement_ref` (e.g. `P-RM-01`). Clusters marked **Limited** apply to the `transparency` tier; all others apply to `high`.
 
