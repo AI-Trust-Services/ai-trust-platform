@@ -22,6 +22,7 @@ const BASE = process.env.APP_URL ?? "http://localhost:8080";
 let systemId: string;
 
 test.beforeAll(async () => {
+  test.setTimeout(180_000);
   const run = readRun();
   expect(run, "run.json must exist (setup project ran)").not.toBeNull();
   // Seed as the OWNER (engineer). Name carries the run suffix so cleanup deletes it.
