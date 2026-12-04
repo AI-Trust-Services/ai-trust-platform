@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useNavigationType } from "react-router";
 import LuigiClient from "@luigi-project/client";
 
 export function useLuigiInit(onInit: (ctx: unknown) => void): void {
@@ -7,7 +7,12 @@ export function useLuigiInit(onInit: (ctx: unknown) => void): void {
     const id = LuigiClient.addInitListener((ctx) => {
       // Clear any stale mfePath state from a prior visit so a sidebar click always
       // lands on the systems list rather than a remembered detail page.
-      window.top?.history.replaceState({}, "", window.top.location.href);
+      // Spread existing state to preserve any keys Luigi/the shell stored on this entry.
+      window.top?.history.replaceState(
+        { ...(window.top.history.state ?? {}), mfePath: undefined },
+        "",
+        window.top.location.href,
+      );
       onInit(ctx);
       LuigiClient.uxManager().hideLoadingIndicator();
     });
@@ -30,6 +35,7 @@ export function useLuigiInit(onInit: (ctx: unknown) => void): void {
 export function useTopHistory(): void {
   const location = useLocation();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const mounted = useRef(false);
   // Track the location.key of a popstate-driven restore so we can skip
   // re-pushing that navigation to top-window history. Using location.key
@@ -61,12 +67,23 @@ export function useTopHistory(): void {
     // When loaded directly (window === window.top) React Router already pushed a
     // top-window entry for the hash change; we stamp mfePath onto it via replaceState
     // to avoid creating a duplicate entry.
+    //
+    // For replace navigations (e.g. consumeHandoff restoring a saved path) we also
+    // use replaceState on window.top — a push would create an extra back-step.
     if (window.top !== window) {
-      window.top?.history.pushState(
-        { mfePath: location.pathname },
-        "",
-        window.top.location.href,
-      );
+      if (navigationType === "REPLACE") {
+        window.top?.history.replaceState(
+          { ...(window.top.history.state ?? {}), mfePath: location.pathname },
+          "",
+          window.top.location.href,
+        );
+      } else {
+        window.top?.history.pushState(
+          { mfePath: location.pathname },
+          "",
+          window.top.location.href,
+        );
+      }
     } else {
       window.history.replaceState(
         { ...window.history.state, mfePath: location.pathname },
@@ -74,7 +91,7 @@ export function useTopHistory(): void {
         window.location.href,
       );
     }
-  }, [location.key, location.pathname]);
+  }, [location.key, location.pathname, navigationType]);
 
   // Listen for top-window back/forward and restore the MFE route.
   useEffect(() => {

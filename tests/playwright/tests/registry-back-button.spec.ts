@@ -18,17 +18,6 @@ import { ENGINEER } from "../src/personas";
  */
 test.use({ storageState: ENGINEER.storageState });
 
-let createdSystemId: string | null = null;
-
-test.afterAll(async ({ request }) => {
-  if (createdSystemId) {
-    // Clean up the test system — best effort
-    await request
-      .delete(`/api/registry/v1/systems/${createdSystemId}`)
-      .catch(() => {});
-  }
-});
-
 test("back button steps through registry navigation hierarchy", async ({ page, request }) => {
   // ── 1. Register a test system ──────────────────────────────────────────────
   const name = `Back-Button-Test-${Date.now()}`;
@@ -56,7 +45,7 @@ test("back button steps through registry navigation hierarchy", async ({ page, r
   });
   expect(registerResp.ok(), `Failed to register test system: ${await registerResp.text()}`).toBe(true);
   const { system } = await registerResp.json();
-  createdSystemId = system.id;
+  const createdSystemId: string = system.id;
   expect(createdSystemId).toBeTruthy();
 
   // ── 2. Navigate to the systems list (initial hard load) ───────────────────
@@ -160,6 +149,11 @@ test("back button steps through registry navigation hierarchy", async ({ page, r
     console.log("Back #2 reached bottom of history stack:", afterBack2);
     console.log("PASS: History stack exhausted correctly (not an unexpected page) ✓");
   }
+
+  // ── 8. Clean up — delete the test system within the test body so the
+  //       authenticated request fixture (carrying ENGINEER storageState) is used.
+  //       afterAll hooks can get a fresh unauthenticated context and silently 401.
+  await request.delete(`/api/registry/v1/systems/${createdSystemId}`);
 });
 
 test("sidebar click on registry lands on systems list (not last visited page)", async ({ page }) => {
@@ -174,8 +168,14 @@ test("sidebar click on registry lands on systems list (not last visited page)", 
 
   // Navigate to some sub-route (simulates having been on a detail page)
   await page.evaluate(() => {
-    // Push a fake mfePath into history to simulate a "stale" state
-    history.pushState({ mfePath: "/systems/SYS-FAKE12/fake-detail" }, "", window.location.href);
+    // Push a fake mfePath into window.top history to simulate stale state from a
+    // prior visit. The useLuigiInit fix clears window.top.history state — write
+    // there, not to the iframe's own history, to actually exercise the fix.
+    window.top!.history.pushState(
+      { mfePath: "/systems/SYS-FAKE12/fake-detail" },
+      "",
+      window.top!.location.href,
+    );
   });
 
   // Now navigate to /registry/ as Luigi does on a fresh sidebar click
