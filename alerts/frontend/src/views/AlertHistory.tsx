@@ -25,14 +25,17 @@ const CAT_CLASS: Record<string, string> = {
 const SEV_CLASS: Record<string, string> = {
   error: "bg-[#fde8e8] text-[#8b0000]",
   warning: "bg-[#fff3c4] text-[#7a5900]",
+  info: "bg-muted text-muted-foreground",
 };
 const SEV_DOT: Record<string, string> = {
   error: "#bb0000",
   warning: "#e9a922",
+  info: "var(--muted-foreground)",
 };
 const SEV_BORDER: Record<string, string> = {
   error: "#bb0000",
   warning: "#e9a922",
+  info: "var(--border)",
 };
 
 export function AlertHistory({ alerts }: Props) {
