@@ -487,7 +487,7 @@ Three pipelines are orchestrated by the registry backend:
 | **2 — Classification** | `POST /classification-llm-run` | Derives per-label EU AI Act risk/role classifications from questionnaire results; stores in MinIO |
 | **3 — Prefill orchestration** | `POST /assessment/open` (and `/start-new`, which calls open internally) | Runs pipelines 1 + 2, then seeds `question_states` with AI-prefilled answers, confidence levels, and evidence references |
 
-**Key design constraint:** The LLM never decides the EU AI Act tier. Pipeline 3 may reclassify the system (via `classifier.py`) based on flags extracted from the questionnaire, but the final tier is always determined by the deterministic rule engine.
+**Key design constraint:** The LLM never decides the EU AI Act tier during registration — `classifier.py` is a deterministic rule engine that maps input flags to a tier. During assessment prefill (pipeline 3), however, `_on_classification_done` resolves the winning risk label via `hierarchy_solver.solve()` and writes the mapped tier to `ai_systems`; the Compliance Officer then issues the final classification through `POST /assessment/issue`, which stores the CO-selected tier on the assessment snapshot. These are three separate decision paths: (1) flag-based classifier at registration, (2) label-hierarchy resolver after prefill, (3) CO-issued tier at assessment issuance.
 
 See [docs/llm-pipelines.md](llm-pipelines.md) for the full pipeline design and failure policy.
 
@@ -583,8 +583,8 @@ cp .env.example .env   # fill in credentials — defaults work for local dev
 make up        # create cluster + bootstrap + build images + helm install
 make down      # uninstall + delete cluster
 
-# After a code change:
-make build && make upgrade
+# After a code change (restart Deployments to pick up rebuilt :local images):
+make build && make upgrade && make rollout
 ```
 
 The kind cluster is named `ai-trust`. All services run in the `ai-trust` namespace.
@@ -749,8 +749,8 @@ The platform implements support for **Regulation (EU) 2024/1689**:
 | GPAI with systemic risk (Art. 51) | `gpai-systemic` |
 | GPAI without systemic risk | `gpai-standard` |
 | High-risk AI system (Annex III) | `high` |
-| AI system with transparency obligations (Art. 50) | `transparency` |
-| Minimal or no risk | `minimal_no` |
+| AI system with transparency obligations (Art. 50) | `limited` (planned rename: `transparency`, issue #325) |
+| Minimal or no risk | `minimal` (planned rename: `minimal_no`, issue #325) |
 | Classification pending | `pending` |
 
 ### 9.3 Deterministic classification

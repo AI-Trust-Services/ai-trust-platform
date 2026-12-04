@@ -35,11 +35,11 @@ The platform is built on two layers:
 | **Deterministic classification** | EU AI Act risk tier assigned by a pure-Python rule engine — no LLM influence on the final decision. Same inputs always produce the same tier. Fully auditable. |
 | **LLM-assisted workflows** | Three pipelines prefill questionnaire answers, derive risk labels, and seed assessments with AI-generated answers and confidence scores — all reviewable and overridable by the owner before submission. |
 | **Compliance Advisor** | An in-assessment chatbot grounded in the EU AI Act full text (graph Q&A via cognee-eval) and your system's uploaded documents (hybrid RAG). Every answer cites sources; ungrounded citations are dropped server-side. |
-| **Immutable audit trail** | Every create, approve, and reject action is logged atomically with the business transaction and written to an append-only ClickHouse store. Nothing is ever deleted. |
+| **Immutable audit trail** | Instrumented actions write audit events atomically with their business transaction and archive them to ClickHouse. Registry assessment submission, issuance, and return are recorded as workflow steps separately; they are not currently archived as ClickHouse audit events. |
 | **Full evidence chain** | Every compliance score is traceable from an approved evidence file → specific requirement → obligation → assessment score → system compliance. |
-| **Role separation** | Submit and approve actions require distinct roles. The single-role invariant means one person cannot hold both, so the same person can never submit and approve the same assessment. All enforced by OpenFGA. |
+| **Role separation** | OpenFGA gates submission and approval permissions, and users may hold at most one role. Built-in owner roles cannot issue risk classifications, but CO and custom roles can combine write and approve permissions; single-role assignment does not by itself prevent self-approval. |
 | **Bring-Your-Own-LLM** | Connect any OpenAI-compatible endpoint (Azure OpenAI, private inference server) via the Admin UI. SSRF guard rejects unsafe URLs. |
-| **Multi-tenant deployment** | Single-tenant (default) or schema-per-tenant multi-tenant mode — toggled by one environment variable. No data can cross tenant boundaries at the database level. |
+| **Multi-tenant deployment** | Single-tenant by default; schema-per-tenant multi-tenant mode requires `TENANCY_MODE=jwt`, a trusted `TENANCY_JWKS_ISSUER_BASE`, and provisioned tenant infrastructure. See [docs/tenancy-model.md](docs/tenancy-model.md) for setup and isolation details. |
 | **Hybrid RAG retrieval** | Documents are chunked, embedded (multilingual-e5-small, 384-dim, pgvector), and retrieved via dense + full-text search fused with Reciprocal Rank Fusion. |
 | **OpenFGA RBAC** | Flat role-based access control with fail-closed enforcement. Standard roles ship out of the box; custom roles can be created in the IAM UI. |
 
@@ -122,12 +122,12 @@ make down   # uninstall Helm release + delete kind cluster (keeps .env)
 After `make up`, you don't need to recreate the cluster for every change:
 
 ```bash
-make build     # rebuild changed images and reload them into the cluster
-make upgrade   # redeploy via Helm (picks up config/chart changes)
-make lint      # format Python files in-place + run ruff lint check
+make build && make upgrade && make rollout   # after a code change — rebuild images, redeploy, restart Deployments
+make upgrade                                 # after a Helm/config-only change — no image rebuild needed
+make lint                                    # format Python files in-place + run ruff lint check
 ```
 
-For a code change to a backend or worker: `make build && make upgrade`. For a Helm/config-only change: `make upgrade` alone is enough.
+For a code change to a backend or worker: `make build && make upgrade && make rollout`. The `make rollout` step is required because all local images share the `:local` tag — without it, Deployments keep running the old image. For a Helm/config-only change: `make upgrade` alone is enough.
 
 ---
 
