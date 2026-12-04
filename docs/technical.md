@@ -800,6 +800,49 @@ When an assessment is approved, the classification is **snapshotted** onto the a
 
 When `org_role = "both"`, the platform generates the **union** of provider and deployer obligation sets (disjoint cluster IDs, no duplicates).
 
+### 9.8 Obligation clusters (source: AI Act Requirements ID Structure v3.1)
+
+Each cluster maps to one obligation in the compliance chain. Requirements within a cluster are stored with a stable `requirement_ref` (e.g. `P-RM-01`). Clusters marked **Limited** apply to the `transparency` tier; all others apply to `high`.
+
+#### Provider obligations
+
+| Cluster ID | Obligation | AI Act basis | Requirements |
+|---|---|---|---|
+| `P-RM` | Establish Risk Management System | Art. 9 | 7 |
+| `P-DG` | Data Governance | Art. 10 | 8 |
+| `P-TD` | Technical Documentation | Art. 11; Annex IV | 5 |
+| `P-RK` | Logging and Log Retention | Art. 12 | 3 |
+| `P-TR` | Provider → Deployer Information Sharing | Art. 13 | 2 |
+| `P-HO` | Human Oversight | Art. 14 | 7 |
+| `P-AR` | Accuracy, Robustness and Cybersecurity | Art. 15 | 7 |
+| `P-QMS` | Quality Management System | Art. 17 | 3 |
+| `P-CA` | Conformity Assessment | Art. 43 | 3 |
+| `P-DOC` | EU Declaration of Conformity | Art. 47 | 1 |
+| `P-CE` | CE Marking | Art. 48 | 1 |
+| `P-REG` | Registration in EU Database | Art. 49 | 3 |
+| `P-CAI` | Corrective Actions and Duty to Inform | Art. 20 | 1 |
+| `P-PMM` | Post-Market Monitoring | Art. 72 | 5 |
+| `P-ACC` | Accessibility | Art. 26(l) | 1 |
+| `P-INC` | Reporting of Serious Incidents | Art. 73 | 1 |
+| `P-LIM` | Transparency Obligations — Provider (**Limited**) | Art. 50(1)(2) | 2 |
+
+#### Deployer obligations
+
+| Cluster ID | Obligation | AI Act basis | Requirements |
+|---|---|---|---|
+| `D-RM` | Risk Management | Art. 26 | 2 |
+| `D-TOM` | Technical and Organisational Measures | Art. 26(1) | 1 |
+| `D-HO` | Human Oversight | Art. 26(2) | 1 |
+| `D-ID` | Input Data | Art. 26(4) | 2 |
+| `D-OMI` | Operational Monitoring | Art. 26(5); Art. 72 | 5 |
+| `D-IE` | Duty to Inform Employees | Art. 26(7) | 1 |
+| `D-FIO` | Further Information Obligations | Art. 26 | 1 |
+| `D-RL` | Retention of Logs | Art. 26(6) | 1 |
+| `D-DPIA` | Data Protection Impact Assessment | Art. 26(11) | 1 |
+| `D-FRIA` | Fundamental Rights Impact Assessment | Art. 27 | 2 |
+| `D-REG` | Registration in EU Database | Art. 49(3) | 2 |
+| `D-LIM` | Transparency Obligations — Deployer (**Limited**) | Art. 50(3)(4) | 4 |
+
 ---
 
 ## 10. Known Limitations
