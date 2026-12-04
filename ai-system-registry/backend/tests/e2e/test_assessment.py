@@ -1327,47 +1327,52 @@ async def test_issue_blocked_when_co_changes_answer_without_comment(
 
 @pytest.mark.asyncio
 async def test_co_issue_blocked_when_changed_answer_is_stale(client: httpx.AsyncClient):
-    """Rule C (CO flow): a comment satisfies a CO answer change — UNLESS the answer was
-    changed again after being confirmed (reported in `stale_keys`). While a changed
-    answer is stale, /issue is 422 even with a comment; clearing the stale flag (a fresh
-    comment resolved it client-side) lets the issue through."""
+    """Rule C (CO flow), server-derived: when the CO changes a PREVIOUSLY-CONFIRMED
+    answer, the server stamps co_answer_changed_at from the persisted draft+confirmations
+    (not trusted from the client). A comment recorded before that stamp no longer counts,
+    so /issue is 422; a fresh comment after it unblocks. The client cannot bypass the gate
+    by omitting a stale flag — there isn't one."""
     from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
 
     system_id = await _submit_as_owner(client)
     qkey = "Scope_1"
-    # CO changed the answer AND a comment exists, but it was re-changed after confirming
-    # (stale). The client reports the stale key alongside the (full) confirmed set.
+    all_keys = list(ASSESSMENT_QUESTION_KEYS)
+    # Save 1: CO sets the answer to NO and confirms it (first save → not yet a
+    # post-confirmation change, so no stamp). An old comment justifies this.
     r = await client.put(
         f"/v1/systems/{system_id}/assessment/co-answers",
-        json={
-            "answers": {qkey: ["YES"]},
-            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
-            "stale_keys": [qkey],
-        },
+        json={"answers": {qkey: ["NO"]}, "confirmed_keys": all_keys},
         headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
-        json={"body": "An earlier, now-stale comment."},
+        json={"body": "Old rationale for NO."},
         headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text
-    # Stale → blocked despite the comment.
+    # Save 2: CO changes the ALREADY-CONFIRMED answer to YES (still re-sends it confirmed).
+    # The server derives the post-confirmation change and stamps co_answer_changed_at.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {qkey: ["YES"]}, "confirmed_keys": all_keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert qkey in (r.json().get("co_answer_changed_at") or {})
+    # The old comment predates the stamp → blocked, even though the client sent no stale
+    # flag and re-sent the answer as confirmed.
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "high", "confirmed": True},
         headers=_hdr(_CO),
     )
     assert r.status_code == 422, r.text
-    # Client resolves the stale flag (a fresh comment was added) → issue proceeds.
-    r = await client.put(
-        f"/v1/systems/{system_id}/assessment/co-answers",
-        json={
-            "answers": {qkey: ["YES"]},
-            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
-            "stale_keys": [],
-        },
+    assert "change" in r.text.lower()
+    # A fresh comment recorded after the stamp unblocks the issue.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Fresh rationale for YES after the re-change."},
         headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text

@@ -76,11 +76,11 @@ class Assessment(Base):
     # co_draft_answers); empty/NULL for the owner/contributor flow.
     co_confirmed_keys: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
-    # Rule C (CO flow): question_keys the CO changed again AFTER confirming them, so a
-    # fresh comment is required before re-confirming. Reported by the client and
-    # persisted so it survives a page refresh (mirrors question_states.needs_fresh_comment
-    # for the owner). Cleared on reject alongside the other CO review state.
-    co_stale_keys: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # Rule C (CO flow): map {question_key: iso8601} stamped SERVER-SIDE when the CO
+    # changes a previously-confirmed answer (derived by diffing the persisted draft +
+    # confirmations — NOT trusted from the client). /issue requires a CO comment recorded
+    # at/after this instant. Cleared on reject alongside the other CO review state.
+    co_answer_changed_at: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     # Tracks whether the AI prefill pipeline is running in the background.
     # "pending" = pipeline running; null = done (or not started); "failed" = errored.

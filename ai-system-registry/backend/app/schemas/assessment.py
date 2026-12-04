@@ -231,10 +231,11 @@ class AssessmentStateResponse(BaseModel):
     # cycle. Drives the sidebar Complete/Incomplete in CO review mode and the issue
     # gate (all non-gated questions must be confirmed). Empty for owner/contributor.
     co_confirmed_keys: list[str] = Field(default_factory=list)
-    # Rule C: question_keys the CO changed again after confirming, so a fresh comment
-    # is required before re-confirming. Persisted so the CO's Confirm-button gate
-    # survives a page refresh. Empty for owner/contributor.
-    co_stale_keys: list[str] = Field(default_factory=list)
+    # Rule C: {question_key: iso8601} of when the CO changed a previously-confirmed
+    # answer (server-derived). A CO comment recorded at/after it satisfies the gate;
+    # drives the per-question Confirm-button gate and survives a refresh. Empty for
+    # owner/contributor.
+    co_answer_changed_at: dict[str, str] = Field(default_factory=dict)
 
     # The CO's most recent rejection note while the current cycle is `returned`
     # (#482). None unless the live cycle was sent back with comments — the owner
@@ -309,11 +310,6 @@ class CoDraftAnswersRequest(BaseModel):
     # Assessment.co_confirmed_keys wholesale (the client holds + resends the full
     # set, like `answers`).
     confirmed_keys: list[str] = Field(default_factory=list)
-    # Rule C: question_keys the CO changed again AFTER confirming them, so the prior
-    # comment is void and a fresh one is required before re-confirming. Client-reported
-    # (held + resent wholesale) and persisted to Assessment.co_stale_keys so it survives
-    # a page refresh.
-    stale_keys: list[str] = Field(default_factory=list)
 
 
 class RejectRequest(BaseModel):

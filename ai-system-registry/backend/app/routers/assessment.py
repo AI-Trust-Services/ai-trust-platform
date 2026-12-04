@@ -140,6 +140,17 @@ def _build_answers_dict(states: dict[str, Any], row: AISystem) -> dict[str, str 
     return answers
 
 
+def _co_effective_value(values: list[str] | None, question_key: str) -> str | None:
+    """Serialize a CO draft-answer value list to the canonical STORED form (null /
+    JSON array for MULTISELECT / plain scalar) used to overlay onto owner answers and
+    detect changes. Mirrors the overlay in ``issue_classification`` / ``_build_state``."""
+    if not values:
+        return None
+    if len(values) > 1 or QUESTION_TYPES.get(question_key) == "MULTISELECT":
+        return json.dumps(values)
+    return values[0]
+
+
 def _read_answer(row: AISystem, answers: dict, question_key: str) -> str | None:
     """Read a question's answer from the flat questionnaire_answers JSONB dict
     (keys are the ai-questionnaire.json question ids)."""
@@ -1092,7 +1103,7 @@ async def _build_state(
         # #498 — the CO's confirm progress for this cycle (drives sidebar
         # Complete/Incomplete in CO review mode + the issue gate).
         co_confirmed_keys=assessment.co_confirmed_keys or [],
-        co_stale_keys=assessment.co_stale_keys or [],
+        co_answer_changed_at=assessment.co_answer_changed_at or {},
         # #482 — the CO's latest rejection note while the cycle is `returned`.
         review_note=review_note,
     )
@@ -1771,14 +1782,40 @@ async def save_co_draft_answers(
         assessment = await _current_assessment(session, system_id)
         if assessment is None:
             raise HTTPException(404, "No active assessment cycle")
+
+        # Rule C (server-derived, not client-trusted): stamp co_answer_changed_at[key]
+        # when the CO's EFFECTIVE answer for a key changes AND that key was confirmed as
+        # of the previously-persisted state — i.e. a post-confirmation change, whose prior
+        # comment is now void. Derived from the persisted draft + confirmations (the
+        # incoming body only asserts the new maps), so a client cannot clear the gate by
+        # lying. Owner answers are the overlay base so "restore the owner's answer" is not
+        # a change. The stamp is never auto-cleared; /issue requires a comment at/after it.
+        _known = set(ASSESSMENT_QUESTION_KEYS)
+        prev_draft = assessment.co_draft_answers or {}
+        prev_confirmed = set(assessment.co_confirmed_keys or [])
+        states = await _states_by_key(session, assessment.id)
+        owner = _build_answers_dict(states, row)
+        stamps = dict(assessment.co_answer_changed_at or {})
+        now_ts = await session.scalar(select(func.now()))
+
+        def _eff(draft: dict, key: str) -> str:
+            raw = (
+                _co_effective_value(draft[key], key) if key in draft else owner.get(key)
+            )
+            return _norm_answer(raw)
+
+        for key in (set(body.answers) | set(prev_draft)) & _known:
+            if (
+                _eff(body.answers, key) != _eff(prev_draft, key)
+                and key in prev_confirmed
+            ):
+                stamps[key] = now_ts.isoformat()
+        assessment.co_answer_changed_at = stamps or None
+
         assessment.co_draft_answers = body.answers
         # #498 — persist the CO's confirm progress alongside the draft answers
         # (filtered to known keys). Replaced wholesale — the client resends the full set.
-        _known = set(ASSESSMENT_QUESTION_KEYS)
         assessment.co_confirmed_keys = [k for k in body.confirmed_keys if k in _known]
-        # Rule C — persist the CO's stale set (answers re-changed after confirming) so
-        # the Confirm-button gate survives a refresh. Replaced wholesale like the others.
-        assessment.co_stale_keys = [k for k in body.stale_keys if k in _known]
         await session.commit()
         row = await _get_system(session, system_id)
         return await _build_state(session, row, user)
@@ -1878,33 +1915,42 @@ async def issue_classification(
         # Mandatory-comment-on-change gate (rule C): every answer the CO changed from
         # the owner's submission must carry a comment by the issuing CO. A comment made
         # before the change counts — UNLESS the answer was changed again after being
-        # confirmed (co_stale_keys), where the old comment is void and a fresh one is
-        # required. (A stale key is also unconfirmed, so the all-confirmed gate above
-        # already blocks it; this is the explicit, self-documenting backstop.)
+        # confirmed, recorded server-side in co_answer_changed_at: then the comment must
+        # be at/after that stamp (a pre-change comment, or one whose fresh successor was
+        # deleted, no longer qualifies). Derived server-side, so the client cannot bypass
+        # it by withholding the stamp.
         changed_keys = [
             k
             for k in (assessment.co_draft_answers or {})
             if _norm_answer(effective.get(k)) != _norm_answer(owner_baseline.get(k))
         ]
         if changed_keys:
-            commented = set(
-                (
-                    await session.execute(
-                        select(QuestionComment.question_key)
-                        .where(
-                            QuestionComment.assessment_id == assessment.id,
-                            QuestionComment.author_username == user,
-                            QuestionComment.deleted_at.is_(None),
-                            QuestionComment.question_key.in_(changed_keys),
-                        )
-                        .distinct()
-                    )
+            stamps = assessment.co_answer_changed_at or {}
+            rows = await session.execute(
+                select(
+                    QuestionComment.question_key,
+                    func.max(QuestionComment.created_at),
                 )
-                .scalars()
-                .all()
+                .where(
+                    QuestionComment.assessment_id == assessment.id,
+                    QuestionComment.author_username == user,
+                    QuestionComment.deleted_at.is_(None),
+                    QuestionComment.question_key.in_(changed_keys),
+                )
+                .group_by(QuestionComment.question_key)
             )
-            stale = set(assessment.co_stale_keys or [])
-            uncommented = [k for k in changed_keys if k not in commented or k in stale]
+            latest = {k: ts for k, ts in rows.all()}
+            uncommented = []
+            for k in changed_keys:
+                ts = latest.get(k)
+                if ts is None:
+                    uncommented.append(k)
+                    continue
+                stamp = stamps.get(k)
+                # Post-confirmation change → comment must be at/after the stamp; no stamp
+                # → the change was never post-confirmation, so any CO comment suffices.
+                if stamp is not None and ts < datetime.fromisoformat(stamp):
+                    uncommented.append(k)
             if uncommented:
                 raise HTTPException(
                     422,
@@ -2111,7 +2157,7 @@ async def reject_assessment(
             # re-reviewing the revised answers, and old overrides could mask them.
             assessment.co_confirmed_keys = None
             assessment.co_draft_answers = None
-            assessment.co_stale_keys = None
+            assessment.co_answer_changed_at = None
         session.add(
             SystemWorkflowStep(
                 id=new_id("SWS"),
