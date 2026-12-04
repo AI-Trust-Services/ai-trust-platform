@@ -152,7 +152,7 @@ export function ReviewQueueTable({ rows, userMap }: ReviewQueueTableProps) {
                       className="flex flex-col items-start text-left"
                     >
                       <span
-                        className="truncate font-medium text-foreground underline underline-offset-2"
+                        className="block w-full truncate font-medium text-foreground underline underline-offset-2"
                         title={row.system_name}
                       >
                         {row.system_name}

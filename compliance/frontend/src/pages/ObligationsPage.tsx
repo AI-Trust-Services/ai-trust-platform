@@ -180,7 +180,7 @@ export default function ObligationsPage() {
                 <TableRow key={o.id} data-state={selected === o.id ? "selected" : undefined} className="cursor-pointer" onClick={() => openDetail(o)}>
                   <TableCell><div className="font-medium text-foreground">{o.title}</div><div className="text-xs text-muted-foreground">{o.cluster_id ? `${o.cluster_id} · ${o.id}` : o.id}</div></TableCell>
                   <TableCell className="text-xs">{o.article_ref || "—"}</TableCell>
-                  <TableCell>{systemsById[o.ai_system_id]?.name ?? o.ai_system_id}</TableCell>
+                  <TableCell className="max-w-[200px] truncate" title={systemsById[o.ai_system_id]?.name ?? o.ai_system_id}>{systemsById[o.ai_system_id]?.name ?? o.ai_system_id}</TableCell>
                   <TableCell className="text-[13px] text-muted-foreground">{o.owner || "—"}</TableCell>
                   <TableCell><StatusBadge meta={OBLIGATION_STATUS_META} value={o.status} /></TableCell>
                   <TableCell className={cn("text-[13px]", o.status === "overdue" ? "text-[var(--danger-fg)]" : "text-muted-foreground")}>{fmtDate(o.due_date)}</TableCell>
