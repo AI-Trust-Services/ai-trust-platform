@@ -33,18 +33,40 @@ export function useTopHistory(): void {
   const mounted = useRef(false);
   const restoring = useRef(false);
 
-  // Push current MFE path into top-window history on every navigation.
+  // Sync current MFE path into top-window history on every navigation.
   useEffect(() => {
+    if (restoring.current) return; // avoid re-syncing during a popstate restore
     if (!mounted.current) {
       mounted.current = true;
-      return; // skip initial mount — Luigi already pushed an entry for this node
+      // On initial mount, stamp mfePath onto the current top-window entry (the Luigi
+      // node entry, or the page's own entry when loaded directly). This records the
+      // initial route so pressing back from the first detail page returns to the list.
+      window.top?.history.replaceState(
+        { ...(window.top.history.state ?? {}), mfePath: location.pathname },
+        "",
+        window.top.location.href,
+      );
+      return;
     }
-    if (restoring.current) return; // avoid re-pushing during a popstate restore
-    window.top?.history.pushState(
-      { mfePath: location.pathname },
-      "",
-      window.top.location.href,
-    );
+    // Inside a Luigi iframe window.top !== window, so React Router hash navigation
+    // only affects the iframe's history — a pushState on window.top creates one new
+    // top-window entry per MFE sub-page, which is what we want.
+    // When loaded directly (window === window.top) React Router already pushed a
+    // top-window entry for the hash change; we stamp mfePath onto it via replaceState
+    // to avoid creating a duplicate entry.
+    if (window.top !== window) {
+      window.top?.history.pushState(
+        { mfePath: location.pathname },
+        "",
+        window.top.location.href,
+      );
+    } else {
+      window.history.replaceState(
+        { ...window.history.state, mfePath: location.pathname },
+        "",
+        window.location.href,
+      );
+    }
   }, [location.pathname]);
 
   // Listen for top-window back/forward and restore the MFE route.

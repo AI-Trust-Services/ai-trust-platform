@@ -130,10 +130,11 @@ test("back button steps through registry navigation hierarchy", async ({ page, r
     expect(afterBack1).toContain(`/systems/${createdSystemId}`);
     console.log("PASS: Back from assessment → system detail ✓");
   } else {
-    // Was already on detail page; check we went back to systems list
+    // Was already on detail page; check we went back to systems list (exact match)
     const hashPath1 = new URL(afterBack1).hash;
     console.log("Hash after back:", hashPath1);
-    expect(hashPath1).toMatch(/^#\/systems($|\/)/);
+    expect(hashPath1).toBe("#/systems");
+    await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible();
     console.log("PASS: Back from detail → systems list ✓");
   }
 
