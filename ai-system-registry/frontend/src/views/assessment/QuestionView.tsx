@@ -75,7 +75,7 @@ function ConfidenceIndicator({
 export default function QuestionView() {
   const { id, questionKey } = useParams();
   const navigate = useNavigate();
-  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, coStaleKeys, markCoCommented, restaleCoQuestion } = useAssessment();
+  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm } = useAssessment();
 
   // Trigger the lazy user-map fetch on first QuestionView mount. AssessmentApp
   // guards with a ref so this is a no-op on every subsequent question navigation.
@@ -270,8 +270,6 @@ export default function QuestionView() {
       setComments((prev) => [...prev, c]);
       setCommentDraft("");
       markSaved();
-      // A fresh comment clears a post-confirm-change stale flag so the CO can re-confirm.
-      markCoCommented(questionKey);
       // Refresh so the backend-computed has_qualifying_comment (which drives the
       // Confirm gate) reflects the new comment.
       await reload();
@@ -295,10 +293,9 @@ export default function QuestionView() {
       await api.deleteComment(id, questionKey, commentId);
       setComments((prev) => prev.filter((x) => x.id !== commentId));
       markSaved();
-      // Deleting the comment that justified a CO answer change voids it — re-stale the
-      // question so a fresh comment is required before re-confirming (owner uses the
-      // server-side answer_changed_at cutoff; the CO's is client-tracked).
-      if (coReviewMode && coChanged) restaleCoQuestion(questionKey);
+      // No extra bookkeeping on delete: the CO re-change gate reads the server stamp +
+      // the (now-reduced) comment list, so removing the fresh comment re-blocks confirm
+      // automatically; the server /issue gate enforces the same.
     } catch (e) {
       setError(e instanceof Error ? e.message : "Delete failed");
     } finally {
@@ -461,13 +458,16 @@ export default function QuestionView() {
   // explaining the change is mandatory before confirming (unchanged answers need none).
   const coChanged =
     coReviewMode && JSON.stringify(coValue) !== JSON.stringify(ownerValues);
-  // A comment authored by the reviewing CO satisfies the mandatory-on-change gate —
-  // UNLESS the answer was changed again after a prior confirmation (coStaleKeys), in
-  // which case that earlier comment no longer counts and a fresh one is required.
-  const coHasOwnComment = comments.some((c) => c.author_username === currentUser);
-  const coCommentRequired =
-    coChanged &&
-    (!coHasOwnComment || (!!questionKey && coStaleKeys.includes(questionKey)));
+  // A CO comment satisfies the gate — a comment made before the change counts, UNLESS
+  // the answer was changed again after being confirmed (server-stamped in
+  // co_answer_changed_at), in which case the comment must be recorded at/after that
+  // stamp. Mirrors the backend /issue gate; deleting the fresh comment re-blocks.
+  const coChangeStamp = questionKey ? state.co_answer_changed_at?.[questionKey] : undefined;
+  const coStampMs = coChangeStamp ? Date.parse(coChangeStamp) : 0;
+  const coHasOwnComment = comments.some(
+    (c) => c.author_username === currentUser && Date.parse(c.created_at) >= coStampMs,
+  );
+  const coCommentRequired = coChanged && !coHasOwnComment;
   // #498 — whether the CO has a REAL answer to confirm. "Not enough information" /
   // "Conflict" / empty are not real answers: the CO must pick something before
   // confirming, otherwise a confirm would persist nothing meaningful. For DESCRIPTIVE
