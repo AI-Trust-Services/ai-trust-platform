@@ -889,6 +889,108 @@ async def test_submit_after_confirming_all(client: httpx.AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_submit_emits_sent_for_review_audit_event(client: httpx.AsyncClient):
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models import AuditEvent
+
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    for q in state["questions"]:
+        await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
+            headers=_hdr(_OWNER),
+        )
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/finalize", headers=_hdr(_OWNER)
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "ready for review"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+    state = r.json()
+    assessment_id = state.get("assessment_id")
+    assert assessment_id, "submit response must include assessment_id"
+
+    async with AsyncSession(engine) as session:
+        rows = (
+            await session.execute(
+                select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+            )
+        ).scalars().all()
+    events = [{"action": row.action, "ai_system_id": row.ai_system_id} for row in rows]
+    assert any(
+        e["action"] == "assessment.sent_for_review" and e["ai_system_id"] == system_id
+        for e in events
+    ), f"audit event not found; got: {events}"
+
+
+@pytest.mark.asyncio
+async def test_issue_emits_approved_audit_event(client: httpx.AsyncClient):
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models import AuditEvent
+
+    system_id = await _submit_as_owner(client)
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": False, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assessment_id = r.json().get("assessment_id")
+    assert assessment_id
+
+    async with AsyncSession(engine) as session:
+        rows = (
+            await session.execute(
+                select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+            )
+        ).scalars().all()
+    events = [{"action": row.action, "ai_system_id": row.ai_system_id} for row in rows]
+    assert any(
+        e["action"] == "assessment.approved" and e["ai_system_id"] == system_id
+        for e in events
+    ), f"audit event not found; got: {events}"
+
+
+@pytest.mark.asyncio
+async def test_reject_emits_rejected_audit_event(client: httpx.AsyncClient):
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models import AuditEvent
+
+    system_id = await _submit_as_owner(client)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/reject",
+        json={"note": "needs more detail"},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assessment_id = r.json().get("assessment_id")
+    assert assessment_id
+
+    async with AsyncSession(engine) as session:
+        rows = (
+            await session.execute(
+                select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+            )
+        ).scalars().all()
+    events = [{"action": row.action, "ai_system_id": row.ai_system_id} for row in rows]
+    assert any(
+        e["action"] == "assessment.rejected" and e["ai_system_id"] == system_id
+        for e in events
+    ), f"audit event not found; got: {events}"
+
+
+@pytest.mark.asyncio
 async def test_reedit_confirmed_question_reverts_to_incomplete(
     client: httpx.AsyncClient,
 ):

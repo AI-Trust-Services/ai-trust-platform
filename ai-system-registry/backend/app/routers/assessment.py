@@ -1638,6 +1638,17 @@ async def submit_assessment(
                 note=body.note,
             )
         )
+        if assessment is not None:
+            log_audit_event(
+                session,
+                actor=user,
+                action="assessment.sent_for_review",
+                resource_type="assessment",
+                resource_id=assessment.id,
+                ai_system_id=system_id,
+                ai_system_name=row.name,
+                changes={"status": {"before": "draft", "after": "pending_review"}},
+            )
         await session.commit()
         assessment_id = assessment.id if assessment is not None else None
         row = await _get_system(session, system_id)
@@ -1898,6 +1909,17 @@ async def issue_classification(
             or (assessment.co_draft_answers if assessment else None)
             or {},
         }
+        if assessment is not None:
+            log_audit_event(
+                session,
+                actor=user,
+                action="assessment.approved",
+                resource_type="assessment",
+                resource_id=assessment.id,
+                ai_system_id=system_id,
+                ai_system_name=system_name,
+                changes={"status": {"before": "pending_review", "after": "approved"}},
+            )
         await session.commit()
         row = await _get_system(session, system_id)
         state = await _build_state(session, row, user)
@@ -2004,6 +2026,17 @@ async def reject_assessment(
             )
         )
         system_name = row.name
+        if assessment is not None:
+            log_audit_event(
+                session,
+                actor=user,
+                action="assessment.rejected",
+                resource_type="assessment",
+                resource_id=assessment.id,
+                ai_system_id=system_id,
+                ai_system_name=system_name,
+                changes={"status": {"before": "pending_review", "after": "returned"}},
+            )
         await session.commit()
         row = await _get_system(session, system_id)
         state = await _build_state(session, row, user)
