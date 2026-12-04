@@ -104,6 +104,30 @@ export function isMultiselect(
   return def.type === "MULTISELECT";
 }
 
+// Serialise a value list back into the raw stored form the answers map uses
+// (MULTISELECT → JSON string array; otherwise the single value or null). Mirrors
+// how question_states.answer is stored, so gating/solver read it consistently.
+export function serializeAnswer(questionId: string, values: string[]): string | null {
+  const def = QUESTION_DEF_BY_ID[questionId];
+  if (def && isMultiselect(def)) return JSON.stringify(values);
+  return values[0] ?? null;
+}
+
+// Overlay CO per-question overrides (#481) onto a raw answers map, so gating and
+// counts reflect the CO's in-review edits. Empty overrides → the base map unchanged
+// (so the owner flow is unaffected).
+export function withCoOverrides(
+  base: Record<string, string | null>,
+  overrides: Record<string, string[]>,
+): Record<string, string | null> {
+  if (!overrides || Object.keys(overrides).length === 0) return base;
+  const out = { ...base };
+  for (const [qid, vals] of Object.entries(overrides)) {
+    out[qid] = serializeAnswer(qid, vals);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Gating evaluation
 // ---------------------------------------------------------------------------

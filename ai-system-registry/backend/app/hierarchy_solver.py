@@ -218,8 +218,11 @@ def solve(
         if lbl.get("activate", False) and lbl["id"] in combined
     ]
 
-    # Transparency: resolved independently of risk hierarchy.
-    transparency = combined.get(_TRANSPARENCY_LABEL_ID)
+    # Transparency: resolved independently of risk hierarchy, except PROHIBITED — suppressed there.
+    if risk.label_id == "PROHIBITED":
+        transparency = None
+    else:
+        transparency = combined.get(_TRANSPARENCY_LABEL_ID)
 
     return ResolveResponse(risk=risk, transparency=transparency, roles=roles)
 

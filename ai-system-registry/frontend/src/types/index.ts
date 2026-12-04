@@ -123,6 +123,11 @@ export interface QuestionState {
   // True while the background prefill pipeline is running and this question
   // has not yet received an AI answer. Clears when the batch covering it completes.
   llm_pending: boolean;
+  // True when `answer` is the compliance officer's FINAL override issued at /issue
+  // (#498), shown on the owner's read-only "View results" so the questionnaire is
+  // consistent with the issued classification. UI labels it "Adjusted by Compliance
+  // Officer". Optional — only present on an approved cycle.
+  co_overridden?: boolean;
 }
 
 export interface ConfidenceCounts {
@@ -177,6 +182,17 @@ export interface AssessmentState {
   // True if the completed prefill ran on the offline stub (no live LLM) — answers
   // are placeholder and the classification is not meaningful; show a contact-admin banner.
   prefill_stub: boolean;
+  // #481 — the CO's persisted in-review answer overrides for this cycle
+  // ({question_key: [values]}); empty for owner/contributor. Re-seeds the CO's
+  // working selection after leaving and returning to the review.
+  co_draft_answers: Record<string, string[]>;
+  // #481 — the CO's covering comment from /issue (per-cycle); shown in the read-only
+  // issued-classification view. null until issued.
+  co_issued_note: string | null;
+  // #498 — the question_keys the CO has confirmed while reviewing this (locked) cycle.
+  // Drives the sidebar Complete/Incomplete in CO review mode + the issue gate; empty
+  // for the owner/contributor view.
+  co_confirmed_keys: string[];
   // #482: the CO's most recent rejection note while the cycle is `returned`.
   // null unless the live cycle was sent back with comments.
   review_note: ReviewNote | null;

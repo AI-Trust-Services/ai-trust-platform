@@ -12,7 +12,7 @@ from datetime import datetime
 
 from app.questionnaire_required import VALID_QUESTION_KEYS
 from fastapi import HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 CONFIDENCE_LEVELS = frozenset({"high", "medium", "low"})
 
@@ -67,6 +67,11 @@ class QuestionStateResponse(BaseModel):
     # not yet received an AI answer. Clears automatically once the batch that
     # covers this question completes.
     llm_pending: bool = False
+    # True when `answer` is the compliance officer's FINAL override issued at
+    # /issue (#498), not the owner's submitted answer. Set only on an approved
+    # cycle so the owner's "View results" shows the issued answer consistently with
+    # the issued classification; the UI labels it "Adjusted by Compliance Officer".
+    co_overridden: bool = False
 
 
 class AnswerRequest(BaseModel):
@@ -215,6 +220,17 @@ class AssessmentStateResponse(BaseModel):
     # so answers are placeholder "not enough information" and not real analysis — the
     # client shows a "contact your administrator" banner.
     prefill_stub: bool = False
+    # #481 — the CO's persisted in-review answer overrides for this cycle
+    # ({question_key: [values]}). Empty for the owner/contributor view. The frontend
+    # re-seeds the CO's working selection from this on load.
+    co_draft_answers: dict[str, list[str]] = Field(default_factory=dict)
+    # #481 — the CO's covering comment recorded at /issue (per-cycle); surfaced in the
+    # read-only issued-classification view. None until issued.
+    co_issued_note: str | None = None
+    # #498 — the question_keys the CO has confirmed while reviewing this (locked)
+    # cycle. Drives the sidebar Complete/Incomplete in CO review mode and the issue
+    # gate (all non-gated questions must be confirmed). Empty for owner/contributor.
+    co_confirmed_keys: list[str] = Field(default_factory=list)
 
     # The CO's most recent rejection note while the current cycle is `returned`
     # (#482). None unless the live cycle was sent back with comments — the owner
@@ -231,6 +247,21 @@ class SubmitRequest(BaseModel):
 # Tiers the CO may issue.
 ISSUABLE_TIERS = frozenset({"minimal", "high", "prohibited"})
 
+# Organisation roles the CO may confirm/adjust at issue time (#498). Mirrors exactly
+# what the hierarchy solver emits (``org_role_from_roles`` → provider/deployer/both)
+# and what the governance layer can generate obligations for: importer/distributor/
+# authorised_representative are intentionally NOT issuable — ``generation.py`` has no
+# obligation templates for them, so issuing one would silently produce an empty
+# compliance chain. "pending" is excluded too — a final classification must land a
+# concrete role.
+ISSUABLE_ROLES = frozenset(
+    {
+        "provider",
+        "deployer",
+        "both",
+    }
+)
+
 
 class IssueRequest(BaseModel):
     """CO issues the final, binding risk classification."""
@@ -238,6 +269,13 @@ class IssueRequest(BaseModel):
     tier: str
     # Transparency obligations (Art. 50) may accompany any tier except prohibited.
     transparency: bool = False
+    # Org role the CO confirms/adjusts at issue time (#498). None = don't change
+    # the role resolved by the prefill solver (handler keeps row.org_role).
+    org_role: str | None = None
+    # #481: the CO's per-question answer edits (deltas), session-local on the client
+    # and recorded into the co_issued dossier bundle for audit traceability. The
+    # binding labels still come from tier/org_role/transparency above (manual wins).
+    co_answers: dict[str, list[str]] = Field(default_factory=dict)
     note: str | None = None
     confirmed: bool = False
 
@@ -247,6 +285,26 @@ class IssueRequest(BaseModel):
         if v not in ISSUABLE_TIERS:
             raise ValueError(f"Tier '{v}' is not issuable by the compliance officer")
         return v
+
+    @field_validator("org_role")
+    @classmethod
+    def _valid_org_role(cls, v: str | None) -> str | None:
+        if v is not None and v not in ISSUABLE_ROLES:
+            raise ValueError(
+                f"Org role '{v}' is not issuable by the compliance officer"
+            )
+        return v
+
+
+class CoDraftAnswersRequest(BaseModel):
+    """CO autosave of in-review answer overrides for the current (locked) cycle.
+    Non-destructive — replaces Assessment.co_draft_answers, never question_states."""
+
+    answers: dict[str, list[str]] = Field(default_factory=dict)
+    # #498 — the question_keys the CO has confirmed so far this review. Replaces
+    # Assessment.co_confirmed_keys wholesale (the client holds + resends the full
+    # set, like `answers`).
+    confirmed_keys: list[str] = Field(default_factory=list)
 
 
 class RejectRequest(BaseModel):
