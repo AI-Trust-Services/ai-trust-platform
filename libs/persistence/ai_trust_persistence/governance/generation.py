@@ -126,7 +126,7 @@ async def generate_obligations_in_session(
         article_ref = (
             cluster_articles(
                 t["cluster_id"],
-                "limited" if t["cluster_id"] in _TRANSPARENCY_CLUSTERS else system.tier,
+                "transparency" if t["cluster_id"] in _TRANSPARENCY_CLUSTERS else system.tier,
                 org_role,
                 assessment.framework_id,
             )
@@ -191,11 +191,11 @@ async def generate_requirements_in_session(
 
     created: list[Requirement] = []
     for obl in obligations:
-        # Art. 50 (P-LIM/D-LIM) clusters carry risk="Limited"; probe with "limited"
+        # Art. 50 (P-LIM/D-LIM) clusters carry risk="Limited"; probe with "transparency"
         # so their requirements survive the tier filter even when the assessed tier
-        # is e.g. "minimal" or "high" (transparency is orthogonal to tier).
+        # is e.g. "minimal_no" or "high" (transparency is orthogonal to tier).
         effective_tier = (
-            "limited" if (obl.cluster_id or "") in _TRANSPARENCY_CLUSTERS else tier
+            "transparency" if (obl.cluster_id or "") in _TRANSPARENCY_CLUSTERS else tier
         )
         templates = requirements_for(
             obl.cluster_id or obl.article_ref, effective_tier, org_role

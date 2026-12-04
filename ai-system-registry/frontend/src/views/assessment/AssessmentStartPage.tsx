@@ -72,12 +72,12 @@ export default function AssessmentStartPage() {
               </span>
             </h2>
             <div className="mt-3 grid grid-cols-4 gap-2">
-              {["minimal", "high", "prohibited"].slice(0, 1).map((key) => (
+              {["minimal_no", "high", "prohibited"].slice(0, 1).map((key) => (
                 <div
                   key={key}
                   className={
                     "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
-                    (state.tier === "minimal"
+                    (state.tier === "minimal_no"
                       ? "border-[#1147E9] font-semibold text-[#1147E9]"
                       : "border-border text-muted-foreground")
                   }

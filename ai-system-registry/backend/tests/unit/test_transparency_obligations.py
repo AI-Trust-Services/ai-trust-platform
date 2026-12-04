@@ -34,25 +34,25 @@ def _cluster_ids(obligations: list[dict]) -> set[str]:
 
 
 def test_minimal_provider_no_transparency_yields_empty():
-    assert obligations_for(FW, "minimal", "provider") == []
+    assert obligations_for(FW, "minimal_no", "provider") == []
 
 
 def test_minimal_provider_with_transparency_yields_p_lim():
-    result = obligations_for(FW, "minimal", "provider", transparency=True)
+    result = obligations_for(FW, "minimal_no", "provider", transparency=True)
     ids = _cluster_ids(result)
     assert "P-LIM" in ids, f"expected P-LIM, got {ids}"
     assert "D-LIM" not in ids
 
 
 def test_minimal_deployer_with_transparency_yields_d_lim():
-    result = obligations_for(FW, "minimal", "deployer", transparency=True)
+    result = obligations_for(FW, "minimal_no", "deployer", transparency=True)
     ids = _cluster_ids(result)
     assert "D-LIM" in ids
     assert "P-LIM" not in ids
 
 
 def test_minimal_both_with_transparency_yields_both_lim_clusters():
-    result = obligations_for(FW, "minimal", "both", transparency=True)
+    result = obligations_for(FW, "minimal_no", "both", transparency=True)
     ids = _cluster_ids(result)
     assert LIM_CLUSTERS <= ids, f"expected both P-LIM and D-LIM, got {ids}"
 
@@ -93,15 +93,15 @@ def test_gpai_standard_with_transparency_yields_lim():
 
 
 def test_p_lim_requirements_non_empty_with_limited_tier():
-    reqs = requirements_for("P-LIM", "limited", "provider")
-    assert reqs, "P-LIM should have requirements at limited tier"
+    reqs = requirements_for("P-LIM", "transparency", "provider")
+    assert reqs, "P-LIM should have requirements at transparency tier"
 
 
 def test_d_lim_requirements_non_empty_with_limited_tier():
-    reqs = requirements_for("D-LIM", "limited", "deployer")
-    assert reqs, "D-LIM should have requirements at limited tier"
+    reqs = requirements_for("D-LIM", "transparency", "deployer")
+    assert reqs, "D-LIM should have requirements at transparency tier"
 
 
 def test_p_lim_requirements_empty_at_minimal_tier():
-    """requirements_for("P-LIM", "minimal") is still empty — generation must use 'limited' as probe tier."""
-    assert requirements_for("P-LIM", "minimal", "provider") == []
+    """requirements_for("P-LIM", "minimal_no") is still empty — generation must use 'transparency' as probe tier."""
+    assert requirements_for("P-LIM", "minimal_no", "provider") == []

@@ -243,8 +243,8 @@ def obligations_for(
             if not is_lim and tier not in ("high", "transparency"):
                 continue
             # Probe with the effective tier for this cluster: LIM clusters need
-            # "limited" to pass _tier_allows even when the assessed tier is "minimal".
-            probe_tier = "limited" if is_lim else tier
+            # "transparency" to pass _tier_allows even when the assessed tier is "minimal_no".
+            probe_tier = "transparency" if is_lim else tier
             if requirements_for(c["cluster_id"], probe_tier, org_role):
                 result.append(
                     {
