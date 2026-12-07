@@ -1,13 +1,16 @@
 import { test as teardown, request } from "@playwright/test";
 import { existsSync } from "node:fs";
-import { ADMIN, ENGINEER } from "./src/personas";
+import { ADMIN, COMPLIANCE_OFFICER, ENGINEER } from "./src/personas";
 import { readRun } from "./src/run";
 
 /**
  * TEARDOWN project (runs after the chromium project, even on failure). Deletes everything the run
  * created. Mirrors tests/e2e_system/conftest.py::_cleanup:
- *   - systems (by name suffix) are deleted as `engineer` — it has systems:write and draft-delete
- *     is allowed; the admin (iam:manage only) cannot delete systems.
+ *   - systems (by name suffix) are deleted as the COMPLIANCE OFFICER — it holds systems:approve,
+ *     so it can delete a system in ANY workflow state (a draft from registry-register, or a
+ *     submitted/pending_review cycle from compliance-review-edit). The engineer (systems:write
+ *     only) gets 403 once a workflow has started, so it cannot be the cleanup actor. Falls back
+ *     to the engineer only if the CO session is unavailable.
  *   - users are deleted as `admin`.
  *
  * Both cleanup phases always run: errors from the systems phase are collected and the user phase
@@ -22,18 +25,22 @@ teardown("delete provisioned users and created systems", async ({ baseURL }) => 
 
   const errors: Error[] = [];
 
-  // Systems created during the run carry the suffix in their name.
-  if (existsSync(ENGINEER.storageState)) {
-    const eng = await request.newContext({ baseURL: base, storageState: ENGINEER.storageState });
+  // Systems created during the run carry the suffix in their name. Delete as an approver so
+  // systems whose workflow has already started (pending_review) are removable too.
+  const systemsActor = existsSync(COMPLIANCE_OFFICER.storageState)
+    ? COMPLIANCE_OFFICER.storageState
+    : ENGINEER.storageState;
+  if (existsSync(systemsActor)) {
+    const actor = await request.newContext({ baseURL: base, storageState: systemsActor });
     try {
-      const resp = await eng.get("/api/registry/v1/systems", { params: { limit: 200 } });
+      const resp = await actor.get("/api/registry/v1/systems", { params: { limit: 200 } });
       if (!resp.ok()) {
         throw new Error(`list systems for cleanup: ${resp.status()} ${await resp.text()}`);
       }
       const systems: Array<{ id: string; name?: string }> = await resp.json();
       for (const s of systems) {
         if (s.name?.includes(run.suffix)) {
-          const del = await eng.delete(`/api/registry/v1/systems/${s.id}`);
+          const del = await actor.delete(`/api/registry/v1/systems/${s.id}`);
           // 404 is fine — already gone.
           if (![200, 202, 204, 404].includes(del.status())) {
             throw new Error(`delete system ${s.id}: ${del.status()} ${await del.text()}`);
@@ -43,7 +50,7 @@ teardown("delete provisioned users and created systems", async ({ baseURL }) => 
     } catch (err) {
       errors.push(err instanceof Error ? err : new Error(String(err)));
     } finally {
-      await eng.dispose();
+      await actor.dispose();
     }
   }
 

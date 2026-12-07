@@ -711,10 +711,20 @@ function AssessmentsTab({
 }) {
   const showToast = useToast();
   const navigate = useNavigate();
-  const { mayWriteAssessments, mayApprove } = useModalControls();
+  const { mayWriteAssessments, mayApprove, username } = useModalControls();
   const [deleteTarget, setDeleteTarget] = useState<ComplianceAssessment | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // #514 — a submitted (locked) cycle is editable ONLY by the reviewing CO. Mirror
+  // AssessmentApp.isAssignedCo / the backend /issue + /co-answers gate: an approver
+  // who is the assigned CO, or any approver when none is assigned. Owners/engineers
+  // hold assessments:write but get a read-only view of a locked cycle, so the
+  // edit entry must not be offered to them (issue #514 req #2).
+  const isAssignedCo =
+    mayApprove &&
+    (!system.compliance_officer_username ||
+      system.compliance_officer_username === username);
 
   const approvedAssessment = assessments.find((a) => a.status === "approved");
   const draftAssessment = assessments.find((a) =>
@@ -839,10 +849,15 @@ function AssessmentsTab({
             <div className="flex items-center gap-3">
               <RefreshCw className="size-4 shrink-0 text-[var(--brand,#1147E9)]" />
               <p className="text-sm">
-                Assessment under review —{" "}
-                <button className="text-primary underline underline-offset-2" onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
-                  View in Assessment
-                </button>
+                Assessment under review
+                {isAssignedCo && (
+                  <>
+                    {" — "}
+                    <button className="text-primary underline underline-offset-2" onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
+                      Review / Edit
+                    </button>
+                  </>
+                )}
               </p>
             </div>
           ) : null}
@@ -965,9 +980,24 @@ function AssessmentsTab({
                         )}
                         {(isUnderReview || isApproved || isInactive) && (
                           <>
-                            <Button size="sm" variant="outline" onClick={() => viewResults(a)}>
-                              View results
-                            </Button>
+                            {/* #514 — the reviewing CO gets a single edit entry
+                                ("Review / Edit", same editable view as Overview "Ready
+                                for review") INSTEAD of the read-only "View results" on a
+                                submitted cycle. Everyone else (and all roles on an
+                                approved/inactive cycle) keep read-only "View results". */}
+                            {isUnderReview && isAssignedCo ? (
+                              <Button
+                                size="sm"
+                                className="gap-1"
+                                onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}
+                              >
+                                <PencilLine className="size-3" /> Review / Edit
+                              </Button>
+                            ) : (
+                              <Button size="sm" variant="outline" onClick={() => viewResults(a)}>
+                                View results
+                              </Button>
+                            )}
                             {/* Only under-review assessments get mutation actions. Approved
                                 rows must go through /historicize (never a raw delete), and
                                 inactive rows are terminal — neither exposes Delete/Submit. */}
@@ -979,10 +1009,6 @@ function AssessmentsTab({
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
-                                    Edit
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
                                   <DropdownMenuItem variant="destructive" disabled={!mayWriteAssessments} onSelect={() => setDeleteTarget(a)}>
                                     <Trash2 className="size-3.5" /> Delete
                                   </DropdownMenuItem>
