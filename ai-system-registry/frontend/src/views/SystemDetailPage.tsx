@@ -958,7 +958,7 @@ function AssessmentsTab({
                       <TierBadge
                         tier={prelimTier}
                         workflowStatus={isApproved ? "approved" : undefined}
-                        transparency={isApproved ? !!a.co_issued_transparency : undefined}
+                        transparency={isApproved || isInactive ? !!a.co_issued_transparency : undefined}
                       />
                     </TableCell>
                     <TableCell>
