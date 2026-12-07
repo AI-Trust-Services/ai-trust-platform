@@ -58,6 +58,7 @@ class OpenTaskRow(BaseModel):
     tier: Optional[str] = None
     is_chatbot: Optional[bool] = None
     generates_synthetic_content: Optional[bool] = None
+    co_issued_transparency: Optional[bool] = None
     planned_rollout_date: Optional[date] = None
 
 
@@ -165,6 +166,7 @@ async def my_open_tasks(request: Request) -> list[OpenTaskRow]:
                     tier=row.tier,
                     is_chatbot=bool(row.is_chatbot),
                     generates_synthetic_content=bool(row.generates_synthetic_content),
+                    co_issued_transparency=bool(row.co_issued_transparency),
                     planned_rollout_date=row.planned_rollout_date,
                 )
             )
@@ -183,6 +185,7 @@ class MySystemRow(BaseModel):
     workflow_status: str
     is_chatbot: bool
     generates_synthetic_content: bool
+    co_issued_transparency: bool
     business_owners: Optional[str] = None
     contributors: list[str] = []
     assignee_username: Optional[str] = None
@@ -223,6 +226,7 @@ async def my_systems(request: Request) -> list[MySystemRow]:
             workflow_status=row.workflow_status,
             is_chatbot=bool(row.is_chatbot),
             generates_synthetic_content=bool(row.generates_synthetic_content),
+            co_issued_transparency=bool(row.co_issued_transparency),
             business_owners=row.business_owners,
             contributors=list(row.contributors or []),
             assignee_username=row.assignee_username,
