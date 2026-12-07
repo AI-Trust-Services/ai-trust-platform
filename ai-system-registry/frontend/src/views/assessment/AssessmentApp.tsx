@@ -359,13 +359,19 @@ export default function AssessmentApp() {
       !isAssignedCo(state)
     )
       return;
-    if (Object.keys(coOverridesRef.current).length || coConfirmedRef.current.length) {
+    if (
+      Object.keys(coOverridesRef.current).length ||
+      coConfirmedRef.current.length
+    ) {
       coSeeded.current = true; // local edits exist — don't overwrite from server
       return;
     }
     const draft = state.co_draft_answers;
     const confirmed = state.co_confirmed_keys;
-    if ((draft && Object.keys(draft).length) || (confirmed && confirmed.length)) {
+    if (
+      (draft && Object.keys(draft).length) ||
+      (confirmed && confirmed.length)
+    ) {
       coSeeded.current = true;
       if (draft && Object.keys(draft).length) {
         coOverridesRef.current = draft;

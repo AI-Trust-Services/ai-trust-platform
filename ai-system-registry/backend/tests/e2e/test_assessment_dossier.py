@@ -522,6 +522,14 @@ async def test_co_issued_bundle_records_co_answer_edits(client: httpx.AsyncClien
         headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text
+    # Each changed answer needs a CO comment explaining it before issuing.
+    for qkey in co_answers:
+        r = await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+            json={"body": f"CO edit rationale for {qkey}."},
+            headers=_hdr(_CO),
+        )
+        assert r.status_code == 200, r.text
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={

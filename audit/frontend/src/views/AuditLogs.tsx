@@ -39,9 +39,11 @@ const ACTION_LABELS: Record<string, string> = {
   "system.updated": "Updated",
   "system.deleted": "Deleted",
   "system.reclassified": "Reclassified",
-  "assessment.created": "Created",
+  "assessment.created": "Started",
   "assessment.submitted": "Submitted",
+  "assessment.sent_for_review": "Sent for Review",
   "assessment.approved": "Approved",
+  "assessment.rejected": "Rejected",
   "assessment.deleted": "Deleted",
   "evidence.uploaded": "Uploaded",
   "evidence.approved": "Approved",
@@ -60,7 +62,9 @@ const ACTION_COLORS: Record<string, string> = {
   "system.reclassified": "bg-[#fde8d0] text-[#8b3a00]",
   "assessment.created": "bg-[#d5f5e3] text-[#1a5c35]",
   "assessment.submitted": "bg-[#e8f0fb] text-[#0a4a9e]",
+  "assessment.sent_for_review": "bg-[#e8f0fb] text-[#0a4a9e]",
   "assessment.approved": "bg-[#d5f5e3] text-[#1a5c35]",
+  "assessment.rejected": "bg-[#fde8e8] text-[#8b0000]",
   "assessment.deleted": "bg-[#fde8e8] text-[#8b0000]",
   "evidence.uploaded": "bg-[#f0e8fb] text-[#5a0a9e]",
   "evidence.approved": "bg-[#d5f5e3] text-[#1a5c35]",
@@ -257,7 +261,7 @@ function DetailPanel({ event, loading, onClose }: DetailPanelProps) {
             )}
             <div className="flex flex-col gap-0.5">
               <span className="text-xs text-muted-foreground">Source</span>
-              <span className="capitalize">{event.source}</span>
+              <span>{event.source === "ui" ? "UI" : event.source}</span>
             </div>
             {Object.keys(event.changes).length > 0 && (
             <div className="flex flex-col gap-1.5">

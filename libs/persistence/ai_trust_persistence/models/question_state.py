@@ -68,6 +68,13 @@ class QuestionState(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    # Rule C: True when an ALREADY-CONFIRMED answer was changed again, so the comment
+    # that justified the prior confirmation no longer counts and a fresh comment is
+    # required before re-confirming. Set in save_answer on a change of a confirmed
+    # answer; never cleared — a qualifying comment at/after answer_changed_at satisfies
+    # the gate without unsetting this flag. null ⇒ False.
+    needs_fresh_comment: Mapped[bool | None] = mapped_column(nullable=True)
+
     # "ai_prefilled" until the owner/contributor changes the value → "manual".
     answer_source: Mapped[str] = mapped_column(String(20), default="ai_prefilled")
     # The current answer VALUE for this question, frozen to this assessment cycle
