@@ -889,7 +889,7 @@ function AssessmentsTab({
                 <TableHead className="normal-case">Date</TableHead>
                 <TableHead className="normal-case">Workflow</TableHead>
                 <TableHead className="normal-case">Preliminary Risk Classification</TableHead>
-                <TableHead className="normal-case">Org Role</TableHead>
+                <TableHead className="normal-case">Preliminary Org Role</TableHead>
                 <TableHead className="normal-case">Confirmed by</TableHead>
                 <TableHead className="normal-case">AI Assisted</TableHead>
                 <TableHead className="normal-case">Action</TableHead>
