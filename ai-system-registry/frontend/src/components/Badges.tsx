@@ -30,26 +30,22 @@ const LIFECYCLE_CLASSES: Record<LifecycleKey, string> = {
 export function TierBadge({
   tier,
   workflowStatus,
-  isChatbot: _isChatbot,
-  generatesSyntheticContent: _generatesSyntheticContent,
   transparency,
 }: {
   tier: TierKey;
   workflowStatus?: string;
-  isChatbot?: boolean;
-  generatesSyntheticContent?: boolean;
   transparency?: boolean;
 }) {
   const effectiveTier = workflowStatus !== undefined && workflowStatus !== "approved" ? "pending" : tier;
   const meta = TIER_META[effectiveTier] || { label: tier };
   const alsoTransparency = transparency === true;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      <Badge className={cn("rounded-full font-medium", TIER_CLASSES[effectiveTier] ?? TIER_CLASSES.minimal)}>
+    <span className="inline-flex flex-col items-start gap-1">
+      <Badge className={cn("whitespace-nowrap rounded-full font-medium", TIER_CLASSES[effectiveTier] ?? TIER_CLASSES.minimal)}>
         {meta.label}
       </Badge>
       {alsoTransparency && (
-        <Badge className={cn("rounded-full font-medium", TIER_CLASSES.limited)}>
+        <Badge className={cn("whitespace-nowrap rounded-full font-medium", TIER_CLASSES.limited)}>
           {TIER_META.limited.label}
         </Badge>
       )}

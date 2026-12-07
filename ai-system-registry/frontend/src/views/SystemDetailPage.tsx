@@ -588,8 +588,7 @@ function OverviewTab({
               <TierBadge
                 tier={system.tier}
                 workflowStatus={system.workflow_status}
-                isChatbot={system.is_chatbot}
-                generatesSyntheticContent={system.generates_synthetic_content}
+                transparency={system.co_issued_transparency}
               />
               <span className="text-sm text-muted-foreground">
                 Approved by {userName(approvedAssessment.confirmed_by, userMap)}
@@ -825,8 +824,7 @@ function AssessmentsTab({
               <TierBadge
                 tier={system.tier}
                 workflowStatus={system.workflow_status}
-                isChatbot={system.is_chatbot}
-                generatesSyntheticContent={system.generates_synthetic_content}
+                transparency={system.co_issued_transparency}
               />
               <Button size="sm" variant="outline" className="ml-auto shrink-0" onClick={() => viewResults(approvedAssessment)}>
                 View results
@@ -1620,8 +1618,7 @@ export default function SystemDetailPage() {
               <TierBadge
                 tier={system.tier}
                 workflowStatus={system.workflow_status}
-                isChatbot={system.is_chatbot}
-                generatesSyntheticContent={system.generates_synthetic_content}
+                transparency={system.co_issued_transparency}
               />
             </div>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">

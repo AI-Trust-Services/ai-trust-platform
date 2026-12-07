@@ -144,6 +144,9 @@ export interface AISystem {
   training_compute_flops: number;
   is_chatbot: boolean;
   generates_synthetic_content: boolean;
+  // CO-issued Art. 50 transparency companion to the tier (#348) — single source
+  // of truth for the transparency label (set only when a CO issues; false until).
+  co_issued_transparency: boolean;
 }
 
 export interface ClassificationRationale {
