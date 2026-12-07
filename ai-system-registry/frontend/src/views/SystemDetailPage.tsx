@@ -937,7 +937,6 @@ function AssessmentsTab({
                       <span className={cn(
                         "text-[12px]",
                         isInactive && "text-muted-foreground",
-                        isApproved && "font-medium text-[var(--success,#16a34a)]",
                       )}>
                         {assessmentStepLabel(a.status)}
                       </span>
