@@ -218,7 +218,7 @@ export default function RequirementsPage() {
                   <TableCell className="text-[13px] text-muted-foreground">{c.requirement_ref || "—"}</TableCell>
                   <TableCell className="text-[13px] text-muted-foreground">{c.article_ref || "—"}</TableCell>
                   <TableCell className="text-[13px]">{humanize(c.category)}</TableCell>
-                  <TableCell className="max-w-[200px] truncate" title={c.ai_system_id ? (systemsById[c.ai_system_id]?.name ?? c.ai_system_id) : undefined}>{c.ai_system_id ? (systemsById[c.ai_system_id]?.name ?? c.ai_system_id) : <Badge variant="secondary" className="rounded-full font-medium">Org-wide</Badge>}</TableCell>
+                  <TableCell title={c.ai_system_id ? (systemsById[c.ai_system_id]?.name ?? c.ai_system_id) : undefined}><div className="max-w-[200px] truncate">{c.ai_system_id ? (systemsById[c.ai_system_id]?.name ?? c.ai_system_id) : <Badge variant="secondary" className="rounded-full font-medium">Org-wide</Badge>}</div></TableCell>
                   <TableCell className="text-[13px] text-muted-foreground">{c.owner || "—"}</TableCell>
                   <TableCell><StatusBadge meta={CONTROL_STATUS_META} value={c.status} /></TableCell>
                   <TableCell className="text-[13px] text-muted-foreground">{fmtDate(c.due_date)}</TableCell>

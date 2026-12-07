@@ -285,7 +285,7 @@ export default function AssessmentsPage() {
                       </div>
                     )}
                   </TableCell>
-                  <TableCell className="max-w-[200px] truncate" title={systemsById[a.ai_system_id]?.name ?? a.ai_system_id}>{systemsById[a.ai_system_id]?.name ?? a.ai_system_id}</TableCell>
+                  <TableCell title={systemsById[a.ai_system_id]?.name ?? a.ai_system_id}><div className="max-w-[200px] truncate">{systemsById[a.ai_system_id]?.name ?? a.ai_system_id}</div></TableCell>
                   <TableCell>{frameworksById[a.framework_id]?.name ?? a.framework_id}</TableCell>
                   <TableCell>{humanize(a.type)}</TableCell>
                   <TableCell><StatusBadge meta={ASSESSMENT_STATUS_META} value={a.status} /></TableCell>
