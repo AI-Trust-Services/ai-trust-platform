@@ -3,7 +3,9 @@ import { useNavigate, useParams } from "react-router";
 import { AlertTriangle, ChevronLeft, Save } from "lucide-react";
 import { useAssessment } from "./AssessmentApp";
 import { ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
+import { PreliminaryClassificationCard } from "./PreliminaryClassificationCard";
 import { api } from "../../api/client";
+import { isGated } from "../../config/aiQuestionnaire";
 import { cn } from "@/lib/utils";
 
 /** Owner "Submit to compliance officer" screen (Figma 575:5832). Reached from the
@@ -11,17 +13,28 @@ import { cn } from "@/lib/utils";
 export default function AssessmentSubmitPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { state } = useAssessment();
+  const { state, solverResult } = useAssessment();
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Gated (dependent) questions can never be confirmed, so they must be excluded
+  // from the submit gate — mirrors the backend /submit gate and AssessmentApp's
+  // allConfirmed, which the sidebar Finalize button already keys off.
+  const currentAnswers = Object.fromEntries(
+    state.questions.map((q) => [q.question_key, q.answer ?? null]),
+  );
   const stillAssigned = state.questions.filter(
-    (q) => q.assignee_username && !q.owner_confirmed,
+    (q) =>
+      q.assignee_username &&
+      !q.owner_confirmed &&
+      !isGated(q.question_key, currentAnswers),
   ).length;
   const unconfirmed = ORDERED_QUESTION_KEYS.filter(
-    (k) => !state.questions.find((q) => q.question_key === k)?.owner_confirmed,
+    (k) =>
+      !isGated(k, currentAnswers) &&
+      !state.questions.find((q) => q.question_key === k)?.owner_confirmed,
   ).length;
   const lastQuestionKey = ORDERED_QUESTION_KEYS[ORDERED_QUESTION_KEYS.length - 1];
 
@@ -53,6 +66,19 @@ export default function AssessmentSubmitPage() {
           </span>
         </div>
       )}
+
+      {/* Preliminary (AI-generated, not final) risk classification — issue #475.
+          Tier + transparency come from the live solver (matches the start page);
+          org_role + citations from the /state snapshot. */}
+      <div className="mt-6">
+        <PreliminaryClassificationCard
+          solverResult={solverResult}
+          stateTier={state.tier}
+          stateTransparency={state.transparency}
+          orgRole={state.org_role}
+          sourceDocuments={state.source_documents}
+        />
+      </div>
 
       <p className="mt-4 text-muted-foreground">
         Once you have confirmed the assessment and submitted it to your compliance officer, the assessment will be

@@ -11,6 +11,12 @@ import type { Browser } from "@playwright/test";
  * `newPassword` is required for a freshly-created user (temporary password); omit it for an
  * account that already has a permanent password (e.g. the bootstrap admin).
  *
+ * Retry recovery: on a retried setup run, an earlier attempt may have already swapped a persona's
+ * temporary password for `newPassword` before a LATER persona's login failed and aborted the run.
+ * The temp-password submit then bounces back to the login form. When that happens (still on the
+ * login form, no update-password prompt) and `newPassword` is known, we retry the submit once with
+ * `newPassword` so an already-initialized persona can still authenticate on the retry.
+ *
  * Selectors are the stock Keycloak login theme (#username / #password / #kc-login and
  * #password-new / #password-confirm) — this deployment ships no custom theme (infra/keycloak/).
  */
@@ -42,6 +48,21 @@ export async function loginAndSaveState(
     await page.locator("#password").fill(password);
     await clickSubmit();
     await page.waitForLoadState("domcontentloaded");
+
+    // Retry recovery: if the temporary password was already consumed by a prior (partial) run,
+    // the account now has `newPassword` and the temp-password submit bounces back to the login
+    // form (still showing #username, no update-password prompt). Retry once with the permanent
+    // password so an already-initialized persona can log in on a setup retry.
+    if (
+      newPassword &&
+      (await page.locator("#password-new").count()) === 0 &&
+      (await page.locator("#username").count()) > 0
+    ) {
+      await page.locator("#username").fill(username);
+      await page.locator("#password").fill(newPassword);
+      await clickSubmit();
+      await page.waitForLoadState("domcontentloaded");
+    }
 
     // Freshly-created users must set a permanent password before the flow completes.
     if ((await page.locator("#password-new").count()) > 0) {

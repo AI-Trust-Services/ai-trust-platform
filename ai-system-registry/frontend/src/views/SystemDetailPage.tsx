@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useParams, useNavigate } from "react-router";
-import LuigiClient from "@luigi-project/client";
 import {
   ChevronLeft, ChevronDown, MoreVertical, Trash2, Download, Upload,
   CheckCircle2, FileText, RefreshCw, AlertTriangle,
@@ -464,6 +463,7 @@ function OverviewTab({
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     name: system.name,
+    description: system.description ?? "",
     intended_purpose: system.intended_purpose,
     lifecycle: system.lifecycle,
     planned_rollout_date: system.planned_rollout_date ?? "",
@@ -473,6 +473,7 @@ function OverviewTab({
   useEffect(() => {
     setForm({
       name: system.name,
+      description: system.description ?? "",
       intended_purpose: system.intended_purpose,
       lifecycle: system.lifecycle,
       planned_rollout_date: system.planned_rollout_date ?? "",
@@ -485,6 +486,7 @@ function OverviewTab({
     try {
       const updated = await api.updateSystem(system.id, {
         name: form.name,
+        description: form.description,
         intended_purpose: form.intended_purpose,
         lifecycle: form.lifecycle as AISystem["lifecycle"],
         planned_rollout_date: form.planned_rollout_date || null,
@@ -541,7 +543,7 @@ function OverviewTab({
                 <Button size="sm" variant="outline"
                   disabled={!mayWriteAssessments}
                   title={mayWriteAssessments ? undefined : "Requires permission: assessments:write"}
-                  onClick={() => navigate(`/systems/${system.id}/assessment`)}>
+                  onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
                   {assessments.length === 0 ? "Start" : "Continue"}
                 </Button>
               </div>
@@ -609,6 +611,14 @@ function OverviewTab({
                 <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
               </div>
               <div>
+                <label className="mb-1 block text-xs font-medium text-muted-foreground">System Description</label>
+                <Textarea
+                  value={form.description}
+                  rows={3}
+                  onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                />
+              </div>
+              <div>
                 <label className="mb-1 block text-xs font-medium text-muted-foreground">Intended Purpose</label>
                 <Textarea
                   value={form.intended_purpose}
@@ -654,6 +664,7 @@ function OverviewTab({
             <dl className="grid grid-cols-[160px_1fr] gap-x-4 gap-y-2 text-sm">
               {([
                 ["Name", system.name],
+                ["System Description", system.description || "—"],
                 ["Intended Purpose", system.intended_purpose],
                 ["Development Stage", LIFECYCLE_LABELS[system.lifecycle] ?? system.lifecycle],
                 ["Planned Roll-out", system.planned_rollout_date ? fmtDate(system.planned_rollout_date) : "—"],
@@ -700,10 +711,20 @@ function AssessmentsTab({
 }) {
   const showToast = useToast();
   const navigate = useNavigate();
-  const { mayWriteAssessments } = useModalControls();
+  const { mayWriteAssessments, mayApprove, username } = useModalControls();
   const [deleteTarget, setDeleteTarget] = useState<ComplianceAssessment | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // #514 — a submitted (locked) cycle is editable ONLY by the reviewing CO. Mirror
+  // AssessmentApp.isAssignedCo / the backend /issue + /co-answers gate: an approver
+  // who is the assigned CO, or any approver when none is assigned. Owners/engineers
+  // hold assessments:write but get a read-only view of a locked cycle, so the
+  // edit entry must not be offered to them (issue #514 req #2).
+  const isAssignedCo =
+    mayApprove &&
+    (!system.compliance_officer_username ||
+      system.compliance_officer_username === username);
 
   const approvedAssessment = assessments.find((a) => a.status === "approved");
   const draftAssessment = assessments.find((a) =>
@@ -739,10 +760,6 @@ function AssessmentsTab({
     setSubmitting(false);
   }
 
-  function goToCompliance() {
-    LuigiClient.linkManager().navigate("/home/assessments");
-  }
-
   // "View results" — open a SPECIFIC assessment cycle read-only in the single-page
   // screen (by id in the route path), not the compliance list.
   function viewResults(a: ComplianceAssessment) {
@@ -776,9 +793,15 @@ function AssessmentsTab({
                 </p>
               </div>
               <Button size="sm" className="ml-auto shrink-0"
-                disabled={!mayWriteAssessments}
-                title={mayWriteAssessments ? undefined : "Requires permission: assessments:write"}
-                onClick={() => navigate(`/systems/${system.id}/assessment`)}>
+                disabled={!mayWriteAssessments || mayApprove}
+                title={
+                  mayApprove
+                    ? "Compliance Officers cannot start assessments"
+                    : mayWriteAssessments
+                      ? undefined
+                      : "Requires permission: assessments:write"
+                }
+                onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
                 Start assessment
               </Button>
             </div>
@@ -826,10 +849,15 @@ function AssessmentsTab({
             <div className="flex items-center gap-3">
               <RefreshCw className="size-4 shrink-0 text-[var(--brand,#1147E9)]" />
               <p className="text-sm">
-                Assessment under review —{" "}
-                <button className="text-primary underline underline-offset-2" onClick={goToCompliance}>
-                  Continue in Compliance
-                </button>
+                Assessment under review
+                {isAssignedCo && (
+                  <>
+                    {" — "}
+                    <button className="text-primary underline underline-offset-2" onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
+                      Review / Edit
+                    </button>
+                  </>
+                )}
               </p>
             </div>
           ) : null}
@@ -892,10 +920,10 @@ function AssessmentsTab({
                       )}
                     </TableCell>
                     <TableCell>
-                      {(a.tier ?? (isApproved ? system.tier : null)) ? (
+                      {a.status === "approved" && (a.tier ?? system.tier) ? (
                         <TierBadge
                           tier={(a.tier ?? system.tier) as typeof system.tier}
-                          workflowStatus={system.workflow_status}
+                          workflowStatus="approved"
                           isChatbot={system.is_chatbot}
                           generatesSyntheticContent={
                             a.tier != null
@@ -925,7 +953,7 @@ function AssessmentsTab({
                               className="gap-1"
                               disabled={!mayWriteAssessments}
                               title={mayWriteAssessments ? undefined : "Requires permission: assessments:write"}
-                              onClick={goToCompliance}
+                              onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}
                             >
                               <PencilLine className="size-3" /> Edit
                             </Button>
@@ -939,7 +967,7 @@ function AssessmentsTab({
                                 <DropdownMenuItem onSelect={() => submitToCompliance(a)} disabled={submitting || !mayWriteAssessments}>
                                   Submit to compliance officer
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onSelect={goToCompliance} disabled={!mayWriteAssessments}>
+                                <DropdownMenuItem onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
                                   Edit
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
@@ -952,9 +980,24 @@ function AssessmentsTab({
                         )}
                         {(isUnderReview || isApproved || isInactive) && (
                           <>
-                            <Button size="sm" variant="outline" onClick={() => viewResults(a)}>
-                              View results
-                            </Button>
+                            {/* #514 — the reviewing CO gets a single edit entry
+                                ("Review / Edit", same editable view as Overview "Ready
+                                for review") INSTEAD of the read-only "View results" on a
+                                submitted cycle. Everyone else (and all roles on an
+                                approved/inactive cycle) keep read-only "View results". */}
+                            {isUnderReview && isAssignedCo ? (
+                              <Button
+                                size="sm"
+                                className="gap-1"
+                                onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}
+                              >
+                                <PencilLine className="size-3" /> Review / Edit
+                              </Button>
+                            ) : (
+                              <Button size="sm" variant="outline" onClick={() => viewResults(a)}>
+                                View results
+                              </Button>
+                            )}
                             {/* Only under-review assessments get mutation actions. Approved
                                 rows must go through /historicize (never a raw delete), and
                                 inactive rows are terminal — neither exposes Delete/Submit. */}
@@ -966,10 +1009,6 @@ function AssessmentsTab({
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem onSelect={goToCompliance} disabled={!mayWriteAssessments}>
-                                    Edit
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
                                   <DropdownMenuItem variant="destructive" disabled={!mayWriteAssessments} onSelect={() => setDeleteTarget(a)}>
                                     <Trash2 className="size-3.5" /> Delete
                                   </DropdownMenuItem>
@@ -1435,18 +1474,15 @@ export default function SystemDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [editMode, setEditMode] = useState(false);
 
-  // "Start new assessment" — the registry endpoint archives an approved cycle and
-  // begins a fresh one, or (if the current cycle is unapproved) just opens that
-  // one. Then navigate into the single-page app for the current cycle.
-  async function startNew() {
+  // "Start new assessment" — route through method selection first. The method
+  // page archives an approved cycle (or opens the current one) via /start-new on
+  // the user's choice; the `newCycle` flag tells it to begin a fresh cycle rather
+  // than bounce to an already-opened one.
+  function startNew() {
     if (!id) return;
-    try {
-      await api.startNewAssessment(id);
-    } catch (e) {
-      showToast(`Could not start a new assessment: ${(e as Error).message}`, true);
-      return;
-    }
-    navigate(`/systems/${id}/assessment`);
+    navigate(`/systems/${id}/assessment/method`, {
+      state: { from: `/systems/${id}`, newCycle: true },
+    });
   }
 
   const loadAll = useCallback(async () => {
@@ -1604,8 +1640,14 @@ export default function SystemDetailPage() {
 
             <Button
               size="sm"
-              disabled={!mayWriteAssessments}
-              title={mayWriteAssessments ? undefined : "Requires permission: assessments:write"}
+              disabled={!mayWriteAssessments || mayApprove}
+              title={
+                mayApprove
+                  ? "Compliance Officers cannot start assessments"
+                  : mayWriteAssessments
+                    ? undefined
+                    : "Requires permission: assessments:write"
+              }
               onClick={startNew}
             >
               Start new assessment
@@ -1618,7 +1660,10 @@ export default function SystemDetailPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem disabled={!mayWriteAssessments} onSelect={() => navigate(`/systems/${system.id}/assessment`)}>
+                <DropdownMenuItem
+                  disabled={!mayWriteAssessments || mayApprove}
+                  title={mayApprove ? "Compliance Officers cannot start assessments" : undefined}
+                  onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
                   Start assessment
                 </DropdownMenuItem>
                 <DropdownMenuItem disabled={!mayWrite} onSelect={() => setRolesOpen(true)}>

@@ -85,46 +85,58 @@ def _fetch_dossier(system_id: str) -> dict:
         conn.close()
 
 
-def _fetch_ai_output(system_id: str) -> dict | None:
+def _fetch_output(system_id: str, layer: str) -> dict | None:
     conn = _pg()
     try:
         cur = conn.cursor()
         cur.execute(
             "SELECT o.payload FROM assessment_dossier_outputs o "
             "JOIN assessment_dossiers d ON d.id = o.dossier_id "
-            "WHERE d.ai_system_id = %s AND o.layer = 'ai'",
-            (system_id,),
+            "WHERE d.ai_system_id = %s AND o.layer = %s",
+            (system_id, layer),
         )
         rows = cur.fetchall()
         if not rows:
             return None
-        assert len(rows) == 1, "ai layer must be write-once"
+        assert len(rows) == 1, f"{layer!r} layer must be write-once"
         return rows[0][0]
     finally:
         conn.close()
 
 
+def _fetch_ai_output(system_id: str) -> dict | None:
+    return _fetch_output(system_id, "ai")
+
+
 @pytest.fixture(autouse=True)
 def _stub_pipeline_minio():
-    """Patch the pipeline's MinIO upload (same as test_assessment.py) so /open's
-    background pipeline runs without a live MinIO."""
+    """In-memory stand-in for MinIO, active for every test in this module.
+
+    The questionnaire pipeline saves its result, the classification pipeline
+    reads it back and saves its own, and the solver reads that — /open runs the
+    whole chain. A write-only stub would leave the read-backs empty, so this
+    patches the ``minio_client`` JSON helpers with a round-trip dict store
+    (mirrors ``minio_store`` in test_assessment.py)."""
+    store: dict[str, object] = {}
+
+    async def _put(key: str, obj: object) -> None:
+        store[key] = obj
+
+    async def _get(key: str) -> object:
+        if key not in store:
+            raise KeyError(f"Object '{key}' not found")
+        return store[key]
+
     with ExitStack() as stack:
         stack.enter_context(
-            patch(
-                "app.questionnaire_pipeline.minio_client.ensure_bucket",
-                new_callable=AsyncMock,
-            )
+            patch("app.minio_client.put_json", new=AsyncMock(side_effect=_put))
+        )
+        stack.enter_context(
+            patch("app.minio_client.get_json", new=AsyncMock(side_effect=_get))
         )
         stack.enter_context(
             patch(
-                "app.questionnaire_pipeline.asyncio.to_thread",
-                new_callable=AsyncMock,
-                return_value=None,
-            )
-        )
-        stack.enter_context(
-            patch(
-                "app.questionnaire_pipeline.minio_client.get_presigned_url",
+                "app.minio_client.get_presigned_url",
                 new_callable=AsyncMock,
                 return_value="http://minio:9000/stub.json?sig=stub",
             )
@@ -252,47 +264,52 @@ async def test_reopen_does_not_create_a_second_dossier(client: httpx.AsyncClient
 
 
 @pytest.mark.asyncio
-async def test_open_is_best_effort_when_dossier_fails(
-    client: httpx.AsyncClient, monkeypatch
-):
-    """A failing dossier snapshot must not 500 /open or poison the transaction.
+async def test_open_fails_when_dossier_fails(client: httpx.AsyncClient, monkeypatch):
+    """A failing dossier snapshot must abort /open (hard precondition).
 
-    Regression guard for the savepoint: a snapshot query error inside
-    create_dossier_in_session rolls back only the dossier (begin_nested), so the
-    seeded question_states + llm_status still commit and /open returns 200.
-    Without the savepoint the poisoned txn would fail the outer commit → 500.
+    The dossier is now in the main transaction — if it fails the whole /open
+    rolls back (no question_states written), and a retry /open can succeed once
+    the underlying issue is gone.
     """
     import app.routers.assessment as asmt
     from sqlalchemy import text
 
     async def _boom(session, row, assessment_id):
-        # Simulate a snapshot query error (poisons the subtransaction).
+        # Simulate a snapshot query error (poisons the transaction).
         await session.execute(text("SELECT 1 FROM table_that_does_not_exist"))
 
     monkeypatch.setattr(asmt, "create_dossier_in_session", _boom)
 
     system_id = await _create_system(client, "Resilient System", "desc")
-    r = await client.post(
-        f"/v1/systems/{system_id}/assessment/open", headers=_hdr(_OWNER)
-    )
-    assert r.status_code == 200, r.text
+    # ASGITransport re-raises server exceptions in the test process, so a 500
+    # surfaces as an exception here rather than an HTTP response.
+    with pytest.raises(Exception):
+        await client.post(
+            f"/v1/systems/{system_id}/assessment/open", headers=_hdr(_OWNER)
+        )
 
     conn = _pg()
     try:
         cur = conn.cursor()
-        # No dossier was created …
+        # Neither the dossier nor question_states should have been written.
         cur.execute(
             "SELECT count(*) FROM assessment_dossiers WHERE ai_system_id = %s",
             (system_id,),
         )
-        assert cur.fetchone()[0] == 0
-        # … but the cycle opened: question_states still committed.
+        assert cur.fetchone()[0] == 0, "dossier must not be written on failure"
         cur.execute(
             "SELECT count(*) FROM question_states WHERE system_id = %s", (system_id,)
         )
-        assert cur.fetchone()[0] > 0, "question_states should still be seeded"
+        assert cur.fetchone()[0] == 0, "question_states must not be written on failure"
     finally:
         conn.close()
+
+    # Once the patch is removed (simulating the issue being fixed) a retry succeeds.
+    monkeypatch.undo()
+    r2 = await client.post(
+        f"/v1/systems/{system_id}/assessment/open", headers=_hdr(_OWNER)
+    )
+    assert r2.status_code == 200, r2.text
 
 
 # ── (B) append the AI output layer after the pipeline completes ───────────────
@@ -384,3 +401,342 @@ async def test_deleting_assessment_cascades_dossier(client: httpx.AsyncClient):
         )
     finally:
         conn.close()
+
+
+# ── (C) user_confirmed (#370) on /submit + co_issued (#370) on /issue ─────────
+
+_CO = "officer1"
+
+
+async def _confirm_all_and_submit(client: httpx.AsyncClient, system_id: str) -> None:
+    """Owner-confirm every question of the current cycle, then submit to the CO
+    (assigning the CO first, as the compliance 'New Assessment' modal does)."""
+    r = await client.post(
+        f"/v1/systems/{system_id}/workflow/assign",
+        json={"compliance_officer_username": _CO},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    for q in state["questions"]:
+        r = await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
+            headers=_hdr(_OWNER),
+        )
+        assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "done"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # #498 — the CO must confirm every question before issuing. Confirming all keys is
+    # safe (the gate only requires non-gated keys); persisted via the autosave route.
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS)},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_submit_writes_user_confirmed_layer(client: httpx.AsyncClient):
+    """On /submit the dossier gains a 'user_confirmed' layer (per-question
+    confirmed answers + classification as-shown) IN PARALLEL to 'ai' — the AI
+    layer is untouched (#370's hard requirement: never overwrite the AI results)."""
+    system_id = await _create_system(client, "Submit System", "desc")
+    await _open_and_settle(client, system_id)
+    ai_before = _fetch_ai_output(system_id)
+    assert ai_before is not None
+
+    await _confirm_all_and_submit(client, system_id)
+
+    uc = _fetch_output(system_id, "user_confirmed")
+    assert uc is not None, "/submit should append the user_confirmed layer"
+    assert isinstance(uc["answers"], list) and uc["answers"], "per-question answers"
+    assert all(a["confirmed_by"] == _OWNER for a in uc["answers"])
+    # Classification as-shown (the stub pipeline derived a tier at /open).
+    assert uc["classification"]["tier"] is not None
+
+    # The AI layer is still there and unchanged — the two layers coexist.
+    assert _fetch_ai_output(system_id) == ai_before
+
+
+@pytest.mark.asyncio
+async def test_issue_writes_co_issued_bundle(client: httpx.AsyncClient):
+    """When the CO issues, the dossier gains a self-contained 'co_issued' bundle:
+    frozen inputs + the ai + user_confirmed layers + the CO's binding decision."""
+    system_id = await _create_system(client, "Issue System", "desc")
+    await _open_and_settle(client, system_id)
+    await _confirm_all_and_submit(client, system_id)
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    bundle = _fetch_output(system_id, "co_issued")
+    assert bundle is not None, "/issue should append the co_issued bundle"
+    # Self-contained: inputs + both prior layers + the CO decision.
+    assert bundle["inputs"]["system"]["id"] == system_id
+    assert bundle["ai"] is not None
+    assert bundle["user_confirmed"] is not None
+    assert bundle["co_issued"]["tier"] == "high"
+    assert bundle["co_issued"]["transparency"] is True
+    assert bundle["co_issued"]["issued_by"] == _CO
+
+
+@pytest.mark.asyncio
+async def test_co_issued_bundle_records_co_answer_edits(client: httpx.AsyncClient):
+    """#481: the CO's per-question answer edits sent with /issue are recorded in the
+    co_issued bundle under `co_answers` for audit traceability."""
+    system_id = await _create_system(client, "CO Edits System", "desc")
+    await _open_and_settle(client, system_id)
+    await _confirm_all_and_submit(client, system_id)
+
+    # The CO adjusted two questions before issuing (the frontend holds these as
+    # session-local overrides and autosaves them via /co-answers; #504 the issue
+    # endpoint rejects co_answers that differ from the persisted draft, so they
+    # must be saved first — exactly what the UI's flushCoSave does before issuing).
+    co_answers = {
+        "Scope_1": ["YES"],
+        "High_Risk_2": ["EMPLOYMENT_AND_WORKER_MANAGEMENT"],
+    }
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": co_answers,
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # Each changed answer needs a CO comment explaining it before issuing.
+    for qkey in co_answers:
+        r = await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+            json={"body": f"CO edit rationale for {qkey}."},
+            headers=_hdr(_CO),
+        )
+        assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={
+            "tier": "high",
+            "org_role": "deployer",
+            "co_answers": co_answers,
+            "confirmed": True,
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    bundle = _fetch_output(system_id, "co_issued")
+    assert bundle is not None
+    assert bundle["co_issued"]["co_answers"] == co_answers
+    assert bundle["co_issued"]["org_role"] == "deployer"
+
+
+@pytest.mark.asyncio
+async def test_co_issued_bundle_reflects_resubmitted_answers(client: httpx.AsyncClient):
+    """After a CO reject→resubmit, the co_issued bundle must carry the owner's
+    FINAL answers, not the first submission. The user_confirmed layer is
+    write-once (pinned to submit #1), so the bundle sources its confirmed answers
+    from live question_states at confirm time instead of that frozen layer."""
+    system_id = await _create_system(client, "Resubmit System", "desc")
+    await _open_and_settle(client, system_id)
+    await _confirm_all_and_submit(client, system_id)
+
+    # CO bounces it back.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/reject",
+        json={"note": "please revise"},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    # Owner changes one answer (a change from the AI pre-fill needs a comment
+    # before it can be re-confirmed), then resubmits.
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    qkey = state["questions"][0]["question_key"]
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "RESUBMITTED_VALUE"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "revised per CO"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code in (200, 201), r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "resubmitted"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+    # #498 — a reject clears the CO's confirm progress, so the resubmitted answers
+    # must be freshly CO-confirmed before issuing.
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS)},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    # The user_confirmed LAYER is pinned to submit #1 (blank answer, write-once).
+    uc = _fetch_output(system_id, "user_confirmed")
+    uc_q0 = next(a for a in uc["answers"] if a["question_key"] == qkey)
+    assert uc_q0["answer"] != "RESUBMITTED_VALUE"
+
+    # The co_issued bundle carries the FINAL, resubmitted answer.
+    bundle = _fetch_output(system_id, "co_issued")
+    b_q0 = next(
+        a for a in bundle["user_confirmed"]["answers"] if a["question_key"] == qkey
+    )
+    assert b_q0["answer"] == "RESUBMITTED_VALUE"
+
+
+# ---------------------------------------------------------------------------
+# GET /assessment/files tests (issue #469)
+# ---------------------------------------------------------------------------
+
+
+def _set_question_ai_references(
+    assessment_id: str, question_key: str, refs: list
+) -> None:
+    """Overwrite ai_references on a question_states row (raw SQL, no trigger)."""
+    import json
+
+    conn = _pg()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE question_states SET ai_references = %s "
+            "WHERE assessment_id = %s AND question_key = %s",
+            (json.dumps(refs), assessment_id, question_key),
+        )
+        assert cur.rowcount == 1, f"question_states row not found for {question_key}"
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.asyncio
+async def test_assessment_files_happy_path(client: httpx.AsyncClient):
+    """Dossier with one document + a matching ai_reference → AssessmentFileResponse
+    with the correct citation built from filename matching."""
+    system_id = await _create_system(client, "Files Happy", "desc")
+    _insert_document(system_id, "technical-spec.pdf", "indexed")
+
+    await _open_and_settle(client, system_id)
+
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assessment_id = state["assessment_id"]
+    qkey = state["questions"][0]["question_key"]
+
+    # Seed an ai_reference that points to the document by filename.
+    _set_question_ai_references(
+        assessment_id,
+        qkey,
+        [
+            {
+                "sourceType": "Document",
+                "source": "technical-spec.pdf",
+                "quote": "sample quote",
+                "location": "p.3",
+            }
+        ],
+    )
+
+    r = await client.get(
+        f"/v1/systems/{system_id}/assessment/files",
+        params={"assessment_id": assessment_id},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    files = r.json()
+    assert len(files) == 1
+    f = files[0]
+    assert f["filename"] == "technical-spec.pdf"
+    assert len(f["citations"]) == 1
+    c = f["citations"][0]
+    assert c["question_key"] == qkey
+    assert c["question_position"] >= 1
+    assert c["quote"] == "sample quote"
+
+
+@pytest.mark.asyncio
+async def test_assessment_files_dossier_not_found(client: httpx.AsyncClient):
+    """Unknown assessment_id → empty list (no data leak, no 404)."""
+    system_id = await _create_system(client, "Files NoDoc", "desc")
+    await _open_and_settle(client, system_id)
+
+    r = await client.get(
+        f"/v1/systems/{system_id}/assessment/files",
+        params={"assessment_id": "ASS-NOPE0000"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == []
+
+
+@pytest.mark.asyncio
+async def test_assessment_files_cross_system_mismatch(client: httpx.AsyncClient):
+    """assessment_id belonging to a different system → empty list (no data leak)."""
+    system_a = await _create_system(client, "Files System A", "desc")
+    system_b = await _create_system(client, "Files System B", "desc")
+    await _open_and_settle(client, system_a)
+    await _open_and_settle(client, system_b)
+
+    state_a = (
+        await client.get(
+            f"/v1/systems/{system_a}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assessment_id_a = state_a["assessment_id"]
+
+    # Query system B but pass system A's assessment_id — must return empty.
+    r = await client.get(
+        f"/v1/systems/{system_b}/assessment/files",
+        params={"assessment_id": assessment_id_a},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == []

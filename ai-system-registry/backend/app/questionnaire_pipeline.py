@@ -22,16 +22,17 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from functools import partial
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from ai_trust_logging import correlation_id_var, get_logger
 from ai_trust_persistence import SessionLocal
 from ai_trust_persistence.models.ai_system import AISystem
 from app import minio_client
-from app.llm.client import chat
+from app.llm.client import RuntimeConfig, chat, resolve_runtime_config
 from app.llm.parsing import LLMParseError, parse_with_retry
 from app.llm.templates import load_questionnaire, load_template
 from app.llm.validators import validate_questionnaire_batch
@@ -94,9 +95,12 @@ def _system_evidence(row: AISystem) -> str:
     **Allowlist — do not add columns here.** A field belongs in this block only if
     the user can *see it and change it* in the UI: a visible, editable value that is
     wrong can be discovered and corrected by its owner, an invisible one never can.
-    These five are exactly the fields the registration form collects
+    These six are exactly the fields the registration form collects
     (``RegisterSystem.tsx``) and the "AI System Details" card edits
-    (``SystemDetailPage.tsx``).
+    (``SystemDetailPage.tsx``). ``description`` is the (optional) technical system
+    description; ``intended_purpose`` is the mandatory EU AI Act intended purpose —
+    both are user-entered free text, so both qualify. A blank ``description`` is
+    dropped by the empty-value filter below.
 
     Every other column on ``ai_systems`` is either a schema default nobody entered
     (``system_type='application'``, ``autonomy_level='decision_support'``,
@@ -115,7 +119,8 @@ def _system_evidence(row: AISystem) -> str:
     """
     fields = {
         "name": row.name,  # "Name of AI system"
-        "intended_purpose": row.intended_purpose,  # "System Description"
+        "description": row.description,  # "System description" (optional, technical)
+        "intended_purpose": row.intended_purpose,  # "Intended purpose under the EU AI Act"
         "lifecycle": row.lifecycle,  # "Development stage"
         "planned_rollout_date": row.planned_rollout_date,  # "Planned roll-out date"
         "git_repo_url": row.git_repo_url,  # "Github repository"
@@ -149,14 +154,23 @@ def _consumed_documents(rag_chunks: list[dict]) -> list[dict]:
     return list(seen.values())
 
 
-async def _retrieve_rag_documents(system_id: str, username: str) -> list[dict]:
-    """Retrieve RAG document chunks for the system. Returns empty list on any failure."""
-    payload = {
+async def _retrieve_rag_documents(
+    system_id: str, username: str, version_ids: list[str] | None = None
+) -> list[dict]:
+    """Retrieve RAG document chunks for the system. Returns empty list on any failure.
+
+    When ``version_ids`` is supplied, retrieval is pinned to those exact document
+    versions (the assessment-cycle snapshot), so the pipeline sees exactly the
+    documents that were indexed at ``/open``.
+    """
+    payload: dict = {
         "ai_system_id": system_id,
         "query": _RAG_QUERY,
         "k": _RAG_K,
         "mode": "hybrid",
     }
+    if version_ids:
+        payload["version_ids"] = version_ids
     headers = {"x-forwarded-preferred-username": username}
     cid = correlation_id_var.get("")
     if cid:
@@ -182,6 +196,38 @@ async def _retrieve_rag_documents(system_id: str, username: str) -> list[dict]:
         return []
 
 
+# Display-only context fields consumed by the frontend Context tab (the
+# assessment companion). They are never sent to the answering LLM: they bloat the
+# prompt and, in the CO case, carry legal citations the model must not answer from
+# (questionnaire_answer.md §7). `answerSemantics`/`optionSemantics` are kept — they
+# are genuine answering guidance.
+_DISPLAY_ONLY_FIELDS = (
+    "ownerContext",
+    "coContext",
+    "examples",
+    "extendedExamples",
+)
+
+
+def _strip_display_fields(questionnaire: dict) -> dict:
+    """Return a copy of the questionnaire with frontend-only context fields
+    removed from every question and every MULTISELECT option."""
+
+    def clean(obj: dict) -> dict:
+        out = {k: v for k, v in obj.items() if k not in _DISPLAY_ONLY_FIELDS}
+        options = out.get("allowedAnswers")
+        if isinstance(options, list):
+            out["allowedAnswers"] = [
+                clean(o) if isinstance(o, dict) else o for o in options
+            ]
+        return out
+
+    return {
+        **{k: v for k, v in questionnaire.items() if k != "questions"},
+        "questions": [clean(q) for q in questionnaire.get("questions", [])],
+    }
+
+
 def _build_user_message(
     questionnaire: dict,
     registration_evidence: str,
@@ -190,7 +236,7 @@ def _build_user_message(
     """Assemble the user message: questionnaire config + all evidence."""
     parts = [
         "Questionnaire Configuration:",
-        json.dumps(questionnaire, indent=2),
+        json.dumps(_strip_display_fields(questionnaire), indent=2),
         "",
         "Provided Evidence:",
         "",
@@ -287,6 +333,7 @@ async def _run_batch(
     registration_evidence: str,
     rag_chunks: list[dict],
     batch_idx: int,
+    config: RuntimeConfig | None = None,
 ) -> list[dict]:
     """Run one LLM call for a batch (category slice) of the questionnaire.
 
@@ -294,6 +341,10 @@ async def _run_batch(
     batch's question config (ids, completeness, allowed values, strength rules).
     Raises ``LLMParseError`` on truncation or unparseable/invalid output after
     up to 3 total LLM attempts.
+
+    ``config`` is the provider pinned for the whole run (see
+    ``run_questionnaire_pipeline``); passed straight to ``chat()`` so every batch
+    uses the same provider.
     """
     task = f"questionnaire_answer_batch_{batch_idx}"
     user_message = _build_user_message(batch, registration_evidence, rag_chunks)
@@ -307,6 +358,7 @@ async def _run_batch(
         task=task,
         json_mode=True,
         max_tokens=_QUESTIONNAIRE_MAX_TOKENS,
+        config=config,
     )
 
     if llm_response.get("finish_reason") == "length":
@@ -340,6 +392,8 @@ async def run_questionnaire_pipeline(
     prompt_id: str,
     username: str,
     batch_callback: Any = None,  # async callable(batch_results: list[dict]) -> None
+    config: RuntimeConfig | None = None,
+    version_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run the questionnaire answer pipeline for a given AI system.
 
@@ -383,7 +437,9 @@ async def run_questionnaire_pipeline(
 
     # 3. Build evidence — registration data (always) + RAG documents (best-effort).
     registration_evidence = _system_evidence(row)
-    rag_chunks = await _retrieve_rag_documents(system_id, username)
+    rag_chunks = await _retrieve_rag_documents(
+        system_id, username, version_ids=version_ids
+    )
     if rag_chunks:
         logger.info(
             "questionnaire_pipeline.rag_retrieved",
@@ -402,11 +458,26 @@ async def run_questionnaire_pipeline(
         extra={"system_id": system_id, "batches": len(batches)},
     )
 
+    # Resolve the LLM provider ONCE for the whole run and pin it across every
+    # batch, so a mid-run admin config change can't split one assessment across
+    # two providers (the dossier records a single model for the run). When the
+    # orchestrator (pipeline 3) already resolved a provider, it is passed in so
+    # the questionnaire and classification steps share one provider.
+    run_config = config or await resolve_runtime_config()
+    logger.info(
+        "questionnaire_pipeline.provider_pinned",
+        extra={
+            "system_id": system_id,
+            "provider": run_config.source,
+            "model": run_config.model,
+        },
+    )
+
     callback_lock = asyncio.Lock()
 
     async def _run_and_callback(idx: int, batch: dict) -> list[dict]:
         results = await _run_batch(
-            batch, system_prompt, registration_evidence, rag_chunks, idx
+            batch, system_prompt, registration_evidence, rag_chunks, idx, run_config
         )
         if batch_callback is not None:
             async with callback_lock:
@@ -445,7 +516,7 @@ async def run_questionnaire_pipeline(
     result = {"results": merged}
 
     # 5. Persist to MinIO.
-    timestamp = datetime.now(timezone.utc)
+    timestamp = datetime.now(UTC)
     run_key = _result_key(system_id, questionnaire_id, timestamp)
     await minio_client.put_json(run_key, result)
     presigned_url = await minio_client.get_presigned_url(run_key, expires_hours=24)
@@ -473,5 +544,16 @@ async def run_questionnaire_pipeline(
         "consumed": {
             "evidence": _evidence_fields(row),
             "documents": _consumed_documents(rag_chunks),
+        },
+        # The LLM provider pinned for this run — model id + endpoint host, never the
+        # token. Recorded in the dossier for audit/traceability (#406 requirement:
+        # "retain the model identifier with generated results").
+        "provider": {
+            "source": run_config.source,
+            "model": run_config.model,
+            "stub": run_config.stub,
+            "host": urlparse(run_config.base_url).hostname
+            if run_config.base_url
+            else None,
         },
     }

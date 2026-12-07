@@ -1,6 +1,6 @@
 export type TierKey = "prohibited" | "gpai-systemic" | "gpai-standard" | "high" | "limited" | "minimal" | "pending";
 export type LifecycleKey = "development" | "testing" | "prod_ready" | "market" | "service" | "updated" | "decommissioned";
-export type OrgRole = "provider" | "deployer" | "both" | "importer" | "distributor" | "authorised_representative";
+export type OrgRole = "pending" | "provider" | "deployer" | "both" | "importer" | "distributor" | "authorised_representative";
 export type SystemType = "application" | "model" | "component" | "service";
 export type AutonomyLevel = "decision_support" | "human_in_the_loop" | "human_on_the_loop" | "fully_automated";
 export type WorkflowStatus = "draft" | "business_pending" | "technical_pending" | "pending_review" | "info_requested" | "approved" | "rejected" | "returned";
@@ -115,9 +115,19 @@ export interface QuestionState {
     quote?: string | null;
   }>;
   ai_explanation: string | null;
+  // The AI's originally-proposed answer, retained even after the owner overrides
+  // it (answer_source flips to "manual"); null when the AI did not answer. Confidence
+  // and references describe THIS answer, so the reviewer can see both the AI
+  // suggestion and the user's answer (#435).
+  ai_original_answer: string | null;
   // True while the background prefill pipeline is running and this question
   // has not yet received an AI answer. Clears when the batch covering it completes.
   llm_pending: boolean;
+  // True when `answer` is the compliance officer's FINAL override issued at /issue
+  // (#498), shown on the owner's read-only "View results" so the questionnaire is
+  // consistent with the issued classification. UI labels it "Adjusted by Compliance
+  // Officer". Optional — only present on an approved cycle.
+  co_overridden?: boolean;
 }
 
 export interface ConfidenceCounts {
@@ -149,6 +159,7 @@ export interface AssessmentState {
   system_name: string;
   registration_mode: string;
   owner_username: string | null;
+  compliance_officer_username: string | null;
   workflow_status: string;
   status_label: string;
   editable: boolean;
@@ -168,6 +179,33 @@ export interface AssessmentState {
   prefill_pending: boolean;
   // True if the background pipeline failed — user may retry via /open.
   prefill_failed: boolean;
+  // True if the completed prefill ran on the offline stub (no live LLM) — answers
+  // are placeholder and the classification is not meaningful; show a contact-admin banner.
+  prefill_stub: boolean;
+  // #481 — the CO's persisted in-review answer overrides for this cycle
+  // ({question_key: [values]}); empty for owner/contributor. Re-seeds the CO's
+  // working selection after leaving and returning to the review.
+  co_draft_answers: Record<string, string[]>;
+  // #481 — the CO's covering comment from /issue (per-cycle); shown in the read-only
+  // issued-classification view. null until issued.
+  co_issued_note: string | null;
+  // #498 — the question_keys the CO has confirmed while reviewing this (locked) cycle.
+  // Drives the sidebar Complete/Incomplete in CO review mode + the issue gate; empty
+  // for the owner/contributor view.
+  co_confirmed_keys: string[];
+  // Rule C: {question_key: iso8601} of when the CO changed a previously-confirmed answer
+  // (server-derived). A CO comment at/after it satisfies the re-change gate; drives the
+  // per-question Confirm-button gate. Empty for the owner/contributor view.
+  co_answer_changed_at?: Record<string, string>;
+  // #482: the CO's most recent rejection note while the cycle is `returned`.
+  // null unless the live cycle was sent back with comments.
+  review_note: ReviewNote | null;
+}
+
+export interface ReviewNote {
+  note: string;
+  author: string;
+  created_at: string;
 }
 
 export interface QuestionComment {
@@ -176,6 +214,22 @@ export interface QuestionComment {
   author_username: string;
   body: string;
   created_at: string;
+}
+
+export interface AssessmentFileCitation {
+  question_key: string;
+  question_position: number;
+  quote?: string | null;
+  location?: string | null;
+}
+
+export interface AssessmentFile {
+  document_id: string;
+  version_id: string;
+  filename: string;
+  version_label?: string | null;
+  indexed_at?: string | null;
+  citations: AssessmentFileCitation[];
 }
 
 export interface UserSummary {
@@ -472,6 +526,7 @@ export interface AISystemFormData {
 // the creator, so it is not sent here. contributors is a roster of usernames.
 export interface RegisterSystemInput {
   name: string;
+  description?: string;
   intended_purpose: string;
   lifecycle?: LifecycleKey;
   planned_rollout_date?: string | null;
@@ -534,6 +589,28 @@ export interface AuditEvent {
 export interface AuditEventListResponse {
   total: number;
   items: AuditEvent[];
+}
+
+// ── Hierarchy Solver (POST /classification/resolve) ──────────────────────────
+export interface ResolvedLabel {
+  labelId: string;
+  result: boolean;
+  source: "pipeline" | "user" | "skipped";
+  confidence: number | null;
+  confidenceBand: "High" | "Medium" | "Low" | null;
+  explanation: string | null;
+}
+
+export interface ResolveResponse {
+  risk: ResolvedLabel;
+  transparency: ResolvedLabel | null;
+  roles: ResolvedLabel[];
+}
+
+export interface LabelOverrides {
+  answers?: Record<string, string[]>;
+  labels?: Record<string, boolean>;
+  riskWinner?: string;
 }
 
 

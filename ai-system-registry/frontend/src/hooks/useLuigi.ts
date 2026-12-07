@@ -1,9 +1,116 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigate, useNavigationType } from "react-router";
 import LuigiClient from "@luigi-project/client";
 
 export function useLuigiInit(onInit: (ctx: unknown) => void): void {
   useEffect(() => {
-    const id = LuigiClient.addInitListener((ctx) => { onInit(ctx); LuigiClient.uxManager().hideLoadingIndicator(); });
+    const id = LuigiClient.addInitListener((ctx) => {
+      // Clear any stale mfePath state from a prior visit so a sidebar click always
+      // lands on the systems list rather than a remembered detail page.
+      // Spread existing state to preserve any keys Luigi/the shell stored on this entry.
+      window.top?.history.replaceState(
+        { ...(window.top.history.state ?? {}), mfePath: undefined },
+        "",
+        window.top.location.href,
+      );
+      onInit(ctx);
+      LuigiClient.uxManager().hideLoadingIndicator();
+    });
     return () => { LuigiClient.removeInitListener(id); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/**
+ * Syncs React Router location changes into the top-window history so the
+ * browser back button steps through in-MFE pages rather than jumping straight
+ * to the previous Luigi node (the shell landing page).
+ *
+ * All MFEs run same-origin inside a Luigi iframe, so window.top.history is
+ * always accessible. Each in-MFE navigation pushes a new top-window entry
+ * with the same shell URL but a {mfePath} state payload. Pressing back fires
+ * top-window popstate; if mfePath is present we restore the route inside
+ * React Router. When the user exhausts in-MFE history the entry without
+ * mfePath is reached and Luigi handles the navigation normally.
+ */
+export function useTopHistory(): void {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const navigationType = useNavigationType();
+  const mounted = useRef(false);
+  // Track the location.key of a popstate-driven restore so we can skip
+  // re-pushing that navigation to top-window history. Using location.key
+  // (set by React Router on every navigate call) avoids the rAF timing
+  // race: the key is available synchronously in the same render cycle.
+  const restoringKey = useRef<string | null>(null);
+
+  // Sync current MFE path into top-window history on every navigation.
+  useEffect(() => {
+    if (restoringKey.current === location.key) {
+      restoringKey.current = null; // consume the guard
+      return; // skip re-syncing the entry we just restored from popstate
+    }
+    if (!mounted.current) {
+      mounted.current = true;
+      // On initial mount, stamp mfePath onto the current top-window entry (the Luigi
+      // node entry, or the page's own entry when loaded directly). This records the
+      // initial route so pressing back from the first detail page returns to the list.
+      window.top?.history.replaceState(
+        { ...(window.top.history.state ?? {}), mfePath: location.pathname },
+        "",
+        window.top.location.href,
+      );
+      return;
+    }
+    // Inside a Luigi iframe window.top !== window, so React Router hash navigation
+    // only affects the iframe's history — a pushState on window.top creates one new
+    // top-window entry per MFE sub-page, which is what we want.
+    // When loaded directly (window === window.top) React Router already pushed a
+    // top-window entry for the hash change; we stamp mfePath onto it via replaceState
+    // to avoid creating a duplicate entry.
+    //
+    // For replace navigations (e.g. consumeHandoff restoring a saved path) we also
+    // use replaceState on window.top — a push would create an extra back-step.
+    if (window.top !== window) {
+      if (navigationType === "REPLACE") {
+        window.top?.history.replaceState(
+          { ...(window.top.history.state ?? {}), mfePath: location.pathname },
+          "",
+          window.top.location.href,
+        );
+      } else {
+        window.top?.history.pushState(
+          { mfePath: location.pathname },
+          "",
+          window.top.location.href,
+        );
+      }
+    } else {
+      window.history.replaceState(
+        { ...window.history.state, mfePath: location.pathname },
+        "",
+        window.location.href,
+      );
+    }
+  }, [location.key, location.pathname, navigationType]);
+
+  // Listen for top-window back/forward and restore the MFE route.
+  useEffect(() => {
+    const top = window.top ?? window;
+    function onPopState(e: PopStateEvent) {
+      const path = (e.state as { mfePath?: string } | null)?.mfePath;
+      if (!path) return; // no mfePath → Luigi entry, let Luigi handle it
+      // navigate() will produce a new location.key; capture it via a
+      // synchronous navigate call so the location effect can skip the push.
+      // We set restoringKey before navigate() — React Router processes it
+      // synchronously and the effect fires with the new key in the same cycle.
+      navigate(path, { replace: true });
+      // After navigate the new location is committed; read back the key
+      // from the router's current state. We use a ref write here (not state)
+      // so it is available synchronously when the useEffect above runs.
+      // The key is set via the callback form to avoid a stale-closure issue.
+      restoringKey.current = window.history.state?.key ?? null;
+    }
+    top.addEventListener("popstate", onPopState);
+    return () => top.removeEventListener("popstate", onPopState);
+  }, [navigate]);
 }

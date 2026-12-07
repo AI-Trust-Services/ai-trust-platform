@@ -68,6 +68,16 @@ def minio_store():
             raise KeyError(f"Object '{key}' not found")
         return store[key]
 
+    async def _list_latest_classification(system_id: str, config_id: str) -> object:
+        import os
+
+        config_id = os.path.basename(config_id)
+        prefix = f"classification-results/{system_id}/{config_id}/"
+        candidates = [k for k in store if k.startswith(prefix)]
+        if not candidates:
+            return None
+        return store[max(candidates)]
+
     with ExitStack() as stack:
         stack.enter_context(
             patch("app.minio_client.put_json", new=AsyncMock(side_effect=_put))
@@ -80,6 +90,12 @@ def minio_store():
                 "app.minio_client.get_presigned_url",
                 new_callable=AsyncMock,
                 return_value=_STUB_PRESIGNED,
+            )
+        )
+        stack.enter_context(
+            patch(
+                "app.minio_client.list_latest_classification",
+                new=AsyncMock(side_effect=_list_latest_classification),
             )
         )
         yield store
@@ -102,9 +118,62 @@ async def _open(client: httpx.AsyncClient, system_id: str, user: str = _OWNER):
     return r2.json()
 
 
+async def _open_with_concrete(
+    client: httpx.AsyncClient,
+    system_id: str,
+    question_id: str = "Scope_1",
+    value: str = "YES",
+):
+    """Open a system with the AI prefill forced to a CONCRETE, HIGH-confidence
+    answer on ``question_id`` — the offline stub otherwise answers every question
+    NOT_ENOUGH_INFORMATION with null confidence, which the change-gate now treats
+    as 'no AI answer to change'. Returns the settled state."""
+    result = {
+        "results": [
+            {
+                "questionId": question_id,
+                "question": "injected",
+                "questionType": "PREDEFINED",
+                "answer": [
+                    {"value": value, "answerStrength": "HIGH", "reason": "test"}
+                ],
+                "explanation": "injected",
+                "references": [],
+            }
+        ]
+    }
+    import app.questionnaire_pipeline as _qp
+
+    original_parse = _qp.parse_with_retry
+
+    async def _patched(text, *, task, validator, chat_fn, messages, **kw):
+        import json as _json
+
+        try:
+            block = (
+                messages[-1]["content"]
+                .split("Questionnaire Configuration:\n", 1)[1]
+                .split("\n\nProvided Evidence:", 1)[0]
+            )
+            qids = [q["id"] for q in _json.loads(block).get("questions", [])]
+        except (IndexError, ValueError, KeyError):
+            qids = []
+        if question_id in qids:
+            return result
+        return await original_parse(
+            text,
+            task=task,
+            validator=validator,
+            chat_fn=chat_fn,
+            messages=messages,
+            **kw,
+        )
+
+    with patch("app.questionnaire_pipeline.parse_with_retry", new=_patched):
+        return await _open(client, system_id)
+
+
 # ── open / prefill ────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_open_prefills_from_questionnaire_pipeline(client: httpx.AsyncClient):
     """POST /open runs the prefill pipeline: every catalogue question gets a state,
@@ -116,6 +185,10 @@ async def test_open_prefills_from_questionnaire_pipeline(client: httpx.AsyncClie
 
     assert state["prefilled"] is True
     assert len(state["questions"]) > 1
+    # The e2e runs the offline stub, so the completed prefill is flagged as stub
+    # (drives the "no live LLM — contact admin" banner on the assessment screen).
+    assert state["prefill_stub"] is True
+    assert state["prefill_failed"] is False
     by_key = {q["question_key"]: q for q in state["questions"]}
     scope = by_key["Scope_1"]
     assert scope["answer"] == "NOT_ENOUGH_INFORMATION"
@@ -136,8 +209,7 @@ async def test_open_prefills_from_questionnaire_pipeline(client: httpx.AsyncClie
         )
         assert q["answer"] == expected, q["question_key"]
     assert all(q["confidence"] is None for q in state["questions"])
-    # Null confidence → not auto-confirmed.
-    # High/medium confidence answers from a real LLM would be auto-confirmed.
+    # Null confidence → not confirmed (humans must confirm explicitly).
     assert all(not q["confirmed"] for q in state["questions"])
     assert all(not q["owner_confirmed"] for q in state["questions"])
     # Nothing was established, so every question is flagged for review — a
@@ -177,6 +249,29 @@ async def test_open_sets_prefill_failed_when_pipeline_fails(client: httpx.AsyncC
     state2 = await _open(client, system_id)
     assert state2["prefilled"] is True
     assert state2["prefill_failed"] is False
+
+
+@pytest.mark.asyncio
+async def test_reopen_reruns_a_stub_cycle(client: httpx.AsyncClient):
+    """A stub-prefilled cycle (no live LLM at run time) must re-run on re-open —
+    not be a dead-end. The e2e stub marks the first run llm_status='stub'; a second
+    /open re-schedules the pipeline (like 'failed'), so prefill_stub is cleared
+    while the retry is pending/running rather than returning the stale stub state."""
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    # Default e2e provider is the offline stub → this cycle is flagged stub.
+    assert state["prefilled"] is True
+    assert state["prefill_stub"] is True
+
+    # Re-open must re-trigger the background pipeline (clears the stub status to
+    # pending). Without the stub-retry fix this would no-op and stay stub.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/open", headers=_hdr(_OWNER)
+    )
+    assert r.status_code == 200, r.text
+    # Immediately after re-open the cycle is being re-run, so it is no longer
+    # reported as a settled stub result.
+    assert r.json()["prefill_stub"] is False
 
 
 @pytest.mark.asyncio
@@ -245,6 +340,135 @@ async def test_open_is_idempotent(client: httpx.AsyncClient):
     assert confirmed[qkey] is True
 
 
+@pytest.mark.asyncio
+async def test_high_confidence_answers_are_not_auto_confirmed(
+    client: httpx.AsyncClient,
+):
+    """Regression guard for issue #439: AI-prefilled answers with high or medium
+    confidence must NOT be auto-confirmed. The confidence band is stored, but
+    confirmed_at/confirmed_by are only set by an explicit human action.
+
+    The stub returns NOT_ENOUGH_INFORMATION (null confidence) so this test patches
+    parse_with_retry to inject a HIGH-strength YES answer for Scope_1 and a
+    MEDIUM-strength YES answer for Transparency_1, letting the real _on_batch /
+    _proposals_from_results path run with both confidence bands.
+    """
+    system_id = await _create_system(client)
+
+    # Inject HIGH confidence on Scope_1 and MEDIUM confidence on Transparency_1 (both are
+    # PREDEFINED questions with the same allowedAnswers). Each is in its own
+    # dependency group so they land in separate batch calls; the patch intercepts
+    # each batch independently.
+    _scope_1_result = {
+        "results": [
+            {
+                "questionId": "Scope_1",
+                "question": "Is your system an AI system within the meaning of the AI Act?",
+                "questionType": "PREDEFINED",
+                "answer": [
+                    {
+                        "value": "YES",
+                        "answerStrength": "HIGH",
+                        "reason": "The system matches the EU AI Act definition.",
+                    }
+                ],
+                "explanation": "High-confidence answer injected by test fixture.",
+                "references": [],
+            },
+        ]
+    }
+    _transparency_1_result = {
+        "results": [
+            {
+                "questionId": "Transparency_1",
+                "question": "Is the AI system intended to interact with natural persons?",
+                "questionType": "PREDEFINED",
+                "answer": [
+                    {
+                        "value": "NO",
+                        "answerStrength": "MEDIUM",
+                        "reason": "No indication of third-country public authority use.",
+                    }
+                ],
+                "explanation": "Medium-confidence answer injected by test fixture.",
+                "references": [],
+            },
+        ]
+    }
+
+    original_parse = None
+
+    async def _patched_parse_with_retry(
+        text, *, task, validator, chat_fn, messages, **kw
+    ):
+        # Intercept batches containing Scope_1 or Transparency_1 to inject confidence bands;
+        # fall through to the real stub for all other batches.
+        import json as _json
+
+        try:
+            block = (
+                messages[-1]["content"]
+                .split("Questionnaire Configuration:\n", 1)[1]
+                .split("\n\nProvided Evidence:", 1)[0]
+            )
+            question_ids = [q["id"] for q in _json.loads(block).get("questions", [])]
+        except (IndexError, ValueError, KeyError):
+            question_ids = []
+
+        if "Scope_1" in question_ids:
+            return _scope_1_result
+        if "Transparency_1" in question_ids:
+            return _transparency_1_result
+
+        return await original_parse(
+            text,
+            task=task,
+            validator=validator,
+            chat_fn=chat_fn,
+            messages=messages,
+            **kw,
+        )
+
+    import app.questionnaire_pipeline as _qp
+
+    original_parse = _qp.parse_with_retry
+
+    with patch(
+        "app.questionnaire_pipeline.parse_with_retry", new=_patched_parse_with_retry
+    ):
+        state = await _open(client, system_id)
+
+    by_key = {q["question_key"]: q for q in state["questions"]}
+    scope_1 = by_key["Scope_1"]
+    transparency_1 = by_key["Transparency_1"]
+
+    # Both confidence bands are written — the pipeline ran the injected paths.
+    assert scope_1["confidence"] == "high", "expected high confidence band on Scope_1"
+    assert scope_1["answer"] == "YES", "expected YES answer on Scope_1"
+    assert scope_1["answer_source"] == "ai_prefilled"
+
+    assert transparency_1["confidence"] == "medium", (
+        "expected medium confidence band on Transparency_1"
+    )
+    assert transparency_1["answer"] == "NO", "expected NO answer on Transparency_1"
+    assert transparency_1["answer_source"] == "ai_prefilled"
+
+    # No question must be auto-confirmed regardless of confidence band (#439).
+    assert not scope_1["confirmed"], (
+        "Scope_1 must NOT be auto-confirmed despite high confidence"
+    )
+    assert not scope_1["owner_confirmed"], "owner_confirmed must be False for Scope_1"
+    assert not transparency_1["confirmed"], (
+        "Transparency_1 must NOT be auto-confirmed despite medium confidence"
+    )
+    assert not transparency_1["owner_confirmed"], (
+        "owner_confirmed must be False for Transparency_1"
+    )
+    assert all(not q["confirmed"] for q in state["questions"]), (
+        "no AI-prefilled answer should be auto-confirmed"
+    )
+
+
 # ── mandatory-comment-on-change confirm gate ─────────────────────────────────
 
 
@@ -276,13 +500,12 @@ async def test_confirm_changed_answer_blocked_without_comment(
     client: httpx.AsyncClient,
 ):
     system_id = await _create_system(client)
-    await _open(client, system_id)
-    state = await _open(client, system_id)
-    qkey = next(q["question_key"] for q in state["questions"] if q["answer"])
-    # Change the AI answer.
+    await _open_with_concrete(client, system_id)  # Scope_1 → HIGH "YES"
+    qkey = "Scope_1"
+    # Change the concrete AI answer.
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
-        json={"answer": "Owner-edited answer differing from the AI proposal."},
+        json={"answer": "NO"},
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
@@ -309,41 +532,58 @@ async def test_confirm_changed_answer_blocked_without_comment(
 
 
 @pytest.mark.asyncio
-async def test_confirm_change_requires_comment_after_the_change(
+async def test_confirm_change_accepts_pre_change_comment(
     client: httpx.AsyncClient,
 ):
-    """A comment that predates the change must NOT satisfy the gate — the comment
-    has to be recorded at/after the answer change (audit of the override)."""
+    """Rule C: a comment made BEFORE the change is sufficient to confirm a changed
+    answer (until it is confirmed). (The re-change-after-confirm half of rule C — a
+    post-confirmation change voiding the prior comment — is driven by
+    needs_fresh_comment and covered by test_state_has_qualifying_comment_tracks_change_gate;
+    it can't be exercised through the confirm endpoint on a binary YES/NO question,
+    because the only re-change value is the AI original, which isn't a gated change.)"""
     system_id = await _create_system(client)
-    state = await _open(client, system_id)
-    qkey = next(q["question_key"] for q in state["questions"] if q["answer"])
-    # A pre-existing comment, before any change.
+    await _open_with_concrete(client, system_id)  # Scope_1 → HIGH "YES"
+    qkey = "Scope_1"
+    # A comment made BEFORE any change.
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
-        json={"body": "Looks fine as prefilled."},
+        json={"body": "Looks fine, but I may adjust."},
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
-    # Now change the answer.
+    # Change the answer away from the AI pre-fill.
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
-        json={"answer": "Owner-edited value that differs from the AI proposal."},
+        json={"answer": "NO"},
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
-    # Confirm must still be rejected: the only comment predates the change.
+    # The pre-change comment IS sufficient to confirm (never confirmed before).
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
         headers=_hdr(_OWNER),
     )
-    assert r.status_code == 422, r.text
-    # A fresh comment (after the change) unblocks it.
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_change_declined_ai_answer_needs_no_comment(client: httpx.AsyncClient):
+    """When the AI declined to answer (NOT_ENOUGH_INFORMATION / CONFLICT / null —
+    here the offline stub's null-confidence answer), manually entering an answer is
+    NOT a 'changed AI answer': no comment is required and Confirm passes directly."""
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    qkey = "Scope_1"  # root question, never gated; stub gives it null confidence
+    scope_1 = next(q for q in state["questions"] if q["question_key"] == qkey)
+    assert scope_1["confidence"] is None
     r = await client.post(
-        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
-        json={"body": "Changed: the prefill missed the HR context."},
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "A manually entered answer the AI never proposed."},
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
+    assert r.json()["answer_source"] == "ai_prefilled"  # not "manual"
+    # Confirm succeeds with no comment.
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
         headers=_hdr(_OWNER),
@@ -399,6 +639,78 @@ async def test_revert_to_ai_original_clears_confirmation(client: httpx.AsyncClie
     q_now = next(x for x in st.json()["questions"] if x["question_key"] == qkey)
     assert q_now["confirmed"] is False
     assert q_now["owner_confirmed"] is False
+
+
+@pytest.mark.asyncio
+async def test_state_exposes_ai_original_answer_after_override(
+    client: httpx.AsyncClient,
+):
+    """#435: the AI's originally-proposed answer is retained and exposed on /state
+    even after the owner overrides it, so the reviewer can show both the AI answer
+    (with its confidence/references) and the user's answer.
+
+    Uses a CONCRETE AI answer: #478 makes overriding a declined (null-confidence)
+    answer non-manual, so retention must be exercised on an answer the AI actually
+    established — which is also the reviewer-card scenario #435 targets."""
+    system_id = await _create_system(client)
+    state = await _open_with_concrete(client, system_id)  # Scope_1 → HIGH "YES"
+    qkey, ai_original = "Scope_1", "YES"
+    q = next(x for x in state["questions"] if x["question_key"] == qkey)
+    assert q["answer"] == ai_original
+    # Before any override the field mirrors the AI answer.
+    assert q["ai_original_answer"] == ai_original
+    # Override it with a different concrete answer.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "NO"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # The POST /answer response itself carries the AI original (not only the later
+    # GET /state reload) — so an optimistic client patch keeps it (review: PR #477).
+    assert r.json()["answer_source"] == "manual"
+    assert r.json()["ai_original_answer"] == ai_original
+    st = await client.get(
+        f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+    )
+    q_now = next(x for x in st.json()["questions"] if x["question_key"] == qkey)
+    assert q_now["answer_source"] == "manual"
+    assert q_now["answer"] == "NO"
+    # The AI original survives the override — both answers remain available.
+    assert q_now["ai_original_answer"] == ai_original
+
+
+@pytest.mark.asyncio
+async def test_ai_original_answer_stays_null_when_ai_never_answered(
+    client: httpx.AsyncClient,
+):
+    """#435 (review): a question the AI never answered keeps ai_original_answer=null
+    even after the owner fills it manually — the manual answer must NOT backfill it.
+
+    This is the case that triggers the misleading CO reviewer block: the reviewer's
+    "AI suggested answer" card is gated on a non-null ai_original_answer, so a null
+    original must stay null. Reached via the save_answer fresh-create path (answering
+    an ungated question before any prefill has seeded/answered it)."""
+    system_id = await _create_system(client)
+    qkey = "Scope_1"  # ungated → /answer is accepted without a prior prefill
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "Manually filled; the AI never answered this one."},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # The AI never answered (null confidence/original), so filling it manually is
+    # NOT a "changed AI answer" (#478): provenance stays "ai_prefilled" and no AI
+    # original is attributed. The point of this test is the null original below.
+    assert r.json()["answer_source"] == "ai_prefilled"
+    assert r.json()["ai_original_answer"] is None
+    st = await client.get(
+        f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+    )
+    q_now = next(x for x in st.json()["questions"] if x["question_key"] == qkey)
+    assert q_now["answer_source"] == "ai_prefilled"
+    # Must stay null — not overwritten with the manual answer.
+    assert q_now["ai_original_answer"] is None
 
 
 @pytest.mark.asyncio
@@ -566,6 +878,120 @@ async def test_submit_after_confirming_all(client: httpx.AsyncClient):
     )
     assert r.status_code == 200, r.text
     assert r.json()["workflow_status"] == "pending_review"
+
+
+@pytest.mark.asyncio
+async def test_submit_emits_sent_for_review_audit_event(client: httpx.AsyncClient):
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models import AuditEvent
+
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    for q in state["questions"]:
+        await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
+            headers=_hdr(_OWNER),
+        )
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/finalize", headers=_hdr(_OWNER)
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "ready for review"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+    state = r.json()
+    assessment_id = state.get("assessment_id")
+    assert assessment_id, "submit response must include assessment_id"
+
+    async with AsyncSession(engine) as session:
+        rows = (
+            (
+                await session.execute(
+                    select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    events = [{"action": row.action, "ai_system_id": row.ai_system_id} for row in rows]
+    assert any(
+        e["action"] == "assessment.sent_for_review" and e["ai_system_id"] == system_id
+        for e in events
+    ), f"audit event not found; got: {events}"
+
+
+@pytest.mark.asyncio
+async def test_issue_emits_approved_audit_event(client: httpx.AsyncClient):
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models import AuditEvent
+
+    system_id = await _submit_as_owner(client)
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": False, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assessment_id = r.json().get("assessment_id")
+    assert assessment_id
+
+    async with AsyncSession(engine) as session:
+        rows = (
+            (
+                await session.execute(
+                    select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    events = [{"action": row.action, "ai_system_id": row.ai_system_id} for row in rows]
+    assert any(
+        e["action"] == "assessment.approved" and e["ai_system_id"] == system_id
+        for e in events
+    ), f"audit event not found; got: {events}"
+
+
+@pytest.mark.asyncio
+async def test_reject_emits_rejected_audit_event(client: httpx.AsyncClient):
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models import AuditEvent
+
+    system_id = await _submit_as_owner(client)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/reject",
+        json={"note": "needs more detail"},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assessment_id = r.json().get("assessment_id")
+    assert assessment_id
+
+    async with AsyncSession(engine) as session:
+        rows = (
+            (
+                await session.execute(
+                    select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    events = [{"action": row.action, "ai_system_id": row.ai_system_id} for row in rows]
+    assert any(
+        e["action"] == "assessment.rejected" and e["ai_system_id"] == system_id
+        for e in events
+    ), f"audit event not found; got: {events}"
 
 
 @pytest.mark.asyncio
@@ -763,9 +1189,26 @@ async def _submit_as_owner(client: httpx.AsyncClient) -> str:
     return system_id
 
 
+async def _co_confirm_all(
+    client: httpx.AsyncClient, system_id: str, user: str = _CO
+) -> None:
+    """CO confirms every question — the #498 issue gate. Confirming all keys is safe:
+    the gate only requires every non-gated key to be confirmed, so extra (gated) keys
+    are ignored. Persisted via the co-answers autosave endpoint."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS)},
+        headers=_hdr(user),
+    )
+    assert r.status_code == 200, r.text
+
+
 @pytest.mark.asyncio
 async def test_co_issue_sets_approved_and_immutable(client: httpx.AsyncClient):
     system_id = await _submit_as_owner(client)
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "high", "transparency": True, "confirmed": True},
@@ -787,6 +1230,279 @@ async def test_co_issue_sets_approved_and_immutable(client: httpx.AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_co_can_comment_while_locked_owner_cannot(client: httpx.AsyncClient):
+    """The reviewing CO may comment on a question while the cycle is locked for
+    review (pending_review); the owner, locked out, may not."""
+    system_id = await _submit_as_owner(client)
+    qkey = "Scope_1"
+    # CO leaves an optional comment (no answer change) — always allowed.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Reviewed and agree with the owner's answer."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # The owner cannot comment on the locked cycle (stays the documented 409).
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "owner trying to comment"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 409, r.text
+
+
+@pytest.mark.asyncio
+async def test_co_comment_visible_to_owner_after_approve(client: httpx.AsyncClient):
+    """A CO's review comment persists on the (per-cycle) question and is readable by
+    the owner once the assessment is approved."""
+    system_id = await _submit_as_owner(client)
+    qkey = "Scope_1"
+    body_text = "CO note: evidence supports this answer."
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": body_text},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # Owner reads the approved cycle's comments (systems:read, read-only).
+    r = await client.get(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    bodies = [c["body"] for c in r.json()]
+    assert body_text in bodies
+
+
+@pytest.mark.asyncio
+async def test_issue_blocked_when_co_changes_answer_without_comment(
+    client: httpx.AsyncClient,
+):
+    """A CO answer change (co_draft differs from the owner's submission) must carry a
+    CO comment explaining it — else /issue is 422. Commenting unblocks the issue."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    system_id = await _submit_as_owner(client)
+    qkey = "Scope_1"  # owner's stub answer is NOT_ENOUGH_INFORMATION
+    # CO overrides the answer to YES (a change) and confirms every question.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {qkey: ["YES"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # Blocked: the changed answer has no CO comment.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+    assert "change" in r.text.lower()
+    # CO comments on the changed question, then issue succeeds.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Changed to YES: the system is in scope per the uploaded spec."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_co_issue_blocked_when_changed_answer_is_stale(client: httpx.AsyncClient):
+    """Rule C (CO flow), server-derived: when the CO changes a PREVIOUSLY-CONFIRMED
+    answer, the server stamps co_answer_changed_at from the persisted draft+confirmations
+    (not trusted from the client). A comment recorded before that stamp no longer counts,
+    so /issue is 422; a fresh comment after it unblocks. The client cannot bypass the gate
+    by omitting a stale flag — there isn't one."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    system_id = await _submit_as_owner(client)
+    qkey = "Scope_1"
+    all_keys = list(ASSESSMENT_QUESTION_KEYS)
+    # Save 1: CO sets the answer to NO and confirms it (first save → not yet a
+    # post-confirmation change, so no stamp). An old comment justifies this.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {qkey: ["NO"]}, "confirmed_keys": all_keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Old rationale for NO."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # Save 2: CO changes the ALREADY-CONFIRMED answer to YES (still re-sends it confirmed).
+    # The server derives the post-confirmation change and stamps co_answer_changed_at.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {qkey: ["YES"]}, "confirmed_keys": all_keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert qkey in (r.json().get("co_answer_changed_at") or {})
+    # The old comment predates the stamp → blocked, even though the client sent no stale
+    # flag and re-sent the answer as confirmed.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+    assert "change" in r.text.lower()
+    # A fresh comment recorded after the stamp unblocks the issue.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Fresh rationale for YES after the re-change."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_co_restoring_multiselect_answer_is_not_a_change(
+    client: httpx.AsyncClient,
+):
+    """Regression: a CO draft that restores the owner's MULTISELECT answer — same
+    options, reordered — must NOT count as a change at /issue, so no comment is
+    required. A raw-string compare would differ (the owner's JSON.stringify form has no
+    spaces, the backend json.dumps form does; order differs too); the gate canonicalizes
+    with _norm_answer."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    system_id = await _create_system(client)
+    r = await client.post(
+        f"/v1/systems/{system_id}/workflow/assign",
+        json={"compliance_officer_username": _CO},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    await _open(client, system_id)
+    # Scope_1=YES ungates Scope_2 (a MULTISELECT). Owner answers it in the frontend's
+    # JSON.stringify form (no spaces).
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/Scope_1/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/Scope_2/answer",
+        json={"answer": '["Defense","Research"]'},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    await _confirm_all_as_owner(client, system_id, state)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "done"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # CO restores the SAME Scope_2 answer, reordered — not a change, so no comment.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {"Scope_2": ["Research", "Defense"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+            "stale_keys": [],
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_co_issue_rejects_co_answers_differing_from_saved_draft(
+    client: httpx.AsyncClient,
+):
+    """#504 — the issue gate validates applicability against the persisted CO draft,
+    but the dossier records body.co_answers. Sending co_answers that differ from the
+    saved draft (an edit that never autosaved) is rejected with 409 so the audited
+    decision and the gate can never read a different review revision."""
+    system_id = await _submit_as_owner(client)
+    await _co_confirm_all(client, system_id)
+    # Nothing saved into co_draft_answers (helper persisted answers={}), yet the
+    # client sends edits with the issue call → mismatch → 409.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={
+            "tier": "high",
+            "co_answers": {"Scope_1": ["YES"]},
+            "confirmed": True,
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 409, r.text
+    # Once the same edits are persisted via the autosave route, the issue succeeds.
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {"Scope_1": ["YES"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # A CO answer change needs a comment before issuing.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/Scope_1/comments",
+        json={"body": "CO override rationale."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={
+            "tier": "high",
+            "co_answers": {"Scope_1": ["YES"]},
+            "confirmed": True,
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
 async def test_co_issue_requires_confirmation_checkbox(client: httpx.AsyncClient):
     system_id = await _submit_as_owner(client)
     r = await client.post(
@@ -798,12 +1514,12 @@ async def test_co_issue_requires_confirmation_checkbox(client: httpx.AsyncClient
 
 
 @pytest.mark.asyncio
-async def test_co_transparency_only_with_high(client: httpx.AsyncClient):
+async def test_co_transparency_blocked_for_prohibited(client: httpx.AsyncClient):
     system_id = await _submit_as_owner(client)
-    # transparency + a non-high tier is rejected (the combo rule).
+    # transparency + prohibited is rejected; all other tiers are allowed.
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
-        json={"tier": "minimal", "transparency": True, "confirmed": True},
+        json={"tier": "prohibited", "transparency": True, "confirmed": True},
         headers=_hdr(_CO),
     )
     assert r.status_code == 422, r.text
@@ -831,9 +1547,10 @@ async def test_co_reject_returns_to_owner_editable_again(client: httpx.AsyncClie
         headers=_hdr(_CO),
     )
     assert r.status_code == 422, r.text
+    note = "Please add evidence for question 3."
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/reject",
-        json={"note": "Please add evidence for question 3."},
+        json={"note": note},
         headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text
@@ -845,7 +1562,28 @@ async def test_co_reject_returns_to_owner_editable_again(client: httpx.AsyncClie
     st = await client.get(
         f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
     )
-    assert st.json()["editable"] is True
+    owner_state = st.json()
+    assert owner_state["editable"] is True
+    # #482: the CO's rejection note is surfaced to the owner in GET /state so the
+    # ping-pong is visible in the UI, not only in the email.
+    assert owner_state["review_note"] is not None
+    assert owner_state["review_note"]["note"] == note
+    assert owner_state["review_note"]["author"] == _CO
+    assert owner_state["review_note"]["created_at"]
+
+    # After the owner resubmits (confirmations persist across the bounce), the cycle
+    # is no longer `returned`, so the review_note clears.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "fixed"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "pending_review"
+    st = await client.get(
+        f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+    )
+    assert st.json()["review_note"] is None
 
 
 @pytest.mark.asyncio
@@ -962,6 +1700,7 @@ async def test_issue_without_assigned_co_allows_any_approver(client: httpx.Async
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "high", "transparency": True, "confirmed": True},
@@ -969,6 +1708,102 @@ async def test_issue_without_assigned_co_allows_any_approver(client: httpx.Async
     )
     assert r.status_code == 200, r.text
     assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_co_issue_blocked_until_all_confirmed(client: httpx.AsyncClient):
+    """#498 — the CO must confirm every (non-gated) question before issuing. Mirrors
+    the owner's submit gate: issuing without full CO confirmation is 422; once the CO
+    has confirmed all, the issue succeeds."""
+    system_id = await _submit_as_owner(client)
+    # No CO confirmations yet → 422 even with a valid tier + checkbox.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+    assert "confirm" in r.json()["detail"].lower()
+    # Confirm all → issue now succeeds.
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_co_answers_persist_confirmed_keys(client: httpx.AsyncClient):
+    """#498 — the co-answers autosave persists the CO's confirm progress, and
+    GET /state surfaces it as co_confirmed_keys (so the sidebar re-seeds on reload)."""
+    system_id = await _submit_as_owner(client)
+    r0 = await client.get(
+        f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO)
+    )
+    keys = [q["question_key"] for q in r0.json()["questions"]][:2]
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.get(f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO))
+    assert sorted(r.json()["co_confirmed_keys"]) == sorted(keys)
+
+
+@pytest.mark.asyncio
+async def test_reject_clears_co_review_progress(client: httpx.AsyncClient):
+    """#498 — a CO reject voids the review of this submission: the confirm progress
+    and in-review answer overrides are cleared, so after the owner resubmits the CO
+    must confirm the revised answers again before the issue gate opens."""
+    system_id = await _submit_as_owner(client)
+    # CO records a draft override + confirms every question, then bounces it back.
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {"Scope_1": ["YES"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/reject",
+        json={"note": "please revise"},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # Both maps are cleared on reject.
+    st = (
+        await client.get(f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO))
+    ).json()
+    assert st["co_confirmed_keys"] == []
+    assert st["co_draft_answers"] == {}
+    # Owner resubmits (answers unchanged → still owner-confirmed).
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # Issuing is blocked again until the CO re-confirms the resubmitted answers.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
 
 
 # ── R2-2: issuing a classification generates obligations + requirements ──────
@@ -1008,6 +1843,7 @@ async def test_issue_high_tier_generates_obligations_and_requirements(
     in the same transaction as the approve."""
     system_id = await _submit_as_owner(client)
     assert await _count_governance(system_id) == (0, 0)  # none before issue
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "high", "transparency": True, "confirmed": True},
@@ -1020,12 +1856,223 @@ async def test_issue_high_tier_generates_obligations_and_requirements(
 
 
 @pytest.mark.asyncio
+async def test_issue_coerces_pending_org_role_to_provider(client: httpx.AsyncClient):
+    """Edge case (#436): if the prefill never resolved an organisation role, it is
+    still "pending" when the CO issues. A *completed* classification must never
+    carry "pending" — the issue handler coerces it to the conservative EU AI Act
+    default (provider) so the row shows a concrete role and still generates its
+    governance chain."""
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models.ai_system import AISystem
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    system_id = await _submit_as_owner(client)
+    # Force the unresolved-role case: reset the live role to "pending" while locked.
+    async with AsyncSession(engine) as s:
+        row = await s.get(AISystem, system_id)
+        row.org_role = "pending"
+        await s.commit()
+
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    async with AsyncSession(engine) as s:
+        row = await s.get(AISystem, system_id)
+        assert row.org_role == "provider", (
+            "a completed assessment must not stay 'pending'"
+        )
+    obligations, _ = await _count_governance(system_id)
+    assert obligations > 0, "coerced provider role must still generate obligations"
+
+
+@pytest.mark.asyncio
+async def test_issue_persists_co_chosen_org_role(client: httpx.AsyncClient):
+    """#498: the CO may confirm/adjust the organisation role on the issue page. An
+    explicit role in the issue body wins over whatever prefill resolved and is
+    persisted on both the live row and the frozen assessment snapshot."""
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models.ai_system import AISystem
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    system_id = await _submit_as_owner(client)
+    # Prefill resolved some role; the CO overrides it to deployer at issue time.
+    async with AsyncSession(engine) as s:
+        row = await s.get(AISystem, system_id)
+        row.org_role = "provider"
+        await s.commit()
+
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={
+            "tier": "high",
+            "transparency": True,
+            "org_role": "deployer",
+            "confirmed": True,
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["org_role"] == "deployer"
+
+    async with AsyncSession(engine) as s:
+        row = await s.get(AISystem, system_id)
+        assert row.org_role == "deployer", "CO's role choice must win over prefill"
+
+
+@pytest.mark.asyncio
+async def test_issue_rejects_invalid_org_role(client: httpx.AsyncClient):
+    """#498: an org role outside ISSUABLE_ROLES is rejected by schema validation."""
+    system_id = await _submit_as_owner(client)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "org_role": "overlord", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_issued_cycle_shows_co_final_answers_to_owner(
+    client: httpx.AsyncClient,
+):
+    """#498: once the CO issues, the owner's view of the assessment must show the CO's
+    FINAL per-question answers (not the owner's submitted ones) so the questionnaire is
+    consistent with the issued classification. The overridden question is flagged
+    `co_overridden`; untouched questions keep the owner answer and are not flagged."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS, QUESTION_TYPES
+
+    system_id = await _submit_as_owner(client)
+
+    # Pick a plain PREDEFINED (single-value) question the CO will override.
+    qkey = next(
+        k for k in ASSESSMENT_QUESTION_KEYS if QUESTION_TYPES.get(k) == "PREDEFINED"
+    )
+    # CO overrides that one answer to "NO" and confirms every question (issue gate).
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {qkey: ["NO"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    # A CO answer change requires a comment explaining it before issuing.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "CO override: not in scope after reviewing the evidence."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "co_answers": {qkey: ["NO"]}, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    # The OWNER opens the finished assessment — must see the CO's final answer.
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    by_key = {q["question_key"]: q for q in state["questions"]}
+    assert by_key[qkey]["answer"] == "NO", "owner must see the CO's issued answer"
+    assert by_key[qkey]["co_overridden"] is True
+    # An untouched question is not flagged and keeps its own (owner/AI) answer.
+    other = next(k for k in ASSESSMENT_QUESTION_KEYS if k != qkey)
+    assert by_key[other]["co_overridden"] is False
+
+
+@pytest.mark.asyncio
+async def test_co_draft_answers_autosave_persist_and_nondestructive(
+    client: httpx.AsyncClient,
+):
+    """#481: the CO's in-review answer overrides are saved server-side, returned by
+    GET /state, and never touch the owner's submitted question_states answers."""
+    system_id = await _submit_as_owner(client)
+    before = (
+        await client.get(f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO))
+    ).json()
+    qkey = before["questions"][0]["question_key"]
+    owner_answer_before = before["questions"][0]["answer"]
+
+    draft = {qkey: ["YES"], "High_Risk_2": ["EMPLOYMENT_AND_WORKER_MANAGEMENT"]}
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": draft},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["co_draft_answers"] == draft
+
+    # Persisted: a fresh read (as if the CO left and returned) still carries them.
+    after = (
+        await client.get(f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO))
+    ).json()
+    assert after["co_draft_answers"] == draft
+    # Non-destructive: the owner's submitted answer for that question is unchanged.
+    q = next(x for x in after["questions"] if x["question_key"] == qkey)
+    assert q["answer"] == owner_answer_before
+
+
+@pytest.mark.asyncio
+async def test_co_draft_answers_rejected_when_not_locked(client: httpx.AsyncClient):
+    """#481: saving CO review answers is only allowed while the cycle is locked
+    (pending_review). An opened-but-not-submitted cycle returns 409."""
+    system_id = await _create_system(client)
+    await _open(client, system_id)
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {"Scope_1": ["YES"]}},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 409, r.text
+
+
+@pytest.mark.asyncio
+async def test_issue_note_snapshotted_and_surfaced_in_state(client: httpx.AsyncClient):
+    """#481: the CO's covering comment at /issue is snapshotted on the cycle and
+    returned by GET /state so the read-only issued view can show it."""
+    system_id = await _submit_as_owner(client)
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={
+            "tier": "high",
+            "confirmed": True,
+            "note": "Reviewed — agree with high-risk.",
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status_label"] == "approved"
+    assert r.json()["co_issued_note"] == "Reviewed — agree with high-risk."
+
+    # A fresh read still carries it.
+    after = (
+        await client.get(f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_CO))
+    ).json()
+    assert after["co_issued_note"] == "Reviewed — agree with high-risk."
+
+
+@pytest.mark.asyncio
 async def test_issue_minimal_tier_generates_no_obligations(
     client: httpx.AsyncClient,
 ):
     """A minimal-risk classification has no EU AI Act obligations — generation is a
     no-op (not an error)."""
     system_id = await _submit_as_owner(client)
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": "minimal", "confirmed": True},
@@ -1039,16 +2086,17 @@ async def test_issue_minimal_tier_generates_no_obligations(
 async def test_state_has_qualifying_comment_tracks_change_gate(
     client: httpx.AsyncClient,
 ):
-    """/state.has_qualifying_comment mirrors the confirm gate: false for a changed
-    answer whose only comment predates the change, true once a post-change comment
-    exists. Lets the frontend enable Confirm exactly as the backend will accept."""
+    """/state.has_qualifying_comment mirrors the confirm gate (rule C): true for a
+    changed answer that has any comment (even one made before the change), then false
+    again once the answer is re-changed after being confirmed, until a fresh comment is
+    added. Lets the frontend enable Confirm exactly as the backend will accept."""
 
     def _q(state: dict, key: str) -> dict:
         return next(x for x in state["questions"] if x["question_key"] == key)
 
     system_id = await _create_system(client)
-    state = await _open(client, system_id)
-    qkey = next(q["question_key"] for q in state["questions"] if q["answer"])
+    await _open_with_concrete(client, system_id)  # Scope_1 → HIGH "YES"
+    qkey = "Scope_1"
     # Comment BEFORE the change.
     await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
@@ -1058,7 +2106,7 @@ async def test_state_has_qualifying_comment_tracks_change_gate(
     # Change the answer.
     await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
-        json={"answer": "Owner-edited value differing from the AI proposal."},
+        json={"answer": "NO"},
         headers=_hdr(_OWNER),
     )
     st = (
@@ -1066,26 +2114,59 @@ async def test_state_has_qualifying_comment_tracks_change_gate(
             f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
         )
     ).json()
-    # Only a pre-change comment exists → does NOT qualify.
-    assert _q(st, qkey)["has_qualifying_comment"] is False
-    # Add a post-change comment → now qualifies.
-    await client.post(
-        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
-        json={"body": "post-change justification"},
+    # Rule C: a pre-change comment qualifies while the answer has not been confirmed.
+    assert _q(st, qkey)["has_qualifying_comment"] is True
+    # Confirm, then re-change → the old comment is voided (needs_fresh_comment).
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
         headers=_hdr(_OWNER),
     )
+    assert r.status_code == 200, r.text
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    st = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assert _q(st, qkey)["has_qualifying_comment"] is False
+    # A fresh comment after the re-change → qualifies again.
+    fresh = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "post-re-change justification"},
+        headers=_hdr(_OWNER),
+    )
+    assert fresh.status_code == 200, fresh.text
     st = (
         await client.get(
             f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
         )
     ).json()
     assert _q(st, qkey)["has_qualifying_comment"] is True
+    # Deleting that fresh comment must re-void the change: the old pre-change comment
+    # (before answer_changed_at) does NOT qualify again.
+    r = await client.delete(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments/{fresh.json()['id']}",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 204, r.text
+    st = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assert _q(st, qkey)["has_qualifying_comment"] is False
 
 
 # ── per-assessment-cycle: start-new + frozen history + by-id view ────────────
 
 
 async def _issue_as_co(client: httpx.AsyncClient, system_id: str, tier: str = "high"):
+    # #498 — the CO must confirm every question before issuing.
+    await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
         json={"tier": tier, "transparency": tier == "high", "confirmed": True},
@@ -1363,8 +2444,8 @@ async def test_open_stores_questionnaire_then_classification_results(
 async def test_label_classification_failure_does_not_fail_the_prefill(
     client: httpx.AsyncClient,
 ):
-    """Step 2 failing as a whole is only logged: the owner still gets the answers and
-    tier, and no 'AI pre-fill failed' banner (its output isn't shown yet)."""
+    """Step 2 failing as a whole sets prefill_failed so the owner can retry, but the
+    questionnaire answers are still prefilled (the tier stays pending until retry succeeds)."""
     system_id = await _create_system(client)
     with patch(
         "app.assessment_prefill_pipeline.run_classification",
@@ -1373,11 +2454,11 @@ async def test_label_classification_failure_does_not_fail_the_prefill(
     ):
         state = await _open(client, system_id)
 
-    assert state["prefill_failed"] is False
+    assert state["prefill_failed"] is True
     assert state["prefill_pending"] is False
     by_key = {q["question_key"]: q for q in state["questions"]}
     assert by_key["Scope_1"]["answer"] == "NOT_ENOUGH_INFORMATION"
-    assert state["tier"] != "pending"
+    assert state["tier"] == "pending"
 
 
 @pytest.mark.asyncio
@@ -1441,3 +2522,116 @@ async def test_swagger_pipelines_match_what_the_assessment_start_ran(
         c.json()["result"]["skipped_labels"]
         == from_open_classification["skipped_labels"]
     )
+
+
+# ── regression: tier must not be silently downgraded on confirm ──────────────
+
+
+@pytest.mark.asyncio
+async def test_confirm_does_not_downgrade_high_risk_tier(
+    client: httpx.AsyncClient, minio_store: dict
+):
+    """Regression for the bug where confirm_question re-solved without passing
+    questionnaire_result to solve(), causing base_answers={} and HIGH_RISK rules
+    to evaluate False → tier silently downgraded to minimal.
+
+    Strategy: open a system (pipeline runs, writes questionnaire + classification to
+    minio_store); then overwrite the stored classification result with a HIGH_RISK
+    pipeline-result; change a question manually; confirm; assert tier is still 'high'.
+    """
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models.ai_system import AISystem
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    system_id = await _create_system(client)
+    await _open(client, system_id)
+
+    (q_key,) = _stored(minio_store, f"questionnaire-results/{system_id}/")
+    (c_key,) = _stored(minio_store, f"classification-results/{system_id}/")
+
+    # Overwrite classification result to look like a HIGH_RISK pipeline run.
+    minio_store[c_key] = {
+        "questionnaire_run_key": q_key,
+        "config_id": "risk_role_classification_config",
+        "config_version": "1.0.0",
+        "prompt_id": "risk_role_classification",
+        "classifications": [
+            {
+                "labelId": "PROHIBITED",
+                "result": False,
+                "confidence": 20.0,
+                "explanation": "",
+            },
+            {
+                "labelId": "HIGH_RISK",
+                "result": True,
+                "confidence": 92.0,
+                "explanation": "High risk.",
+            },
+            {
+                "labelId": "TRANSPARENCY",
+                "result": False,
+                "confidence": 30.0,
+                "explanation": "",
+            },
+            {
+                "labelId": "PROVIDER",
+                "result": True,
+                "confidence": 88.0,
+                "explanation": "",
+            },
+            {
+                "labelId": "DEPLOYER",
+                "result": False,
+                "confidence": 40.0,
+                "explanation": "",
+            },
+            {
+                "labelId": "IMPORTER",
+                "result": False,
+                "confidence": 40.0,
+                "explanation": "",
+            },
+            {
+                "labelId": "AUTHORISED_REPRESENTATIVE",
+                "result": False,
+                "confidence": 40.0,
+                "explanation": "",
+            },
+        ],
+        "skipped_labels": [],
+    }
+    # Also set tier=high on the row so the starting state is correct.
+    async with AsyncSession(engine) as s:
+        row = await s.get(AISystem, system_id)
+        row.tier = "high"
+        await s.commit()
+
+    # Manually change a question answer (triggers re-solve on confirm).
+    state = await client.get(
+        f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+    )
+    assert state.status_code == 200
+    qkey = state.json()["questions"][0]["question_key"]
+
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Manual override for test."},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+    async with AsyncSession(engine) as s:
+        row = await s.get(AISystem, system_id)
+        assert row.tier == "high", (
+            f"tier was downgraded to '{row.tier}' — re-solve lost the HIGH_RISK answers"
+        )

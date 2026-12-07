@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { Eye, Trash2, RefreshCw, MoreVertical, Play, ArrowRight, ChevronDown, Search } from "lucide-react";
-import LuigiClient from "@luigi-project/client";
 import { TierBadge, FormattedDate } from "../components/Badges";
 import InitialsAvatar from "../components/InitialsAvatar";
 import { api } from "../api/client";
@@ -36,24 +35,25 @@ function docProgress(status: string, stage: string | null): number {
 }
 
 // "start"/"continue" open the single-page EU AI Act assessment app in the
-// registry itself (/systems/:id/assessment). "view" hands an APPROVED assessment
-// off to the compliance MFE's governance detail via the localStorage flag it
-// consumes (obligations/evidence live there).
+// registry itself (/systems/:id/assessment). "view" opens the APPROVED cycle
+// read-only in the registry's own per-system assessment view.
 function goToAssessments(
   systemId: string,
-  systemName: string,
   action: AssessmentAction,
   rows: AssessmentRow[],
-  navigate: (path: string) => void,
+  navigate: (path: string, opts?: { state?: unknown }) => void,
 ) {
   if (action === "start" || action === "continue") {
-    navigate(`/systems/${systemId}/assessment`);
+    if (action === "start") {
+      // Thread the origin so the method page's Cancel returns to this list.
+      navigate(`/systems/${systemId}/assessment/method`, { state: { from: "/systems" } });
+    } else {
+      navigate(`/systems/${systemId}/assessment`);
+    }
     return;
   }
-  localStorage.setItem("compliance.viewSystem", JSON.stringify({ systemId, systemName }));
   const approved = rows.find((r) => r.status === "approved");
-  if (approved) localStorage.setItem("compliance.openAssessment", JSON.stringify({ assessmentId: approved.id }));
-  LuigiClient.linkManager().navigate("/home/assessments");
+  navigate(approved ? `/systems/${systemId}/assessment/view/${approved.id}` : `/systems/${systemId}`);
 }
 
 const ACTION_LABEL: Record<AssessmentAction, string> = {
@@ -64,8 +64,12 @@ const ACTION_LABEL: Record<AssessmentAction, string> = {
 
 // Hardcoded filter option lists — per issue #312 these mirror the spec exactly
 // rather than the backend enums. GPAI tiers are intentionally absent from the
-// risk filter; "TBD"/"Product manufacturer" have no backend org_role, so their
-// sentinel values never match a real row (by design — they filter to nothing).
+// risk filter. The org-role list shows only roles a system can actually be
+// assigned today: the solver + CO issue produce provider / deployer / both
+// (org_role_from_roles, ISSUABLE_ROLES), and "pending" = not yet assessed.
+// importer / distributor / authorised_representative are valid DB values but no
+// flow ever produces them (the solver discards them, the CO can't issue them,
+// and generation.py has no obligation templates), so they'd filter to nothing.
 const RISK_OPTIONS: { label: string; value: string }[] = [
   { label: "Pending", value: "pending" },
   { label: "Prohibited practice", value: "prohibited" },
@@ -74,13 +78,10 @@ const RISK_OPTIONS: { label: string; value: string }[] = [
   { label: "Minimal or No Risk", value: "minimal" },
 ];
 const ROLE_OPTIONS: { label: string; value: string }[] = [
-  { label: "TBD", value: "__tbd__" },
+  { label: "Pending", value: "pending" },
   { label: "Provider", value: "provider" },
   { label: "Deployer", value: "deployer" },
-  { label: "Distributor", value: "distributor" },
-  { label: "Importer", value: "importer" },
-  { label: "Product manufacturer", value: "__product_manufacturer__" },
-  { label: "Authorised representative", value: "authorised_representative" },
+  { label: "Both Provider and Deployer", value: "both" },
 ];
 
 // ── OPEN ITEM (issue #312): "Owner / Created By" field source is undecided. ──
@@ -105,13 +106,23 @@ function filterLabel(defaultLabel: string, sel: Set<string>, options: { label: s
   return `${defaultLabel} (${sel.size})`;
 }
 
-function RoleBadge({ role }: { role: OrgRole }) {
+// The EU AI Act organisation role is only determined by an assessment (like the
+// risk tier), so until one is *completed* (workflow_status === "approved") the row
+// shows "Pending" regardless of the stored value — mirroring TierBadge's pending
+// mask, but held until approval (not merely until the system leaves "draft").
+function effectiveOrgRole(role: OrgRole | null | undefined, workflowStatus?: string): OrgRole {
+  if (workflowStatus !== "approved") return "pending";
+  return role ?? "pending";
+}
+
+function RoleBadge({ role, workflowStatus }: { role: OrgRole | null; workflowStatus?: string }) {
+  const effective = effectiveOrgRole(role, workflowStatus);
   const cls =
-    role === "provider" ? "bg-[#e8f0fb] text-[#1147E9]"
-    : role === "deployer" ? "bg-[#d5f5e3] text-[#1a5c35]"
+    effective === "provider" ? "bg-[#e8f0fb] text-[#1147E9]"
+    : effective === "deployer" ? "bg-[#d5f5e3] text-[#1a5c35]"
     : "bg-[#eaecee] text-[#556b82]";
   // Drop the article reference (e.g. "Provider (Art. 3(3))" → "Provider") for the compact table badge.
-  const label = (ORG_ROLE_LABELS[role] ?? role).replace(/\s*\(.*\)\s*$/, "");
+  const label = (ORG_ROLE_LABELS[effective] ?? effective).replace(/\s*\(.*\)\s*$/, "");
   return <Badge className={cn("rounded-full font-medium", cls)}>{label}</Badge>;
 }
 
@@ -125,7 +136,7 @@ export default function Systems() {
   const [roleSel, setRoleSel] = useState<Set<string>>(new Set());
   const [ownerSel, setOwnerSel] = useState<Set<string>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
-  const [indexing, setIndexing] = useState<Record<string, { pct: number; busy: boolean; active: boolean; failed: boolean }>>({});
+  const [indexing, setIndexing] = useState<Record<string, { pct: number; active: boolean; failed: boolean }>>({});
   const [deleteTarget, setDeleteTarget] = useState<AISystem | null>(null);
   const { mayWrite, mayApprove } = useModalControls();
   const showToast = useToast();
@@ -184,13 +195,13 @@ export default function Systems() {
           const docs = await api.listIndexedDocuments(s.id);
           if (docs.length === 0) return null;
           const frac = docs.reduce((a, d) => a + docProgress(d.status, d.stage), 0) / docs.length;
-          // Gate assessments until every document is indexed; keep polling only while
-          // real work is in flight; surface failures separately (a failed doc keeps the
-          // gate closed but must not look like a stalled percentage).
-          const busy = docs.some((d) => d.status !== "indexed");
+          // active/failed drive the Processing column's color + tooltip (assessments are
+          // no longer gated on indexing, #448); keep polling only while real work is in
+          // flight; surface failures separately so a failed doc doesn't look like a
+          // stalled percentage.
           const active = docs.some((d) => d.status === "pending" || d.status === "processing");
           const failed = docs.some((d) => d.status === "failed");
-          return [s.id, { pct: Math.round(frac * 100), busy, active, failed }] as const;
+          return [s.id, { pct: Math.round(frac * 100), active, failed }] as const;
         } catch {
           return null;
         }
@@ -212,8 +223,8 @@ export default function Systems() {
     const q = search.trim().toLowerCase();
     return systems.filter((s) => {
       const matchSearch = !q || s.name.toLowerCase().includes(q) || ownerLabel(s).toLowerCase().includes(q);
-      const matchRisk = riskSel.size === 0 || riskSel.has(s.tier);
-      const matchRole = roleSel.size === 0 || roleSel.has(s.org_role);
+      const matchRisk = riskSel.size === 0 || (s.workflow_status === "approved" && riskSel.has(s.tier));
+      const matchRole = roleSel.size === 0 || roleSel.has(effectiveOrgRole(s.org_role, s.workflow_status));
       const matchOwner = ownerSel.size === 0 || ownerSel.has(ownerKey(s));
       return matchSearch && matchRisk && matchRole && matchOwner;
     });
@@ -310,7 +321,7 @@ export default function Systems() {
                 return (
                   <TableRow key={s.id} onClick={() => navigate(`/systems/${s.id}`)} className="cursor-pointer">
                     <TableCell>
-                      <div className="font-medium underline underline-offset-2">{s.name}</div>
+                      <div className="max-w-[220px] truncate font-medium underline underline-offset-2" title={s.name}>{s.name}</div>
                       <div className="text-xs text-muted-foreground">{s.id} · v{s.version}</div>
                     </TableCell>
                     <TableCell>
@@ -327,16 +338,16 @@ export default function Systems() {
                       ) : "—"}
                     </TableCell>
                     <TableCell><TierBadge tier={s.tier} workflowStatus={s.workflow_status} isChatbot={s.is_chatbot} generatesSyntheticContent={s.generates_synthetic_content} /></TableCell>
-                    <TableCell>{s.org_role ? <RoleBadge role={s.org_role} /> : <span className="text-[13px] text-muted-foreground">—</span>}</TableCell>
+                    <TableCell><RoleBadge role={s.org_role} workflowStatus={s.workflow_status} /></TableCell>
                     <TableCell className="text-[13px]">
                       {(() => {
                         const e = indexing[s.id];
                         if (!e) return <span className="text-muted-foreground">—</span>;
                         if (e.failed) return <span className="font-medium text-[var(--danger-fg)]" title="One or more documents failed to process">{e.pct}% · failed</span>;
-                        const indexingTitle = e.busy
-                          ? "Documents are being processed. You can start the assessment once processing is complete. Processed documents are used to pre-fill the compliance questionnaire."
+                        const indexingTitle = e.active
+                          ? "Documents are being processed. You can start the assessment now — processed documents are used to pre-fill the compliance questionnaire."
                           : "All documents processed. Processed documents are used to pre-fill the compliance questionnaire.";
-                        return <span className={cn("font-medium", e.busy ? "text-[var(--brand)]" : "text-[var(--success)]")} title={indexingTitle}>{e.pct}%</span>;
+                        return <span className={cn("font-medium", e.active ? "text-[var(--brand)]" : "text-[var(--success)]")} title={indexingTitle}>{e.pct}%</span>;
                       })()}
                     </TableCell>
                     <TableCell className="text-[13px] text-muted-foreground"><FormattedDate iso={s.created_at} /></TableCell>
@@ -353,9 +364,13 @@ export default function Systems() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem
-                              disabled={indexing[s.id]?.busy}
-                              title={indexing[s.id]?.busy ? "Available once document processing is complete" : undefined}
-                              onSelect={() => goToAssessments(s.id, s.name, action, assessmentsBySystem[s.id] ?? [], navigate)}>
+                              disabled={action === "start" && mayApprove}
+                              title={
+                                action === "start" && mayApprove
+                                  ? "Compliance Officers cannot start assessments"
+                                  : undefined
+                              }
+                              onSelect={() => goToAssessments(s.id, action, assessmentsBySystem[s.id] ?? [], navigate)}>
                               {action === "start" ? <Play /> : <ArrowRight />}
                               {ACTION_LABEL[action]}
                             </DropdownMenuItem>

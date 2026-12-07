@@ -1,50 +1,22 @@
 import { useNavigate, useParams } from "react-router";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2, Undo2 } from "lucide-react";
 import { useAssessment } from "./AssessmentApp";
 import { ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
 import { usePermissions } from "../../hooks/usePermissions";
-import { TIER_META } from "../../utils";
 import { isGated } from "../../config/aiQuestionnaire";
+import { SolverPanel } from "./SolverPanel";
+import { cn } from "@/lib/utils";
 
-const CLASSIFICATION_TABS = [
-  { key: "minimal", label: "Minimal or no risk" },
-  { key: "limited", label: "Transparency Obligations" },
-  { key: "high", label: "High-risk" },
-  { key: "prohibited", label: "Prohibited practice" },
-];
-
-// Which display-only tab is "active" for a given stored tier.
-function activeTab(tier: string): string {
-  if (tier === "prohibited") return "prohibited";
-  if (tier === "high") return "high";
-  if (tier === "limited") return "limited";
-  if (tier.startsWith("gpai")) return "high";
-  return "minimal";
-}
-
-/** #346 — the AI-prefilled assessment start page. */
 export default function AssessmentStartPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { state, basePath } = useAssessment();
+  const { state, basePath, solverResult, coAllConfirmed } = useAssessment();
+  const issued = state.workflow_status === "approved";
   const { can } = usePermissions();
   const counts = state.confidence_counts;
   const total = counts.high + counts.medium + counts.low || 1;
-  const active = activeTab(state.tier);
-  const tierLabel = TIER_META[state.tier]?.label ?? state.tier;
-  // CO entry: offer "Issue a Risk Classification" only while the assessment is
-  // submitted-but-not-yet-decided (status_label "locked" = workflow pending_review).
-  // An already-approved assessment is read-only with no action (the backend /issue
-  // 409s on a non-pending_review status), matching the CO/contributor read-only view.
   const canIssue = state.status_label === "locked" && can("systems:approve");
 
-  // Resume at the first question that still needs the current user, rather than
-  // always restarting at question 1. "Open" = editable by me and not yet
-  // owner-confirmed (an assignee can only edit their assigned questions, so this
-  // lands them on their first open one; the owner lands on the first unconfirmed
-  // question overall). Skip questions still waiting on the AI prefill, and skip
-  // questions currently locked by a gate condition. Falls back to the first
-  // unconfirmed non-gated, then to the very first, so it always goes somewhere.
   const byKey = Object.fromEntries(state.questions.map((q) => [q.question_key, q]));
   const currentAnswers = Object.fromEntries(state.questions.map((q) => [q.question_key, q.answer ?? null]));
   const firstOpenKey =
@@ -55,6 +27,8 @@ export default function AssessmentStartPage() {
     ORDERED_QUESTION_KEYS.find((k) => !isGated(k, currentAnswers)) ??
     ORDERED_QUESTION_KEYS[0];
 
+  const solverLabel = solverResult ? solverResult.risk.labelId.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : null;
+
   return (
     <div className="mx-auto max-w-4xl px-8 py-8">
       <p className="text-sm text-muted-foreground">EU AI Act Compliance</p>
@@ -63,8 +37,23 @@ export default function AssessmentStartPage() {
         Our AI reviewed your {state.source_documents.length} uploaded document
         {state.source_documents.length === 1 ? "" : "s"} and pre-filled{" "}
         {state.questions.filter((q) => q.answer_source === "ai_prefilled" && q.answer).length} answers. Check the
-        preliminary risk classification, then review the answers it was least sure about.
+        preliminary risk classification, then review and confirm each AI-proposed answer before submitting.
       </p>
+
+      {state.review_note && (
+        <div className="mt-4 rounded-xl border border-[#d14343]/40 bg-[#fef2f2] px-5 py-4">
+          <div className="flex items-start gap-3">
+            <Undo2 className="mt-0.5 size-5 shrink-0 text-[#d14343]" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[#991b1b]">Returned by Compliance Officer</p>
+              <p className="mt-0.5 text-xs text-[#991b1b]/80">
+                {state.review_note.author} · {new Date(state.review_note.created_at).toLocaleString()}
+              </p>
+              <p className="mt-2 whitespace-pre-wrap text-sm text-foreground">{state.review_note.note}</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {state.prefill_pending && (
         <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#e0a008]/40 bg-[#fffbeb] px-5 py-3 text-sm text-[#854d0e]">
@@ -73,48 +62,68 @@ export default function AssessmentStartPage() {
         </div>
       )}
 
-      <div className="mt-6 rounded-xl border border-border bg-card p-6">
-        <div className="flex items-start justify-between">
-          <span className="rounded-full bg-[#eaecee] px-3 py-1 text-xs font-medium text-[#556b82]">
-            AI-generated · not final
-          </span>
-          {state.org_role && (
-            <span className="text-sm text-muted-foreground">
-              Role: <span className="text-foreground">{state.org_role}</span>
-            </span>
-          )}
-        </div>
-        <h2 className="mt-4 text-xl font-bold">
-          Preliminary Risk Classification:{" "}
-          {state.prefill_pending ? (
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              <span>Calculating…</span>
-            </span>
-          ) : (
-            <span className="text-[#8b3a00]">{tierLabel}</span>
-          )}
-        </h2>
-
-        <div className="mt-4 grid grid-cols-4 gap-2">
-          {CLASSIFICATION_TABS.map((t) => (
-            <div
-              key={t.key}
-              className={
-                "rounded-md border px-3 py-2 text-center text-sm " +
-                (!state.prefill_pending && t.key === active
-                  ? "border-[#1147E9] font-semibold text-[#1147E9]"
-                  : "border-border text-muted-foreground")
-              }
-            >
-              {t.label}
+      <div className="mt-6">
+        {issued ? (
+          <div className="rounded-xl border border-border bg-card p-6">
+            <h2 className="mt-4 text-lg font-bold">
+              Risk Classification:{" "}
+              <span className="text-[#1147E9]">
+                {state.tier.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+              </span>
+            </h2>
+            <div className="mt-3 grid grid-cols-4 gap-2">
+              {["minimal", "high", "prohibited"].slice(0, 1).map((key) => (
+                <div
+                  key={key}
+                  className={
+                    "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                    (state.tier === "minimal"
+                      ? "border-[#1147E9] font-semibold text-[#1147E9]"
+                      : "border-border text-muted-foreground")
+                  }
+                >
+                  Minimal or no risk
+                </div>
+              ))}
+              <div
+                className={
+                  "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                  (state.transparency
+                    ? "border-[#d97706] font-semibold text-[#d97706]"
+                    : "border-border text-muted-foreground")
+                }
+              >
+                Transparency obligations
+              </div>
+              <div
+                className={
+                  "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                  (state.tier === "high"
+                    ? "border-[#1147E9] font-semibold text-[#1147E9]"
+                    : "border-border text-muted-foreground")
+                }
+              >
+                High-risk
+              </div>
+              <div
+                className={
+                  "rounded-md border px-3 py-2 text-center text-xs break-words hyphens-auto " +
+                  (state.tier === "prohibited"
+                    ? "border-[#1147E9] font-semibold text-[#1147E9]"
+                    : "border-border text-muted-foreground")
+                }
+              >
+                Prohibited practice
+              </div>
             </div>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <SolverPanel solverResult={solverResult} />
+        )}
+      </div>
 
-        {state.basis && <p className="mt-4 text-sm text-muted-foreground">{state.basis}</p>}
-
-        <h3 className="mt-6 text-lg font-semibold">How confident the assessment was answered</h3>
+      <div className="mt-6 rounded-xl border border-border bg-card p-6">
+        <h3 className="text-lg font-semibold">How confident the assessment was answered</h3>
         <div className="mt-3 flex h-2 overflow-hidden rounded-full">
           <div className="bg-[#1a9d5c]" style={{ width: `${(counts.high / total) * 100}%` }} />
           <div className="bg-[#e0a008]" style={{ width: `${(counts.medium / total) * 100}%` }} />
@@ -131,8 +140,8 @@ export default function AssessmentStartPage() {
             <h3 className="mt-6 text-lg font-semibold">Why this classification</h3>
             <p className="mt-1 text-sm text-muted-foreground">
               These {state.decisive_questions.length} answer
-              {state.decisive_questions.length === 1 ? "" : "s"} determine the {tierLabel} result. If you change one of
-              them, the classification may change.
+              {state.decisive_questions.length === 1 ? "" : "s"} determine the{" "}
+              {solverLabel ?? "classification"} result. If you change one of them, the classification may change.
             </p>
             <div className="mt-3 space-y-3">
               {state.decisive_questions.map((d) => (
@@ -172,9 +181,24 @@ export default function AssessmentStartPage() {
         {canIssue && (
           <button
             onClick={() => navigate(`/systems/${id}/assessment/issue`)}
-            className="rounded-md border border-[#1147E9] px-5 py-2.5 text-sm font-semibold text-[#1147E9] hover:bg-[#eef3ff]"
+            disabled={!coAllConfirmed}
+            title={coAllConfirmed ? undefined : "Confirm every question before issuing"}
+            className={cn(
+              "rounded-md border px-5 py-2.5 text-sm font-semibold",
+              coAllConfirmed
+                ? "border-[#1147E9] text-[#1147E9] hover:bg-[#eef3ff]"
+                : "cursor-not-allowed border-[#9db4f5] text-[#9db4f5]",
+            )}
           >
             Issue a Risk Classification
+          </button>
+        )}
+        {state.status_label === "approved" && (
+          <button
+            onClick={() => navigate(`${basePath}/issue`)}
+            className="rounded-md border border-[#1147E9] px-5 py-2.5 text-sm font-semibold text-[#1147E9] hover:bg-[#eef3ff]"
+          >
+            View issued classification
           </button>
         )}
         <span className="text-sm text-muted-foreground">You may review the assessment in any order.</span>

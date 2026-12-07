@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, createContext, useContext, useRef } f
 import { useLocation, useNavigate, Outlet } from "react-router";
 import { Loader2 } from "lucide-react";
 import LuigiClient from "@luigi-project/client";
-import { useLuigiInit } from "./hooks/useLuigi";
+import { useLuigiInit, useTopHistory } from "./hooks/useLuigi";
 import { useTheme, useBranding } from "@ai-trust/react-hooks";
 import { usePermissions } from "./hooks/usePermissions";
 import { HEALTH_URL } from "./api/client";
@@ -94,6 +94,7 @@ export default function App() {
 
   // Fires on a FRESH registry iframe load.
   useLuigiInit(consumeHandoff);
+  useTopHistory();
 
   // Luigi caches MFE iframes: when it re-reveals an already-loaded registry
   // iframe (the compliance→registry CO handoff is the common case), addInitListener
@@ -143,7 +144,7 @@ export default function App() {
         {!hideHeader && (
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-6 shadow-[var(--shadow-xs)]">
           <div className="flex items-center gap-3">
-            <h1 className="text-lg font-semibold">AI System Registry</h1>
+            <h1 className="text-lg font-semibold">{activeView === "models" ? "Model Catalog" : "AI System Registry"}</h1>
           </div>
           <div>
             {activeView === "systems" ? (

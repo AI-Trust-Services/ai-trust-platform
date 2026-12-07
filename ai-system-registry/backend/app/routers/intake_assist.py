@@ -16,10 +16,6 @@ from __future__ import annotations
 import os
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from pydantic import BaseModel
-from sqlalchemy import select
-
 from ai_trust_authorization import require_permission
 from ai_trust_authorization.constants import SYSTEMS_WRITE
 from ai_trust_logging import get_logger
@@ -34,18 +30,22 @@ from app.llm import (
     build_engineer_doc_extract_messages,
     build_engineer_turn_messages,
     build_infer_flags_messages,
-    build_turn_messages,
-    build_questionnaire_turn_messages,
     build_questionnaire_extract_messages,
+    build_questionnaire_turn_messages,
+    build_turn_messages,
     chat,
     parse_json_response,
 )
+from app.llm.client import resolve_runtime_config
 from app.schemas import (
     AssistExtractResponse,
     AssistTurnRequest,
     AssistTurnResponse,
     InferredFlag,
 )
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel
+from sqlalchemy import select
 
 router = APIRouter(tags=["intake-assist"])
 logger = get_logger(__name__)
@@ -75,7 +75,7 @@ async def _run_assist_turn(
             build_messages_fn(transcript, fields), json_mode=True, task=task
         )
         parsed = await parse_json_response(result["text"], task=task)
-    except (LLMParseError, Exception) as exc:  # noqa: BLE001
+    except (LLMParseError, Exception) as exc:
         logger.error("intake_assist.turn_failed", extra={"error": str(exc)})
         raise HTTPException(status_code=502, detail=_AI_UNAVAILABLE) from exc
 
@@ -113,7 +113,7 @@ async def _run_assist_turn(
             inferred = [
                 InferredFlag(**f) for f in flags_parsed.get("inferred_flags", [])
             ]
-        except (LLMParseError, Exception) as exc:  # noqa: BLE001
+        except (LLMParseError, Exception) as exc:
             logger.error("intake_assist.infer_flags_failed", extra={"error": str(exc)})
             raise HTTPException(status_code=502, detail=_AI_UNAVAILABLE) from exc
 
@@ -142,17 +142,25 @@ async def _run_assist_extract(
     except DocumentParseError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # Resolve the provider once so we can choose the right model for images.
+    # THALAMUS_VISION_MODEL is a Thalamus-specific model id — forcing it onto a
+    # BYO provider (which serves a single model under "single model for everything")
+    # would 502. Use the vision model only for the Thalamus default; for BYO, let
+    # the provider's own model handle the image (model=None).
+    cfg = await resolve_runtime_config()
     if doc.is_image:
         messages = build_messages_fn(image_b64=doc.image_b64, media_type=doc.media_type)
-        model = THALAMUS_VISION_MODEL
+        model = THALAMUS_VISION_MODEL if cfg.source == "thalamus" else None
     else:
         messages = build_messages_fn(parsed_text=doc.text)
         model = None
 
     try:
-        result = await chat(messages, model=model, json_mode=True, task=task)
+        result = await chat(
+            messages, model=model, json_mode=True, task=task, config=cfg
+        )
         parsed = await parse_json_response(result["text"], task=task)
-    except (LLMParseError, Exception) as exc:  # noqa: BLE001
+    except (LLMParseError, Exception) as exc:
         logger.error(
             "intake_assist.extract_failed",
             extra={"error": str(exc), "file_name": file.filename},

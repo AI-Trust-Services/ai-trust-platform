@@ -9,10 +9,12 @@ import ModelListPage from "./views/ModelListPage";
 import ModelPage from "./views/ModelPage";
 import SystemDetailPage from "./views/SystemDetailPage";
 import AssessmentApp from "./views/assessment/AssessmentApp";
+import AssessmentMethodPage from "./views/assessment/AssessmentMethodPage";
 import AssessmentStartPage from "./views/assessment/AssessmentStartPage";
 import QuestionView from "./views/assessment/QuestionView";
 import AssessmentSubmitPage from "./views/assessment/AssessmentSubmitPage";
 import CoIssueView from "./views/assessment/CoIssueView";
+import HierarchySolverTester from "./views/HierarchySolverTester";
 
 const SYSTEM_PERMS = ["systems:read", "systems:write"];
 
@@ -34,6 +36,12 @@ const router = createHashRouter([
         element: <RequirePermission anyOf={SYSTEM_PERMS}><SystemDetailPage /></RequirePermission>,
       },
       {
+        // Method selection — shown before opening a new assessment cycle.
+        // Writers only; read/approve roles enter via /assessment directly.
+        path: "systems/:id/assessment/method",
+        element: <RequirePermission anyOf={["systems:write"]}><AssessmentMethodPage /></RequirePermission>,
+      },
+      {
         path: "systems/:id/assessment",
         element: <RequirePermission anyOf={SYSTEM_PERMS}><AssessmentApp /></RequirePermission>,
         children: [
@@ -52,7 +60,13 @@ const router = createHashRouter([
         children: [
           { index: true, element: <AssessmentStartPage /> },
           { path: "q/:questionKey", element: <QuestionView /> },
+          // Read-only "issued classification" view for an approved cycle (#481).
+          { path: "issue", element: <CoIssueView /> },
         ],
+      },
+      {
+        path: "systems/:id/hierarchy-test",
+        element: <RequirePermission anyOf={SYSTEM_PERMS}><HierarchySolverTester /></RequirePermission>,
       },
       {
         path: "models",
