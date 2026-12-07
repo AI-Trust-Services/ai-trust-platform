@@ -5,7 +5,7 @@ import { Loader2, Save } from "lucide-react";
 import type { AssessmentState, ResolveResponse, TierKey } from "../../types";
 import { api } from "../../api/client";
 import { usePermissions } from "../../hooks/usePermissions";
-import { isGated, isMultiselect, QUESTION_DEF_BY_ID, withCoOverrides } from "../../config/aiQuestionnaire";
+import { isAssessmentComplete, isGated, isMultiselect, QUESTION_DEF_BY_ID, withCoOverrides } from "../../config/aiQuestionnaire";
 import { AssessmentSidebar, ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
 import { hasClassificationSignal } from "./SolverPanel";
 import { ComplianceAdvisor } from "./ComplianceAdvisor";
@@ -416,13 +416,9 @@ export default function AssessmentApp() {
     [state?.questions, coOverrides],
   );
 
-  // The submit gate is OWNER-confirmed on every non-gated question.
-  // Gated questions can never be confirmed so they are excluded from the check.
-  const allConfirmed =
-    !!state &&
-    ORDERED_QUESTION_KEYS.filter((k) => !isGated(k, currentAnswers)).every(
-      (k) => state.questions.find((q) => q.question_key === k)?.owner_confirmed,
-    );
+  // The submit gate is OWNER-confirmed on every non-gated question (shared with
+  // the system-detail status card via isAssessmentComplete so they never drift).
+  const allConfirmed = !!state && isAssessmentComplete(state.questions);
 
   // #498 — CO review mode: an approver on the live submitted (locked) cycle. Not the
   // read-only historical "View results" view. Drives the sidebar's CO confirm display

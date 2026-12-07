@@ -213,3 +213,19 @@ export function isGated(
 
   return !evaluateNode(def.appliesWhen, maskedAnswers);
 }
+
+// Owner submit gate (#530): an assessment is "complete" (ready to submit) when
+// every non-gated question is OWNER-confirmed — gated questions can never be
+// confirmed and are excluded. Single source shared by the assessment app's
+// finalize button (AssessmentApp) and the system-detail status card
+// (SystemDetailPage) so the two surfaces never disagree on readiness.
+export function isAssessmentComplete(
+  questions: { question_key: string; answer: string | null; owner_confirmed: boolean }[],
+): boolean {
+  const answers: Record<string, string | null> = Object.fromEntries(
+    questions.map((q) => [q.question_key, q.answer ?? null]),
+  );
+  return ORDERED_QUESTION_IDS.filter((k) => !isGated(k, answers)).every(
+    (k) => questions.find((q) => q.question_key === k)?.owner_confirmed ?? false,
+  );
+}

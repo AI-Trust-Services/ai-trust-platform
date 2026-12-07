@@ -8,11 +8,12 @@ import {
   Settings2, TrendingUp, PencilLine, Sparkles, ShieldCheck,
   Users,
 } from "lucide-react";
-import { TierBadge, FormattedDate } from "../components/Badges";
+import { TierBadge, RoleBadge, FormattedDate } from "../components/Badges";
 import InitialsAvatar from "../components/InitialsAvatar";
 import { api, auditApi } from "../api/client";
 import { useToast, useModalControls } from "../App";
 import { fmtDate, fmtDateTime, LIFECYCLE_LABELS, SELECT_CLASS } from "../utils";
+import { isAssessmentComplete } from "../config/aiQuestionnaire";
 import type { AISystem, ComplianceAssessment, AuditEvent, IndexedDocument } from "../types";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -395,20 +396,25 @@ function RolesDialog({
 
 // ── Assessment helpers ────────────────────────────────────────────────────────
 
+// Workflow is a 3-step progression in the design (Figma "AI System - Assessments"):
+//   1. Draft assessment started → 2. Assessment under review → 3. Risk classification issued
+// rendered as a 3-segment step bar. Labels + step index are display-only.
 function assessmentStepLabel(status: string): string {
   switch (status) {
     case "draft": case "questionnaire_pending": return "1. Draft assessment started";
-    case "submitted": case "pending_review": case "under_review": return "3. Assessment under review";
-    case "approved": return "4. Risk classification approved";
+    case "submitted": case "pending_review": case "under_review": return "2. Assessment under review";
+    case "approved": return "3. Risk classification issued";
     case "inactive": return "Superseded";
     default: return status;
   }
 }
 
+// 1-based current step out of ASSESSMENT_WORKFLOW_STEPS (3); 0 = no step (inactive/unknown).
+const ASSESSMENT_WORKFLOW_STEPS = 3;
 function assessmentStepProgress(status: string): number {
   if (["draft", "questionnaire_pending"].includes(status)) return 1;
-  if (["submitted", "pending_review", "under_review"].includes(status)) return 3;
-  if (status === "approved") return 4;
+  if (["submitted", "pending_review", "under_review"].includes(status)) return 2;
+  if (status === "approved") return 3;
   return 0;
 }
 
@@ -714,7 +720,6 @@ function AssessmentsTab({
   const { mayWriteAssessments, mayApprove } = useModalControls();
   const [deleteTarget, setDeleteTarget] = useState<ComplianceAssessment | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
 
   const approvedAssessment = assessments.find((a) => a.status === "approved");
   const draftAssessment = assessments.find((a) =>
@@ -723,6 +728,31 @@ function AssessmentsTab({
   const reviewAssessment = assessments.find((a) =>
     ["submitted", "pending_review", "under_review"].includes(a.status),
   );
+
+  // #530 — the status card must reflect the latest assessment's ACTUAL completion,
+  // not just show "ready to be submitted" for any draft. Completion (every non-gated
+  // question owner-confirmed) lives in the registry question-states, so fetch the
+  // current cycle's state (read-only GET /state) and apply the same owner-submit gate
+  // the assessment app uses (isAssessmentComplete). Only needed while a draft exists.
+  const [latestComplete, setLatestComplete] = useState(false);
+  useEffect(() => {
+    if (!draftAssessment) {
+      setLatestComplete(false);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getAssessmentState(system.id)
+      .then((s) => {
+        if (!cancelled) setLatestComplete(isAssessmentComplete(s.questions));
+      })
+      .catch(() => {
+        if (!cancelled) setLatestComplete(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftAssessment?.id, system.id]);
 
   async function confirmDelete() {
     if (!deleteTarget) return;
@@ -736,18 +766,6 @@ function AssessmentsTab({
       showToast(`Delete failed: ${(e as Error).message}`, true);
     }
     setDeleting(false);
-  }
-
-  async function submitToCompliance(a: ComplianceAssessment) {
-    setSubmitting(true);
-    try {
-      await api.submitAssessment(a.id);
-      showToast("Assessment submitted to compliance officer");
-      onRefresh();
-    } catch (e) {
-      showToast(`Submit failed: ${(e as Error).message}`, true);
-    }
-    setSubmitting(false);
   }
 
   // "View results" — open a SPECIFIC assessment cycle read-only in the single-page
@@ -819,19 +837,30 @@ function AssessmentsTab({
               <ClipboardList className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <div className="flex-1">
                 <p className="text-sm font-semibold">
-                  Assessment {seqIndex(draftAssessment)} is ready to be submitted
+                  {latestComplete
+                    ? `Assessment ${seqIndex(draftAssessment)} is ready to be submitted`
+                    : `Assessment ${seqIndex(draftAssessment)} is to be finalized`}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Complete the assessment of the AI system to enable your compliance officer to issue a risk classification.
+                  {latestComplete
+                    ? "Submit the assessment to enable your compliance officer to issue a risk classification."
+                    : "Answer and confirm all questions to finalize the assessment before submitting it to your compliance officer."}
                 </p>
                 <button
                   type="button"
                   className="mt-2 text-xs font-medium text-primary underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
-                  disabled={submitting || !mayWriteAssessments}
+                  disabled={!mayWriteAssessments}
                   title={mayWriteAssessments ? undefined : "Requires permission: assessments:write"}
-                  onClick={() => submitToCompliance(draftAssessment)}
+                  onClick={() =>
+                    navigate(
+                      latestComplete
+                        ? `/systems/${system.id}/assessment/submit`
+                        : `/systems/${system.id}/assessment`,
+                      { state: { from: `/systems/${system.id}` } },
+                    )
+                  }
                 >
-                  {submitting ? "Submitting…" : "Submit to compliance officer"}
+                  {latestComplete ? "Submit to compliance officer" : "Finish assessment"}
                 </button>
               </div>
             </div>
@@ -860,6 +889,7 @@ function AssessmentsTab({
                 <TableHead className="normal-case">Date</TableHead>
                 <TableHead className="normal-case">Workflow</TableHead>
                 <TableHead className="normal-case">Preliminary Risk Classification</TableHead>
+                <TableHead className="normal-case">Org Role</TableHead>
                 <TableHead className="normal-case">Confirmed by</TableHead>
                 <TableHead className="normal-case">AI Assisted</TableHead>
                 <TableHead className="normal-case">Action</TableHead>
@@ -868,7 +898,7 @@ function AssessmentsTab({
             <TableBody>
               {assessments.length === 0 ? (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
                     No assessments yet.
                   </TableCell>
                 </TableRow>
@@ -878,6 +908,22 @@ function AssessmentsTab({
                 const isApproved = a.status === "approved";
                 const isInactive = a.status === "inactive";
                 const progress = assessmentStepProgress(a.status);
+                // #529 — these columns show the PRELIMINARY classification (post-submit,
+                // pre-CO-confirmation), not only the CO-confirmed final values. Preliminary
+                // tier/role live on the live system row (written by prefill + owner
+                // confirmations); the frozen per-cycle snapshot (a.tier / a.org_role)
+                // exists only once issued. So:
+                //   draft / not yet submitted → "pending" placeholder
+                //   submitted / under review  → live system preliminary
+                //   approved / inactive       → the cycle's frozen snapshot
+                const prelimTier: typeof system.tier =
+                  isDraft ? "pending"
+                  : isUnderReview ? system.tier
+                  : ((a.tier ?? "pending") as typeof system.tier);
+                const prelimRole =
+                  isDraft ? "pending"
+                  : isUnderReview ? system.org_role
+                  : (a.org_role ?? "pending");
                 return (
                   <TableRow key={a.id}>
                     <TableCell>
@@ -896,27 +942,28 @@ function AssessmentsTab({
                         {assessmentStepLabel(a.status)}
                       </span>
                       {!isInactive && (
-                        <div className="mt-1.5 h-1 w-24 overflow-hidden rounded-full bg-muted">
-                          <div
-                            className="h-full rounded-full bg-[var(--brand,#1147E9)]"
-                            style={{ width: `${(progress / 4) * 100}%` }}
-                          />
+                        <div className="mt-1.5 flex gap-[3px]">
+                          {Array.from({ length: ASSESSMENT_WORKFLOW_STEPS }).map((_, i) => (
+                            <div
+                              key={i}
+                              className={cn(
+                                "h-1 w-[38px] rounded-[2px]",
+                                i < progress ? "bg-[var(--brand,#1147E9)]" : "bg-muted",
+                              )}
+                            />
+                          ))}
                         </div>
                       )}
                     </TableCell>
                     <TableCell>
-                      {a.status === "approved" && (a.tier ?? system.tier) ? (
-                        <TierBadge
-                          tier={(a.tier ?? system.tier) as typeof system.tier}
-                          workflowStatus="approved"
-                          isChatbot={system.is_chatbot}
-                          generatesSyntheticContent={
-                            a.tier != null
-                              ? !!a.co_issued_transparency
-                              : system.generates_synthetic_content
-                          }
-                        />
-                      ) : <span className="text-muted-foreground">—</span>}
+                      <TierBadge
+                        tier={prelimTier}
+                        workflowStatus={isApproved ? "approved" : undefined}
+                        transparency={isApproved ? !!a.co_issued_transparency : undefined}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <RoleBadge role={prelimRole} />
                     </TableCell>
                     <TableCell>
                       {a.confirmed_by ? (
@@ -949,7 +996,7 @@ function AssessmentsTab({
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                <DropdownMenuItem onSelect={() => submitToCompliance(a)} disabled={submitting || !mayWriteAssessments}>
+                                <DropdownMenuItem onSelect={() => navigate(`/systems/${system.id}/assessment/submit`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
                                   Submit to compliance officer
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>

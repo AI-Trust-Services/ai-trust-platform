@@ -565,6 +565,7 @@ export interface ComplianceAssessment {
   notes: string;
   confirmed_by: string | null;
   tier: TierKey | null;
+  org_role: OrgRole | null;
   co_issued_transparency: boolean | null;
   created_at: string;
   updated_at: string;

@@ -1,15 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { Eye, Trash2, RefreshCw, MoreVertical, Play, ArrowRight, ChevronDown, Search } from "lucide-react";
-import { TierBadge, FormattedDate } from "../components/Badges";
+import { TierBadge, RoleBadge, FormattedDate } from "../components/Badges";
 import InitialsAvatar from "../components/InitialsAvatar";
 import { api } from "../api/client";
 import { useToast, useModalControls } from "../App";
-import { ORG_ROLE_LABELS } from "../constants/orgRoles";
 import type { AISystem, AssessmentRow, AssessmentAction, OrgRole } from "../types";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
@@ -113,17 +111,6 @@ function filterLabel(defaultLabel: string, sel: Set<string>, options: { label: s
 function effectiveOrgRole(role: OrgRole | null | undefined, workflowStatus?: string): OrgRole {
   if (workflowStatus !== "approved") return "pending";
   return role ?? "pending";
-}
-
-function RoleBadge({ role, workflowStatus }: { role: OrgRole | null; workflowStatus?: string }) {
-  const effective = effectiveOrgRole(role, workflowStatus);
-  const cls =
-    effective === "provider" ? "bg-[#e8f0fb] text-[#1147E9]"
-    : effective === "deployer" ? "bg-[#d5f5e3] text-[#1a5c35]"
-    : "bg-[#eaecee] text-[#556b82]";
-  // Drop the article reference (e.g. "Provider (Art. 3(3))" → "Provider") for the compact table badge.
-  const label = (ORG_ROLE_LABELS[effective] ?? effective).replace(/\s*\(.*\)\s*$/, "");
-  return <Badge className={cn("rounded-full font-medium", cls)}>{label}</Badge>;
 }
 
 export default function Systems() {
@@ -338,7 +325,7 @@ export default function Systems() {
                       ) : "—"}
                     </TableCell>
                     <TableCell><TierBadge tier={s.tier} workflowStatus={s.workflow_status} isChatbot={s.is_chatbot} generatesSyntheticContent={s.generates_synthetic_content} /></TableCell>
-                    <TableCell><RoleBadge role={s.org_role} workflowStatus={s.workflow_status} /></TableCell>
+                    <TableCell><RoleBadge role={effectiveOrgRole(s.org_role, s.workflow_status)} /></TableCell>
                     <TableCell className="text-[13px]">
                       {(() => {
                         const e = indexing[s.id];

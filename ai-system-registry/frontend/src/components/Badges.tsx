@@ -1,5 +1,6 @@
-import type { TierKey, LifecycleKey } from "../types";
+import type { TierKey, LifecycleKey, OrgRole } from "../types";
 import { TIER_META, LIFECYCLE_LABELS, fmtDate } from "../utils";
+import { orgRoleLabel } from "../constants/orgRoles";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
@@ -54,6 +55,20 @@ export function TierBadge({
       )}
     </span>
   );
+}
+
+// EU AI Act organisation-role badge. Renders the role it is GIVEN — any
+// pending-masking (e.g. "hold until approved" on the systems list) is the
+// caller's decision, passed in as the resolved role. The detail-page
+// assessment table deliberately shows the *preliminary* role for submitted
+// cycles, so it must not be masked here (#529).
+export function RoleBadge({ role }: { role: OrgRole | string | null | undefined }) {
+  const effective = role || "pending";
+  const cls =
+    effective === "provider" ? "bg-[#e8f0fb] text-[#1147E9]"
+    : effective === "deployer" ? "bg-[#d5f5e3] text-[#1a5c35]"
+    : "bg-[#eaecee] text-[#556b82]";
+  return <Badge className={cn("rounded-full font-medium", cls)}>{orgRoleLabel(effective)}</Badge>;
 }
 
 export function LifecycleBadge({ lc }: { lc: LifecycleKey }) {
