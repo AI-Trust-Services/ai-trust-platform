@@ -231,6 +231,11 @@ class AssessmentStateResponse(BaseModel):
     # cycle. Drives the sidebar Complete/Incomplete in CO review mode and the issue
     # gate (all non-gated questions must be confirmed). Empty for owner/contributor.
     co_confirmed_keys: list[str] = Field(default_factory=list)
+    # Rule C: {question_key: iso8601} of when the CO changed a previously-confirmed
+    # answer (server-derived). A CO comment recorded at/after it satisfies the gate;
+    # drives the per-question Confirm-button gate and survives a refresh. Empty for
+    # owner/contributor.
+    co_answer_changed_at: dict[str, str] = Field(default_factory=dict)
 
     # The CO's most recent rejection note while the current cycle is `returned`
     # (#482). None unless the live cycle was sent back with comments — the owner

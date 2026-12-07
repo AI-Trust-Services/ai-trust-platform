@@ -195,6 +195,10 @@ export default function QuestionView() {
   // Read-only: the whole assessment is locked, or this question isn't the
   // current user's to edit. Drives input disabling + hides edit affordances.
   const canEdit = !llmPending && state.editable && (qState?.can_edit ?? false);
+  // Commenting is available to the owner/assignee on an editable cycle AND to the
+  // reviewing CO while the cycle is locked for review (optional comments are always
+  // allowed; the mandatory-on-change rule is enforced separately at Confirm/issue).
+  const canComment = canEdit || coReviewMode;
   // The CONFIRM gate: must be editable, and if the answer was changed from the
   // AI pre-fill, a qualifying comment (recorded after the change) is mandatory.
   const confirmDisabled =
@@ -276,8 +280,9 @@ export default function QuestionView() {
 
   // The author may delete their own comment; the system owner may delete any.
   // Backend enforces the same rule (delete_comment); this only gates the affordance.
+  // The reviewing CO may delete their own comments on the locked cycle too.
   const canDeleteComment = (c: QuestionComment): boolean =>
-    state.editable &&
+    (state.editable || coReviewMode) &&
     !!currentUser &&
     (currentUser === c.author_username || currentUser === state.owner_username);
 
@@ -288,6 +293,9 @@ export default function QuestionView() {
       await api.deleteComment(id, questionKey, commentId);
       setComments((prev) => prev.filter((x) => x.id !== commentId));
       markSaved();
+      // No extra bookkeeping on delete: the CO re-change gate reads the server stamp +
+      // the (now-reduced) comment list, so removing the fresh comment re-blocks confirm
+      // automatically; the server /issue gate enforces the same.
     } catch (e) {
       setError(e instanceof Error ? e.message : "Delete failed");
     } finally {
@@ -446,6 +454,20 @@ export default function QuestionView() {
   const aiValues = freshlyUnlockedForCo ? [] : parseAnswerValues(qState?.ai_original_answer);
   // The CO's working value = their override if set, else the owner's submitted answer.
   const coValue = coOverrides[questionKey] ?? ownerValues;
+  // #CO-comments — the CO changed this answer from the owner's submission, so a comment
+  // explaining the change is mandatory before confirming (unchanged answers need none).
+  const coChanged =
+    coReviewMode && JSON.stringify(coValue) !== JSON.stringify(ownerValues);
+  // A CO comment satisfies the gate — a comment made before the change counts, UNLESS
+  // the answer was changed again after being confirmed (server-stamped in
+  // co_answer_changed_at), in which case the comment must be recorded at/after that
+  // stamp. Mirrors the backend /issue gate; deleting the fresh comment re-blocks.
+  const coChangeStamp = questionKey ? state.co_answer_changed_at?.[questionKey] : undefined;
+  const coStampMs = coChangeStamp ? Date.parse(coChangeStamp) : 0;
+  const coHasOwnComment = comments.some(
+    (c) => c.author_username === currentUser && Date.parse(c.created_at) >= coStampMs,
+  );
+  const coCommentRequired = coChanged && !coHasOwnComment;
   // #498 — whether the CO has a REAL answer to confirm. "Not enough information" /
   // "Conflict" / empty are not real answers: the CO must pick something before
   // confirming, otherwise a confirm would persist nothing meaningful. For DESCRIPTIVE
@@ -516,7 +538,7 @@ export default function QuestionView() {
             </DropdownMenu>
             {/* Three-dot menu — comment actions only (not assignment) */}
             <DropdownMenu>
-              <DropdownMenuTrigger aria-label="Comment actions" disabled={!canEdit}>
+              <DropdownMenuTrigger aria-label="Comment actions" disabled={!canComment}>
                 <MoreVertical className="size-4 text-muted-foreground" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -717,6 +739,12 @@ export default function QuestionView() {
           </p>
         )}
 
+        {coCommentRequired && (
+          <p className="mt-3 text-xs font-medium text-[#8b3a00]">
+            You changed the answer — add a comment explaining the change before confirming.
+          </p>
+        )}
+
         <div className="mt-6">
           <p className="text-sm font-medium">Leave a comment</p>
           <textarea
@@ -724,13 +752,13 @@ export default function QuestionView() {
             className="mt-2 min-h-20 w-full rounded-md border border-border p-3 text-sm disabled:bg-[var(--muted)]/40"
             placeholder="Enter your text here"
             value={commentDraft}
-            disabled={!canEdit}
+            disabled={!canComment}
             onChange={(e) => setCommentDraft(e.target.value)}
           />
           <div className="mt-2">
             <button
               onClick={postComment}
-              disabled={!canEdit || !commentDraft.trim()}
+              disabled={!canComment || !commentDraft.trim()}
               className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
             >
               Comment
@@ -791,15 +819,19 @@ export default function QuestionView() {
           {coReviewMode ? (
             <button
               onClick={coConfirm}
-              disabled={!coConfirmedThis && !coHasAnswer}
+              disabled={(!coConfirmedThis && !coHasAnswer) || coCommentRequired}
               title={
-                !coConfirmedThis && !coHasAnswer ? "Select an answer before confirming" : undefined
+                coCommentRequired
+                  ? "Add a comment explaining the change before confirming"
+                  : !coConfirmedThis && !coHasAnswer
+                    ? "Select an answer before confirming"
+                    : undefined
               }
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-md px-4 py-1.5 text-sm font-semibold",
                 coConfirmedThis
                   ? "border border-[#1a9d5c] text-[#1a5c35] hover:bg-[#f0fdf4]"
-                  : !coHasAnswer
+                  : !coHasAnswer || coCommentRequired
                     ? "cursor-not-allowed bg-[#9db4f5] text-white"
                     : "bg-[#1147E9] text-white hover:bg-[#0d39c4]",
               )}
