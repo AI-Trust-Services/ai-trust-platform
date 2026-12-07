@@ -37,8 +37,10 @@ test.beforeAll(async () => {
 async function openAssessmentTab(page: import("@playwright/test").Page, id: string) {
   await page.goto(`/registry/#/systems/${id}`);
   await page.getByRole("tab", { name: /assessment/i }).click();
-  // The under-review row renders once the compliance assessments load.
-  await expect(page.getByText("EU AI Act Assessments")).toBeVisible();
+  // "Assessment under review" appears only once the async assessments data has loaded
+  // and the seeded cycle's status is reflected in the DOM — a more precise sentinel than
+  // the unconditional "EU AI Act Assessments" heading.
+  await expect(page.getByText("Assessment under review")).toBeVisible();
 }
 
 test.describe("Compliance Officer", () => {
