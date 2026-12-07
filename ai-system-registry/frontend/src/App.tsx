@@ -61,7 +61,12 @@ export default function App() {
   // the single-page assessment app when another MFE (e.g. compliance) asks us to
   // open an assessment, or — on a genuine browser refresh — restore the last-open
   // system detail. Idempotent: the flags are removed once read.
-  const consumeHandoff = useCallback(() => {
+  //
+  // restoredPath: the mfePath captured from top-window history state by useLuigiInit
+  // before it clears the entry. Set when Luigi re-activates this iframe via a back-button
+  // navigation so we land on the specific registry page (e.g. an open assessment) rather
+  // than falling through to the systems list.
+  const consumeHandoff = useCallback((restoredPath?: string) => {
     const savedPath = sessionStorage.getItem("lastSystemPath");
     if (savedPath) {
       sessionStorage.removeItem("lastSystemPath");
@@ -81,6 +86,18 @@ export default function App() {
       }
       return;
     }
+    // Back-button restore: the user was on a deep registry path (e.g. an open assessment),
+    // navigated to another MFE, then pressed back. Luigi re-activates this iframe and
+    // useLuigiInit captures the mfePath from the previous top-window history entry.
+    // Restore it so the user lands back on the same page they left, not the systems list.
+    // Guard: only restore paths deeper than the systems list (not '/' or '/systems')
+    // so an ordinary Luigi sidebar click that happens to have stale history state still
+    // lands on /systems. The sidebar click sets mfePath: undefined in useLuigiInit, so
+    // restoredPath will only be set when genuine navigation state is present.
+    if (restoredPath && restoredPath !== "/" && restoredPath !== "/systems") {
+      navigate(restoredPath, { replace: true });
+      return;
+    }
     // Browser-refresh restore. Luigi reloads the iframe to /registry/ on BOTH a
     // real page refresh and a side-nav click, and both fire this init — but only
     // a refresh reloads the shell top window. Restore the last-open detail page
@@ -93,7 +110,7 @@ export default function App() {
   }, [navigate]);
 
   // Fires on a FRESH registry iframe load.
-  useLuigiInit(consumeHandoff);
+  useLuigiInit((_ctx, restoredPath) => consumeHandoff(restoredPath));
   useTopHistory();
 
   // Luigi caches MFE iframes: when it re-reveals an already-loaded registry

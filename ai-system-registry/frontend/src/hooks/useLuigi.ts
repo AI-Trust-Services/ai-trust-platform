@@ -2,9 +2,18 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router";
 import LuigiClient from "@luigi-project/client";
 
-export function useLuigiInit(onInit: (ctx: unknown) => void): void {
+export function useLuigiInit(onInit: (ctx: unknown, restoredPath?: string) => void): void {
   useEffect(() => {
     const id = LuigiClient.addInitListener((ctx) => {
+      // Read the mfePath stamped by useTopHistory on the previous registry visit
+      // BEFORE clearing it. When the user navigates to another MFE and then presses
+      // the browser back button, Luigi re-activates this iframe and fires addInitListener
+      // again. The top-window history entry at that point still carries the mfePath from
+      // the last registry navigation (e.g. an open assessment). We capture it here so
+      // consumeHandoff can restore the deep path instead of falling through to /systems.
+      const restoredPath = (window.top?.history.state as { mfePath?: string } | null)
+        ?.mfePath ?? undefined;
+
       // Clear any stale mfePath state from a prior visit so a sidebar click always
       // lands on the systems list rather than a remembered detail page.
       // Spread existing state to preserve any keys Luigi/the shell stored on this entry.
@@ -13,7 +22,7 @@ export function useLuigiInit(onInit: (ctx: unknown) => void): void {
         "",
         window.top.location.href,
       );
-      onInit(ctx);
+      onInit(ctx, restoredPath);
       LuigiClient.uxManager().hideLoadingIndicator();
     });
     return () => { LuigiClient.removeInitListener(id); };
