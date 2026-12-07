@@ -3,17 +3,19 @@ import { useLocation, useNavigate, useNavigationType } from "react-router";
 import LuigiClient from "@luigi-project/client";
 
 export function useLuigiInit(onInit: (ctx: unknown, restoredPath?: string) => void): void {
+  // Capture mfePath from the top-window history entry synchronously — at useEffect
+  // registration time, before useTopHistory's mount effect stamps the initial route
+  // over it. Luigi's addInitListener callback fires asynchronously (after React's
+  // first commit), so reading inside the callback would see the already-overwritten
+  // value. Reading here (synchronous, same React commit as useTopHistory's mount
+  // effect but registered first because useLuigiInit is called before useTopHistory
+  // in App.tsx) captures the original back-button path before it is lost.
+  const restoredPathRef = useRef<string | undefined>(
+    (window.top?.history.state as { mfePath?: string } | null)?.mfePath ?? undefined,
+  );
+
   useEffect(() => {
     const id = LuigiClient.addInitListener((ctx) => {
-      // Read the mfePath stamped by useTopHistory on the previous registry visit
-      // BEFORE clearing it. When the user navigates to another MFE and then presses
-      // the browser back button, Luigi re-activates this iframe and fires addInitListener
-      // again. The top-window history entry at that point still carries the mfePath from
-      // the last registry navigation (e.g. an open assessment). We capture it here so
-      // consumeHandoff can restore the deep path instead of falling through to /systems.
-      const restoredPath = (window.top?.history.state as { mfePath?: string } | null)
-        ?.mfePath ?? undefined;
-
       // Clear any stale mfePath state from a prior visit so a sidebar click always
       // lands on the systems list rather than a remembered detail page.
       // Spread existing state to preserve any keys Luigi/the shell stored on this entry.
@@ -22,7 +24,7 @@ export function useLuigiInit(onInit: (ctx: unknown, restoredPath?: string) => vo
         "",
         window.top.location.href,
       );
-      onInit(ctx, restoredPath);
+      onInit(ctx, restoredPathRef.current);
       LuigiClient.uxManager().hideLoadingIndicator();
     });
     return () => { LuigiClient.removeInitListener(id); };
