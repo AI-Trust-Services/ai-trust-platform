@@ -138,7 +138,7 @@ function SystemRowView({
           className="flex w-full flex-col items-start text-left"
         >
           <span
-            className="block w-full truncate font-medium text-foreground underline underline-offset-2"
+            className="block w-full max-w-[228px] truncate font-medium text-foreground underline underline-offset-2"
             title={system.name}
           >
             {system.name}
