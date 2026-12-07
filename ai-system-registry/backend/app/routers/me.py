@@ -179,6 +179,7 @@ class MySystemRow(BaseModel):
     id: str
     name: str
     tier: str
+    org_role: str
     workflow_status: str
     is_chatbot: bool
     generates_synthetic_content: bool
@@ -218,6 +219,7 @@ async def my_systems(request: Request) -> list[MySystemRow]:
             id=row.id,
             name=row.name,
             tier=row.tier,
+            org_role=row.org_role,
             workflow_status=row.workflow_status,
             is_chatbot=bool(row.is_chatbot),
             generates_synthetic_content=bool(row.generates_synthetic_content),

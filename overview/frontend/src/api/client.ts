@@ -73,6 +73,7 @@ export interface MySystemRow {
   id: string;
   name: string;
   tier: string;
+  org_role: string;
   workflow_status: string;
   is_chatbot: boolean;
   generates_synthetic_content: boolean;

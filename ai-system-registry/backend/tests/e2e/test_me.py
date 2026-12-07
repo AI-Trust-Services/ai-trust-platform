@@ -76,12 +76,15 @@ async def _ensure_framework(fid: str = "FRM-TEST") -> str:
 
 async def test_my_systems_lists_only_owned(client: httpx.AsyncClient):
     await _add(
-        _sys(id="SYS-OWN00001", business_owners=_OWNER),
+        _sys(id="SYS-OWN00001", business_owners=_OWNER, org_role="deployer"),
         _sys(id="SYS-OTH00001", business_owners=_OTHER),
     )
     r = await client.get("/v1/me/systems", headers=_hdr(_OWNER))
     assert r.status_code == 200
-    assert [row["id"] for row in r.json()] == ["SYS-OWN00001"]
+    rows = r.json()
+    assert [row["id"] for row in rows] == ["SYS-OWN00001"]
+    # org_role is exposed so the overview "My AI Systems" table can render it (#531).
+    assert rows[0]["org_role"] == "deployer"
 
 
 async def test_my_systems_empty_for_non_owner(client: httpx.AsyncClient):
