@@ -321,7 +321,7 @@ export default function Systems() {
                 return (
                   <TableRow key={s.id} onClick={() => navigate(`/systems/${s.id}`)} className="cursor-pointer">
                     <TableCell>
-                      <div className="font-medium underline underline-offset-2">{s.name}</div>
+                      <div className="max-w-[220px] truncate font-medium underline underline-offset-2" title={s.name}>{s.name}</div>
                       <div className="text-xs text-muted-foreground">{s.id} · v{s.version}</div>
                     </TableCell>
                     <TableCell>
