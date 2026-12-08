@@ -8,7 +8,7 @@
 
 ## Contents
 
-1. [Executive summary](#1-executive-summary)
+1. [System overview](#1-system-overview)
 2. [Current architecture (as built)](#2-current-architecture-as-built)
 3. [Architecture audit](#3-architecture-audit)
 4. [Good practice from cognee and its ecosystem](#4-good-practice-from-cognee-and-its-ecosystem)
@@ -20,7 +20,7 @@
 
 ---
 
-## 1. Executive summary
+## 1. System overview
 
 ### 1.1 What the brain is
 
@@ -28,53 +28,7 @@ Two repos, one brain. **`ai-test-lab`** ingests the EU AI Act (one document per 
 
 Despite the "knowledge graph" name, a question is answered by **chunk retrieval plus one LLM call**. The graph is used only for a startup health check and for inspection routes.
 
-### 1.2 Audit verdict
-
-| # | Dimension | Rating | Headline |
-|---|---|---|---|
-| A | Grounding and retrieval design | **Amber** | Plain top-10 vector search over *every* chunk in the snapshot, with no dataset scope and no similarity floor; two LLM hops per Act question; the "knowledge gap" flag almost never fires |
-| B | Accuracy measurement | **Red** | Nothing measures retrieval or grounding on the serving path; both lab retrieval metrics are broken; 0 gold items are human-verified |
-| C | Build reproducibility and provenance | **Red** | Operator-run builds; three embedders and five documented archive layouts in play; nothing inside the image says how it was built |
-| D | Compatibility between the repos | **Red** | The contract is implicit; builder and runtime pin different store-library versions; an incompatible seed has already broken a lab deployment |
-| E | Serving operations | **Amber** | Fail-closed startup and digest pinning are good; but liveness shares the readiness check, resources are unset, transitive store libraries float, and the candidate-test cluster is configured differently from production |
-| F | Security, privacy and governance | **Amber** | No per-route authorization (stored questions readable by any authenticated user); cognee telemetry on; possible personal data in snapshots; the Act tool bypasses a tenant's own LLM-provider choice |
-
-**What is already right `[A]`.**
-- The immutable, digest-pinned, read-only snapshot is the one-writer / many-readers pattern cognee itself documents (§4.1).
-- Serving fails closed when the graph is empty or unreadable.
-- Graph-mutating routes are not mounted in read-only mode.
-- The advisor degrades gracefully when cognee-eval is unavailable.
-- Serving by chunk retrieval instead of cognee's graph completion is consistent with three independent studies in which cognee's graph modes scored below plain RAG (§4.4).
-
-### 1.3 Key findings
-
-1. **The graph is not on the answer path** (R7). One embedding call, a direct LanceDB top-k and one chat completion answer every question.
-2. **Production answers may be grounded on unreviewed or non-binding text** (R23, *new*, to verify). Retrieval searches the whole shared chunk table; the lab's Publish snapshots the whole writer volume with no dataset filter; that volume holds the non-binding FAQ, legacy datasets and a `corrections` dataset filled from free text by any logged-in lab user.
-3. **Nothing measures the brain** (R1, R2, R32). The 339-scenario benchmark never touches cognee; the lab judge loop's retrieval metric is constant 0.0 and its advanced benchmark scores the wrong field; gold is 0 % verified.
-4. **Compatibility is implicit and has already broken once** (R9, R10, R21, R29). Runtime 1.6.2 reads Ladybug 0.19.0 files; lab builders from 1.6.8 write Ladybug 0.22.3; six Alembic revisions separate 1.6.2 and 1.6.10; a lab commit records a seed that "crashes on every fresh deploy".
-5. **Embedder parity is an unverified contract** (R3). The platform queries with `snowflake-arctic-embed-m` (768); the lab builds with nomic (Compose), bge-small (Helm) or snowflake (template), depending on how it is run.
-6. **Answers cannot be traced to a build** (R4, R5, R27). Images carry no manifest; evaluations carry no graph tag; the mirror trusts any tag already in the platform package; the resolved digest is never committed.
-7. **The cluster that would test candidates is not configured like production** (R24, *new*). `ai-trust-main` sets cognee's system roots and graph provider; `ai-trust-test` does not.
-8. **Governance flags** (R12, R22, R26, R35). Consult the Data Privacy Officer about feedback text in published datasets, telemetry, Act queries going to Thalamus despite a tenant's own provider, and stored questions readable across tenants.
-
-### 1.4 Top recommendations `[O]`
-
-1. **Close the unknowns first** (stage S1: no code, about one afternoon). Open the deployed snapshot offline and record its vector width, embedding metadata, distinct documents and datasets, and row, node and edge counts (Appendix D1, D2, D4, D11).
-2. **Turn the hand-off into a consumer-driven contract** (§5):
-   - manifest v1 and OCI annotations emitted by the lab;
-   - a platform-owned conformance kit that both repos run;
-   - a mirror that copies by digest and fails closed;
-   - the digest committed in git.
-3. **Add serving guards** (§7.4): embedder-parity check, dataset allowlist in retrieval, `/v1/graph/info`, graph tag on every answer, separate liveness and readiness probes, pinned store libraries, `TELEMETRY_DISABLED=1` and `ENABLE_AUTO_MIGRATIONS=false`.
-4. **Measure the serving path** (§6):
-   - a gold set and a harness running against `/v1/evaluate`;
-   - deterministic retrieval scores (ranx) from provision ids recovered through the graph;
-   - answers judged by a different model family;
-   - one Langfuse experiment and one committed scorecard per graph digest;
-   - a relative gate now, an absolute gate on verified gold later.
-5. **Decide the answer path with data** (§7.3). Trial a context-only tool that returns passages with provision ids to the advisor (one LLM hop, per-citation grounding) against today's two-hop design.
-
-### 1.5 Decisions
+### 1.2 Decisions
 
 **Taken (2026-11-23), still valid**
 
@@ -102,18 +56,6 @@ Despite the "knowledge graph" name, a question is answered by **chunk retrieval 
 ## 2. Current architecture (as built)
 
 > **Key points.** The lab is the only writer; the platform is a read-only reader. The hand-off is an archive inside a busybox image, identified by a date tag and resolved to a digest at deploy time. Serving bypasses cognee's own retrieval and reads LanceDB directly. Nothing in the artifact describes how it was built.
-
-### 2.1 Responsibilities
-
-| Concern | ai-test-lab | ai-trust-platform |
-|---|---|---|
-| Corpus acquisition and parsing | Yes, out of band (`CORPUS_RAW_DIR`) | — |
-| Ingest and graph build (the cognee writer) | Yes: cognee server 1.6.5 (Helm) or 1.6.6 (Compose) | A build/test StatefulSet exists but is not the production source |
-| Snapshot packaging and publish | Yes: in-app Publish or `promote-graph.yml` | Manual fallback `promote-graph.yml` |
-| Mirror, digest resolution, deploy | — | Yes: CI composite action plus Flux |
-| Read-only serving | — | Yes: `cognee-eval-backend` |
-| Consumers | lab UI and judge loop | registry Compliance Advisor |
-| Evaluation | judge loop and gold candidates (unverified) | 339-scenario classification benchmark (does not touch cognee) |
 
 ### 2.2 System context
 
@@ -430,7 +372,36 @@ flowchart LR
 
 > **Key points.** The storage pattern is sound. The weaknesses are what surrounds it: **provenance, measurement, the compatibility contract and grounding scope**. Fix them in that order of leverage.
 
-### 3.1 Method and criteria
+### 3.1 Audit verdict
+
+| # | Dimension | Rating | Headline |
+|---|---|---|---|
+| A | Grounding and retrieval design | **Amber** | Plain top-10 vector search over *every* chunk in the snapshot, with no dataset scope and no similarity floor; two LLM hops per Act question; the "knowledge gap" flag almost never fires |
+| B | Accuracy measurement | **Red** | Nothing measures retrieval or grounding on the serving path; both lab retrieval metrics are broken; 0 gold items are human-verified |
+| C | Build reproducibility and provenance | **Red** | Operator-run builds; three embedders and five documented archive layouts in play; nothing inside the image says how it was built |
+| D | Compatibility between the repos | **Red** | The contract is implicit; builder and runtime pin different store-library versions; an incompatible seed has already broken a lab deployment |
+| E | Serving operations | **Amber** | Fail-closed startup and digest pinning are good; but liveness shares the readiness check, resources are unset, transitive store libraries float, and the candidate-test cluster is configured differently from production |
+| F | Security, privacy and governance | **Amber** | No per-route authorization (stored questions readable by any authenticated user); cognee telemetry on; possible personal data in snapshots; the Act tool bypasses a tenant's own LLM-provider choice |
+
+**What is already right `[A]`.**
+- The immutable, digest-pinned, read-only snapshot is the one-writer / many-readers pattern cognee itself documents (§4.1).
+- Serving fails closed when the graph is empty or unreadable.
+- Graph-mutating routes are not mounted in read-only mode.
+- The advisor degrades gracefully when cognee-eval is unavailable.
+- Serving by chunk retrieval instead of cognee's graph completion is consistent with three independent studies in which cognee's graph modes scored below plain RAG (§4.4).
+
+### 3.2 Key findings
+
+1. **The graph is not on the answer path** (R7). One embedding call, a direct LanceDB top-k and one chat completion answer every question.
+2. **Production answers may be grounded on unreviewed or non-binding text** (R23, *new*, to verify). Retrieval searches the whole shared chunk table; the lab's Publish snapshots the whole writer volume with no dataset filter; that volume holds the non-binding FAQ, legacy datasets and a `corrections` dataset filled from free text by any logged-in lab user.
+3. **Nothing measures the brain** (R1, R2, R32). The 339-scenario benchmark never touches cognee; the lab judge loop's retrieval metric is constant 0.0 and its advanced benchmark scores the wrong field; gold is 0 % verified.
+4. **Compatibility is implicit and has already broken once** (R9, R10, R21, R29). Runtime 1.6.2 reads Ladybug 0.19.0 files; lab builders from 1.6.8 write Ladybug 0.22.3; six Alembic revisions separate 1.6.2 and 1.6.10; a lab commit records a seed that "crashes on every fresh deploy".
+5. **Embedder parity is an unverified contract** (R3). The platform queries with `snowflake-arctic-embed-m` (768); the lab builds with nomic (Compose), bge-small (Helm) or snowflake (template), depending on how it is run.
+6. **Answers cannot be traced to a build** (R4, R5, R27). Images carry no manifest; evaluations carry no graph tag; the mirror trusts any tag already in the platform package; the resolved digest is never committed.
+7. **The cluster that would test candidates is not configured like production** (R24, *new*). `ai-trust-main` sets cognee's system roots and graph provider; `ai-trust-test` does not.
+8. **Governance flags** (R12, R22, R26, R35). Consult the Data Privacy Officer about feedback text in published datasets, telemetry, Act queries going to Thalamus despite a tenant's own provider, and stored questions readable across tenants.
+
+### 3.3 Method and criteria
 
 - **Sources of criteria:**
   1. cognee's own documented guidance (§4.1);
@@ -443,7 +414,7 @@ flowchart LR
   - **Green** = aligned with guidance.
 - **Limits:** static review only. Every `[A]` about runtime behaviour has a check in Appendix D.
 
-### 3.2 Findings by dimension
+### 3.4 Findings by dimension
 
 **A. Grounding and retrieval design — Amber**
 - Retrieval is dense-only top-10 over every chunk, with no lexical or hybrid search, no reranking, no similarity floor and no dataset scope (R7, R23, R6).
@@ -481,7 +452,7 @@ flowchart LR
 - Personal data may reach snapshots (R12, R23).
 - The Act tool ignores a tenant's own provider choice (R26).
 
-### 3.3 Risk register
+### 3.5 Risk register
 
 Severity is `[O]`. IDs R1–R22 are carried over from v1; R23–R35 are new. "Stage" refers to the roadmap in §7.6.
 
@@ -523,7 +494,7 @@ Severity is `[O]`. IDs R1–R22 are carried over from v1; R23–R35 are new. "St
 | R20 | Low | Test mocks hide the real `recall`/`answer_question` and the read-only startup | `tests/e2e/conftest.py` | S3 |
 | R33 | Low | cognee docs show `COGNEE_READ_ONLY` in a deployment example, but no cognee code reads it. Do not adopt it as a safety control; the platform's `COGNEE_READONLY` is its own app flag | §4.1 | — |
 
-### 3.4 Privacy, security and legal flags (consult the owners; not decided here)
+### 3.6 Privacy, security and legal flags (consult the owners; not decided here)
 
 - **Personal data in snapshots and logs** (R12, R23, R35). Involve the **Data Privacy Officer** before the next Publish. The same applies before sending gold items or production traces to any external judge or SaaS.
 - **Act-tool data flow under a tenant's own LLM provider** (R26) is a product and privacy decision. Involve the Data Privacy Officer.
@@ -531,6 +502,23 @@ Severity is `[O]`. IDs R1–R22 are carried over from v1; R23–R35 are new. "St
 - **Credentials in lab docs and values** (R14): treat as exposed to anyone with repo access; rotate if reused.
 - **Licences of external benchmarks and tools** (§8): the facts listed here are not legal advice; confirm with Legal before reuse.
 - **Legal content:** verification of the Act text, gold labels and outputs belongs to Legal and Compliance, not to tooling.
+
+### 3.7 Top recommendations `[O]`
+
+1. **Close the unknowns first** (stage S1: no code, about one afternoon). Open the deployed snapshot offline and record its vector width, embedding metadata, distinct documents and datasets, and row, node and edge counts (Appendix D1, D2, D4, D11).
+2. **Turn the hand-off into a consumer-driven contract** (§5):
+   - manifest v1 and OCI annotations emitted by the lab;
+   - a platform-owned conformance kit that both repos run;
+   - a mirror that copies by digest and fails closed;
+   - the digest committed in git.
+3. **Add serving guards** (§7.4): embedder-parity check, dataset allowlist in retrieval, `/v1/graph/info`, graph tag on every answer, separate liveness and readiness probes, pinned store libraries, `TELEMETRY_DISABLED=1` and `ENABLE_AUTO_MIGRATIONS=false`.
+4. **Measure the serving path** (§6):
+   - a gold set and a harness running against `/v1/evaluate`;
+   - deterministic retrieval scores (ranx) from provision ids recovered through the graph;
+   - answers judged by a different model family;
+   - one Langfuse experiment and one committed scorecard per graph digest;
+   - a relative gate now, an absolute gate on verified gold later.
+5. **Decide the answer path with data** (§7.3). Trial a context-only tool that returns passages with provision ids to the advisor (one LLM hop, per-citation grounding) against today's two-hop design.
 
 ---
 
@@ -903,7 +891,7 @@ Higher levels are fewer, slower, costlier and noisier; lower levels are more num
 
 ### 6.5 LLM judge: design and calibration
 
-- **A different model family** from the answer model (self-preference bias: [Panickssery et al.](https://arxiv.org/abs/2404.13076)). It must be available through Thalamus; choosing it is an open decision (§1.5).
+- **A different model family** from the answer model (self-preference bias: [Panickssery et al.](https://arxiv.org/abs/2404.13076)). It must be available through Thalamus; choosing it is an open decision (§1.2).
 - **Reference-guided and pointwise:** judge against the gold propositions with a **binary verdict per criterion**, as in the EU AI Act benchmark 2026 (3 runs at low temperature; a human agreed with 50 of 50 sampled verdicts). Reference guidance sharply reduces grading failures ([Zheng et al.](https://arxiv.org/abs/2306.05685)).
 - **Never give the judge more context than the answer model.** For faithfulness, give exactly the 5 passages it received.
 - **Avoid pairwise win rates.** Two identical systems scored 90 % vs 10 % under the usual pairwise protocol ([Zeng et al.](https://arxiv.org/abs/2506.06331)). If pairwise judging is unavoidable, score both orders and allow ties.
