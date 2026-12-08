@@ -474,18 +474,23 @@ export default function QuestionView() {
   const _visibleOptions: Set<string> = isPredefined(def)
     ? new Set(def.allowedAnswers.filter((opt) => opt !== "NOT_APPLICABLE"))
     : new Set();
+  const _multiOptions: Set<string> = isMultiselect(def)
+    ? new Set(def.allowedAnswers.map((o) => o.value))
+    : new Set();
   const _isRealVal = (v: string | undefined | null): boolean =>
     !!v && v !== "NOT_ENOUGH_INFORMATION" && v !== "CONFLICT";
   const _isRealPredefined = (v: string | undefined | null): boolean =>
     _isRealVal(v) && _visibleOptions.has(v!);
+  const _isRealMultiOpt = (v: string): boolean =>
+    _isRealVal(v) && _multiOptions.has(v);
   const coHasAnswer = isMultiselect(def)
-    ? coValue.some(_isRealVal)
+    ? coValue.some(_isRealMultiOpt)
     : isPredefined(def)
       ? _isRealPredefined(coValue[0])
       : _isRealVal(answer.trim() || null);
   // #532 — owner equivalent: same per-type rules applied to the owner's live answer.
   const ownerHasAnswer = isMultiselect(def)
-    ? selectedMulti.some(_isRealVal)
+    ? selectedMulti.some(_isRealMultiOpt)
     : isPredefined(def)
       ? _isRealPredefined(answer)
       : _isRealVal(answer.trim() || null);
