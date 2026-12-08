@@ -15,7 +15,7 @@ metadata:
 spec:
   acme:
     server: https://acme-v02.api.letsencrypt.org/directory
-    email: sebastian.rochacki@sap.com  # replace with a real email for cert expiry notices
+    email: maintainer@example.com  # replace with a real email for cert expiry notices
     privateKeySecretRef:
       name: letsencrypt-prod-account-key
     solvers:
