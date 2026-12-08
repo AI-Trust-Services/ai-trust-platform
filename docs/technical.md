@@ -899,9 +899,9 @@ Each cluster maps to one obligation in the compliance chain. Requirements within
 | `D-LIM-03` | `D-LIM` | FRIA | Art. 50 (4) subpara. 2 | Limited | Text intended for publication | Disclose that text intended for publication to inform the public on matters of public interest has been artificially generated or manipulated where the organization deploys an AI system that generates or manipulates such text. |
 
 
-### 9.9 Obligation reference — full requirement list
+### 9.9 Obligation reference — key requirements per cluster
 
-Each obligation cluster is broken down into individual, verifiable requirements. The tables below are derived from the AI Act Requirements ID Structure v3.1 and represent the complete set of requirements seeded into the platform.
+Each obligation cluster is broken down into individual, verifiable requirements. The tables below provide an overview of the main requirements per cluster based on the AI Act Requirements ID Structure v3.1. This list is not exhaustive and may not reflect all edge cases or national implementations.
 
 #### Provider obligations
 
