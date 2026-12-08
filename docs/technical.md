@@ -806,42 +806,97 @@ Each cluster maps to one obligation in the compliance chain. Requirements within
 
 #### Provider obligations
 
-| Cluster ID | Obligation | AI Act basis | Requirements |
-|---|---|---|---|
-| `P-RM` | Establish Risk Management System | Art. 9 | 7 |
-| `P-DG` | Data Governance | Art. 10 | 8 |
-| `P-TD` | Technical Documentation | Art. 11; Annex IV | 5 |
-| `P-RK` | Logging and Log Retention | Art. 12 | 3 |
-| `P-TR` | Provider → Deployer Information Sharing | Art. 13 | 2 |
-| `P-HO` | Human Oversight | Art. 14 | 7 |
-| `P-AR` | Accuracy, Robustness and Cybersecurity | Art. 15 | 7 |
-| `P-QMS` | Quality Management System | Art. 17 | 3 |
-| `P-CA` | Conformity Assessment | Art. 43 | 3 |
-| `P-DOC` | EU Declaration of Conformity | Art. 47 | 1 |
-| `P-CE` | CE Marking | Art. 48 | 1 |
-| `P-REG` | Registration in EU Database | Art. 49 | 3 |
-| `P-CAI` | Corrective Actions and Duty to Inform | Art. 20 | 1 |
-| `P-PMM` | Post-Market Monitoring | Art. 72 | 5 |
-| `P-ACC` | Accessibility | Art. 26(l) | 1 |
-| `P-INC` | Reporting of Serious Incidents | Art. 73 | 1 |
-| `P-LIM` | Transparency Obligations — Provider (**Limited**) | Art. 50(1)(2) | 2 |
+| Requirement ID | Cluster ID | Obligation | AI Act basis | Risk | Requirement title |
+|---|---|---|---|---|---|
+| `P-RM-01` | `P-RM` | Establish Risk Management System | Article 9 (1)(2); Recital 65, 66 | High | Establish and maintain the risk management system |
+| `P-RM-02` | `P-RM` | Establish Risk Management System | Article 9 (2)(a), (b); Recital 65, 66 | High | Identify and assess known and foreseeable risks |
+| `P-RM-03` | `P-RM` | Establish Risk Management System | Article 9 (2)(c); Recital 65, 66 | High | Analyse additional risks during operation |
+| `P-RM-04` | `P-RM` | Establish Risk Management System | Article 9 (2)(d); Recital 65, 66 | High | Implement risk mitigation measures |
+| `P-RM-05` | `P-RM` | Establish Risk Management System | Article 9 (6), (7), (8); Recital 65, 66 | High | Test the effectiveness of risk controls |
+| `P-RM-06` | `P-RM` | Establish Risk Management System | Article 72 (2); Article 9 (2); Recital 65, 66 | High | Communicate risk management |
+| `P-RM-07` | `P-RM` | Establish Risk Management System | Art. 11, Annex IV | High | Document risk management |
+| `P-DG-01` | `P-DG` | Data Governance | Art. 10 (2) (a)-(e), (h), Recital 67-70, 122 | High | Data Management Practices |
+| `P-DG-02` | `P-DG` | Data Governance | Art. 10 (2)(f), (g) | High | Bias and Discrimination |
+| `P-DG-03` | `P-DG` | Data Governance | Art. 10 (3) | High | Relevance of Datasets |
+| `P-DG-04` | `P-DG` | Data Governance | Art. 10 (3) | High | Sufficient Representativeness of Datasets |
+| `P-DG-05` | `P-DG` | Data Governance | Art. 10 (3) | High | Best Possible Freedom from Errors and Completeness |
+| `P-DG-06` | `P-DG` | Data Governance | Art. 10 (3) | High | Appropriate Statistical Properties |
+| `P-DG-07` | `P-DG` | Data Governance | Art. 10 (4) | High | Context-Specific Fitness of Data |
+| `P-DG-08` | `P-DG` | Data Governance | Art. 10 (5) | High | Processing of Special Categories of Personal Data for Bias Detection and Correction |
+| `P-TD-01` | `P-TD` | Technical Documentation | Article 11; Recital 67, 71, 173; Annex IV | High | Prepare technical documentation before placing on the market |
+| `P-TD-02` | `P-TD` | Technical Documentation | Article 11; Recital 67, 71, 173; Annex IV | High | Maintain technical documentation |
+| `P-TD-03` | `P-TD` | Technical Documentation | Article 18 (1)(a) | High | Retention of Technical Documentation |
+| `P-TD-04` | `P-TD` | Technical Documentation | Art. 11 (1) | High | Minimum Content of the Technical Documentation |
+| `P-TD-05` | `P-TD` | Technical Documentation | Article 72(3) | High | Post-market monitoring plan included in technical documentation |
+| `P-RK-01` | `P-RK` | Logging and Log Retention | Articles 12 (1) | High | Implement logging |
+| `P-RK-02` | `P-RK` | Logging and Log Retention | Articles 12 (2) | High | Use and protect logs appropriately |
+| `P-RK-03` | `P-RK` | Logging and Log Retention | Article 19 (1) | High | Retain logs for the required period |
+| `P-TR-01` | `P-TR` | Provider → Deployer Information Sharing | Article 13 (1) | High | Transparency and Comprehensibility |
+| `P-TR-02` | `P-TR` | Provider → Deployer Information Sharing | Article 13 (2) | High | Provide instructions for use |
+| `P-HO-01` | `P-HO` | Human Oversight | Article 14 (3)(a) | High | Integrate human oversight safeguards |
+| `P-HO-02` | `P-HO` | Human Oversight | Article 14 (3)(b) | High | Define and document oversight measures |
+| `P-HO-03` | `P-HO` | Human Oversight | Article 14 (4)(a) | High | Enable effective human supervision |
+| `P-HO-04` | `P-HO` | Human Oversight | Article 14 (4)(b),(c) | High | Automation Bias |
+| `P-HO-05` | `P-HO` | Human Oversight | Article 14 (4)(d) | High | Interruption and override |
+| `P-HO-06` | `P-HO` | Human Oversight | Article 14 (4)(e) | High | Stop Function |
+| `P-HO-07` | `P-HO` | Human Oversight | Article 14; Recital 73 | High | Effective Human Control |
+| `P-ARC-01` | `P-AR` | Accuracy, Robustness and Cybersecurity | Article 15 (1) | High | Lifecycle |
+| `P-ARC-02` | `P-AR` | Accuracy, Robustness and Cybersecurity | Article 15 (3) | High | Accuracy |
+| `P-ARC-02` | `P-AR` | Accuracy, Robustness and Cybersecurity | Article 15 (3) | High | Accuracy Communication |
+| `P-ARC-03` | `P-AR` | Accuracy, Robustness and Cybersecurity | Article 15 (4) | High | Robustness of AI system |
+| `P-ARC-03` | `P-AR` | Accuracy, Robustness and Cybersecurity | Article 15 (4) | High | Robustness of operating environment |
+| `P-ARC-04` | `P-AR` | Accuracy, Robustness and Cybersecurity | Article 15 (4) | High | Feedback loops |
+| `P-ARC-05` | `P-AR` | Accuracy, Robustness and Cybersecurity | Article 15 (5) | High | Cybersecurity |
+| `P-QMS-01` | `P-QMS` | Quality Management System | Article 17(1) | High | QMS - usage |
+| `P-QMS-01` | `P-QMS` | Quality Management System | Article 17(1) | High | QMS - Documentation |
+| `P-QMS-01` | `P-QMS` | Quality Management System | Article 17(1) | High | QMS - regular update |
+| `P-CA-01` | `P-CA` | Conformity Assessment | Article 43 | High | Conformity Assessment - Before market placement |
+| `P-CA-01` | `P-CA` | Conformity Assessment | Article 43 | High | Conformity Assessment - before putting into service |
+| `P-CA-01` | `P-CA` | Conformity Assessment | Article 43 | High | Conformity Assessment - after a substantial modification where required |
+| `P-DOC-01` | `P-DOC` | EU Declaration of Conformity | Article 47 | High | Issue the EU declaration of conformity |
+| `P-CE-01` | `P-CE` | CE Marking | Article 48 | High | Affix the CE marking |
+| `P-REG-01` | `P-REG` | Registration in EU Database | Article 49 (1) | High | Register Annex III high-risk (≠ critical infrastructure use case) |
+| `P-REG-02` | `P-REG` | Registration in EU Database | Article 49 (2) | All | Register Art. 6(3) declassified ("not high-risk") |
+| `P-REG-03` | `P-REG` | Registration in EU Database | Article 49 (5) | High | Register Annex III No. 2 (critical infrastructure use case) |
+| `P-CAI-01` | `P-CAI` | Corrective Actions and Duty to Inform | Article 20(1) and (2) | High | Corrective actions and duty of information |
+| `P-PMM-01` | `P-PMM` | Post-Market Monitoring | Article 72(1) | High | Post-market monitoring system - Establishment |
+| `P-PMM-01` | `P-PMM` | Post-Market Monitoring | Article 72(1) | High | Post-market monitoring system - Documentation |
+| `P-PMM-02` | `P-PMM` | Post-Market Monitoring | Article 72(2) | High | Data Collection Requirements of the PMM - Collection |
+| `P-PMM-02` | `P-PMM` | Post-Market Monitoring | Article 72(2) | High | Data Collection Requirements of the PMM - Documentation |
+| `P-PMM-02` | `P-PMM` | Post-Market Monitoring | Article 72(2) | High | Data Collection Requirements of the PMM - Analysis |
+| `P-PMM-03` | `P-PMM` | Post-Market Monitoring | Article 72(3) | High | Post-market monitoring documentation |
+| `P-ACC-01` | `P-ACC` | Accessibility | Article 26 (l) | High | Accessibility |
+| `P-INC-01` | `P-INC` | Reporting of Serious Incidents | Article 73 | High | Reporting of serious incidents |
+| `P-LIM-01` | `P-LIM` | Transparency Obligations — Provider | Art. 50 (1) | Limited | Direct Interaction |
+| `P-LIM-02` | `P-LIM` | Transparency Obligations — Provider | Art. 50 (2) | Limited | Generative AI |
 
 #### Deployer obligations
 
-| Cluster ID | Obligation | AI Act basis | Requirements |
-|---|---|---|---|
-| `D-RM` | Risk Management | Art. 26 | 2 |
-| `D-TOM` | Technical and Organisational Measures | Art. 26(1) | 1 |
-| `D-HO` | Human Oversight | Art. 26(2) | 1 |
-| `D-ID` | Input Data | Art. 26(4) | 2 |
-| `D-OMI` | Operational Monitoring | Art. 26(5); Art. 72 | 5 |
-| `D-IE` | Duty to Inform Employees | Art. 26(7) | 1 |
-| `D-FIO` | Further Information Obligations | Art. 26 | 1 |
-| `D-RL` | Retention of Logs | Art. 26(6) | 1 |
-| `D-DPIA` | Data Protection Impact Assessment | Art. 26(11) | 1 |
-| `D-FRIA` | Fundamental Rights Impact Assessment | Art. 27 | 2 |
-| `D-REG` | Registration in EU Database | Art. 49(3) | 2 |
-| `D-LIM` | Transparency Obligations — Deployer (**Limited**) | Art. 50(3)(4) | 4 |
+| Requirement ID | Cluster ID | Obligation | AI Act basis | Risk | Requirement title |
+|---|---|---|---|---|---|
+| `D-RM-01` | `D-RM` | Risk Management | Article 26 AI Act | High | Deployer's risk management |
+| `D-RM-02` | `D-RM` | Risk Management | Article 26 AI Act | High | Deployer's risk management - Risk Framework |
+| `D-TOM-01` | `D-TOM` | Technical and Organisational Measures | Article 26(1) AI Act | High | Technical and organisational measures |
+| `D-HO-01` | `D-HO` | Human Oversight | Article 26(2) AI Act, Recital 91 | High | Delegation of human oversight |
+| `D-ID-01` | `D-ID` | Input Data | Article 26(4) AI Act | High | Input data corresponds to intended purpose |
+| `D-ID-02` | `D-ID` | Input Data | Article 26(4) AI Act | High | Sufficiently representative input data |
+| `D-OMI-01` | `D-OMI` | Operational Monitoring | Article 26(5) AI Act, Article 72 | High | Operational monitoring - usage |
+| `D-OMI-01` | `D-OMI` | Operational Monitoring | Article 26(5) AI Act, Article 72 | High | Operational monitoring - post market monitoring plan |
+| `D-OMI-03` | `D-OMI` | Operational Monitoring | Article 26(5) AI Act | High | Suspension of use |
+| `D-OMI-04` | `D-OMI` | Operational Monitoring | Article 26(5) AI Act | High | Informing the provider about risks |
+| `D-OMI-05` | `D-OMI` | Operational Monitoring | Article 26(5) AI Act | High | Reporting serious incidents |
+| `D-IE-01` | `D-IE` | Duty to Inform Employees | Article 26(7) AI Act | High | Duty to inform employees |
+| `D-FIO-01` | `D-FIO` | Further Information Obligations | Article 26 AI Act | High | Further information obligations |
+| `D-RL-01` | `D-RL` | Retention of Logs | Article 26(6) AI Act | High | Retention of logs |
+| `D-DPIA-01` | `D-DPIA` | Data Protection Impact Assessment | Article 26(11) AI Act | High | Data protection impact assessment |
+| `D-FRIA-01` | `D-FRIA` | Fundamental Rights Impact Assessment | Article 27 AI Act | High | Fundamental rights impact assessment |
+| `D-FRIA-02` | `D-FRIA` | Fundamental Rights Impact Assessment | Article 27(3) AI Act | High | Report FRIA results to the authority |
+| `D-REG-01` | `D-REG` | Registration in EU Database | Article 49 (3) | High | Register Annex III high-risk (≠ critical infrastructure use case) |
+| `D-REG-02` | `D-REG` | Registration in EU Database | Article 49 (5) | High | Register Annex III No. 2 (critical infrastructure use case) |
+| `D-LIM-01` | `D-LIM` | Transparency Obligations — Deployer | Article 50 (3) | Limited | Emotion Recognition or Biometric Categorisation System |
+| `D-LIM-01` | `D-LIM` | Transparency Obligations — Deployer | Article 50 (3) | Limited | Emotion Recognition |
+| `D-LIM-02` | `D-LIM` | Transparency Obligations — Deployer | Art. 50 (4) subpara. 1 | Limited | Deepfake |
+| `D-LIM-03` | `D-LIM` | Transparency Obligations — Deployer | Art. 50 (4) subpara. 2 | Limited | Text intended for publication |
 
 ---
 
