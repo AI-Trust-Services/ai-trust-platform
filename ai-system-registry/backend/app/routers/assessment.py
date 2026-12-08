@@ -365,11 +365,11 @@ def _has_confirmable_answer(answer: str | None) -> bool:
     s = answer.strip()
     if s in _SENTINELS:
         return False
-    # MULTISELECT JSON array: empty list or list whose only entry is a sentinel.
+    # MULTISELECT JSON array: needs at least one trimmed, non-empty, non-sentinel entry.
     if s.startswith("["):
         try:
             items = [v for v in json.loads(s) if isinstance(v, str)]
-            return bool(items) and not all(v in _SENTINELS for v in items)
+            return any(v.strip() and v.strip() not in _SENTINELS for v in items)
         except (ValueError, TypeError):
             pass
     return True

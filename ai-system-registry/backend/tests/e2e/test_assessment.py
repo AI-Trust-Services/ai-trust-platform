@@ -882,6 +882,45 @@ async def test_confirm_blocked_when_multiselect_answer_is_not_enough_information
     assert "valid answer" in r.json()["detail"].lower()
 
 
+@pytest.mark.parametrize(
+    "bad_answer",
+    ['[""]', '["   "]', '["CONFLICT", ""]'],
+    ids=["empty-string", "whitespace-only", "sentinel-plus-empty"],
+)
+@pytest.mark.asyncio
+async def test_confirm_blocked_when_multiselect_has_no_real_entry(
+    client: httpx.AsyncClient, bad_answer: str
+):
+    """MULTISELECT arrays with empty strings or empty+sentinel entries must be
+    rejected — the bot-review fix for whitespace and mixed-entry edge cases."""
+    from ai_trust_persistence.models.question_state import QuestionState
+    from ai_trust_persistence.database import SessionLocal
+    from sqlalchemy import select
+
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    qkey = state["questions"][0]["question_key"]
+
+    async with SessionLocal() as session:
+        assessment_id = state["assessment_id"]
+        result = await session.execute(
+            select(QuestionState).where(
+                QuestionState.assessment_id == assessment_id,
+                QuestionState.question_key == qkey,
+            )
+        )
+        qs = result.scalar_one()
+        qs.answer = bad_answer
+        await session.commit()
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    assert "valid answer" in r.json()["detail"].lower()
+
+
 # ── comments: soft-delete permissions ────────────────────────────────────────
 
 
