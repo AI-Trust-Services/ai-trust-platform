@@ -993,8 +993,8 @@ function AssessmentsTab({
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                <DropdownMenuItem onSelect={() => navigate(`/systems/${system.id}/assessment/submit`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
-                                  Submit to compliance officer
+                                <DropdownMenuItem onSelect={() => navigate(latestComplete ? `/systems/${system.id}/assessment/submit` : `/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
+                                  {latestComplete ? "Submit to compliance officer" : "Finish assessment"}
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
                                   Edit
