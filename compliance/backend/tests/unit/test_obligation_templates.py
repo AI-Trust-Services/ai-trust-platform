@@ -126,7 +126,9 @@ def test_eu_limited_deployer_count():
 
 
 def test_eu_limited_provider_article_refs():
-    refs = {ob["article_ref"] for ob in obligations_for("FRM-EU-AI-ACT", "transparency")}
+    refs = {
+        ob["article_ref"] for ob in obligations_for("FRM-EU-AI-ACT", "transparency")
+    }
     assert "Art. 49 EU AI Act" in refs
     assert "Art. 50 EU AI Act" not in refs
 
@@ -145,7 +147,9 @@ def test_eu_limited_transparency_adds_art50_provider():
 
 
 def test_eu_limited_transparency_adds_art50_deployer():
-    obs = obligations_for("FRM-EU-AI-ACT", "transparency", "deployer", transparency=True)
+    obs = obligations_for(
+        "FRM-EU-AI-ACT", "transparency", "deployer", transparency=True
+    )
     assert any(o["cluster_id"] == "D-LIM" for o in obs)
 
 

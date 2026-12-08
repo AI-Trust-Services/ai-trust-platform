@@ -126,7 +126,9 @@ async def generate_obligations_in_session(
         article_ref = (
             cluster_articles(
                 t["cluster_id"],
-                "transparency" if t["cluster_id"] in _TRANSPARENCY_CLUSTERS else system.tier,
+                "transparency"
+                if t["cluster_id"] in _TRANSPARENCY_CLUSTERS
+                else system.tier,
                 org_role,
                 assessment.framework_id,
             )

@@ -263,7 +263,9 @@ async def test_stats_kpi_counts(client: httpx.AsyncClient):
 
 async def test_stats_by_tier(client: httpx.AsyncClient):
     async with SessionLocal() as session:
-        session.add_all([_sys(tier="minimal_no"), _sys(tier="minimal_no"), _sys(tier="high")])
+        session.add_all(
+            [_sys(tier="minimal_no"), _sys(tier="minimal_no"), _sys(tier="high")]
+        )
         await session.commit()
 
     r = await client.get("/v1/stats")

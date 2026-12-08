@@ -1,7 +1,7 @@
 """Rename tier values: minimal→minimal_no, limited→transparency
 
-Revision ID: 0054
-Revises: 0053
+Revision ID: 0057
+Revises: 0056
 Create Date: 2026-11-25
 
 Aligns machine-readable tier values with the canonical product terminology
@@ -10,8 +10,8 @@ Aligns machine-readable tier values with the canonical product terminology
 
 from alembic import op
 
-revision = "0054"
-down_revision = "0053"
+revision = "0057"
+down_revision = "0056"
 branch_labels = None
 depends_on = None
 
