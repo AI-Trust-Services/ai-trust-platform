@@ -6,6 +6,7 @@ import { usePermissions } from "../../hooks/usePermissions";
 import { isGated } from "../../config/aiQuestionnaire";
 import { SolverPanel } from "./SolverPanel";
 import { TIER_META } from "../../utils";
+import { cn } from "@/lib/utils";
 
 export default function AssessmentStartPage() {
   const { id } = useParams();
