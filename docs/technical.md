@@ -899,6 +899,234 @@ Each cluster maps to one obligation in the compliance chain. Requirements within
 | `D-LIM-03` | `D-LIM` | FRIA | Art. 50 (4) subpara. 2 | Limited | Text intended for publication | Disclose that text intended for publication to inform the public on matters of public interest has been artificially generated or manipulated where the organization deploys an AI system that generates or manipulates such text. |
 
 
+### 9.9 Obligation reference — full requirement list
+
+Each obligation cluster is broken down into individual, verifiable requirements. The tables below are derived from the AI Act Requirements ID Structure v3.1 and represent the complete set of requirements seeded into the platform.
+
+#### Provider obligations
+
+##### `P-RM` — Establish Risk Management System
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-RM-01` | Article 9 (1)(2); Recital 65, 66 | Establish and maintain the risk management system | Establish and maintain a risk management system for the AI system, including regular review and updating to maintain its effectiveness and relevance over time. |
+| `P-RM-02` | Article 9 (2)(a), (b); Recital 65, 66 | Identify and assess known and foreseeable risks | Identify and assess all known and foreseeable risks arising from the use or potential misuse of the AI system, particularly with regard to impacts on health, safety, and fundamental rights. |
+| `P-RM-03` | Article 9 (2)(c); Recital 65, 66 | Analyse additional risks during operation | Analyse additional risks that may emerge during operation, incorporating insights from market surveillance and automated event logging. |
+| `P-RM-04` | Article 9 (2)(d); Recital 65, 66 | Implement risk mitigation measures | Integrate appropriate risk mitigation measures during the design and development phase to reduce identified hazards to an acceptable residual risk level. |
+| `P-RM-05` | Article 9 (6), (7), (8); Recital 65, 66 | Test the effectiveness of risk controls | Conduct systematic testing to ensure that the implemented risk management measures effectively address the identified risks. |
+| `P-RM-06` | Article 72 (2); Article 9 (2); Recital 65, 66 | Communicate risk management | Promote continuous information exchange between provider and users regarding risk-related aspects throughout the entire lifecycle of the AI system. |
+| `P-RM-07` | Art. 11, Annex IV | Document risk management | Ensure comprehensive documentation of the risk management system within the technical documentation and the quality management system, making it traceable and verifiable. |
+
+##### `P-DG` — Data Governance
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-DG-01` | Art. 10 (2)(a)-(e), (h); Recital 67-70, 122 | Data Management Practices | Implement data management practices for training, validation and testing datasets that are appropriate to the intended purpose of the high-risk AI system. |
+| `P-DG-02` | Art. 10 (2)(f), (g) | Bias and Discrimination | Identify, prevent and mitigate potential biases in the data sets that could affect the health and safety of individuals or lead to discrimination prohibited under Union law. |
+| `P-DG-03` | Art. 10 (3) | Relevance of Datasets | Ensure that training, validation and testing datasets are relevant in view of the intended purpose of the high-risk AI system. |
+| `P-DG-04` | Art. 10 (3) | Sufficient Representativeness of Datasets | Ensure that training, validation and testing datasets are sufficiently representative in view of the intended purpose of the high-risk AI system. |
+| `P-DG-05` | Art. 10 (3) | Best Possible Freedom from Errors and Completeness | Ensure that training, validation and testing datasets are, to the best extent possible, free of errors and complete in view of the intended purpose of the high-risk AI system. |
+| `P-DG-06` | Art. 10 (3) | Appropriate Statistical Properties | Ensure that training, validation and testing datasets have the appropriate statistical properties, including, where applicable, in relation to the persons or groups of persons on whom the high-risk AI system is intended to be used. |
+| `P-DG-07` | Art. 10 (4) | Context-Specific Fitness of Data | Ensure that datasets take into account, to the extent required by the intended purpose, the characteristics or elements that are particular to the specific geographical, contextual, behavioural or functional setting within which the high-risk AI system is intended to be used. |
+| `P-DG-08` | Art. 10 (5) | Processing of Special Categories of Personal Data for Bias Detection and Correction | Process special categories of personal data for the purpose of ensuring bias detection and correction only where this is strictly necessary and only subject to the conditions and safeguards laid down in Article 10(5). |
+
+##### `P-TD` — Technical Documentation
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-TD-01` | Article 11; Recital 67, 71, 173; Annex IV | Prepare technical documentation before placing on the market | Prepare the technical documentation prior to placing the high-risk AI system on the market or putting it into service. |
+| `P-TD-02` | Article 11; Recital 67, 71, 173; Annex IV | Maintain technical documentation | Update the documentation throughout the entire lifecycle to reflect all modifications and further developments. |
+| `P-TD-03` | Article 18 (1)(a) | Retention of Technical Documentation | Ensure that the technical documentation is retained for at least 10 years after the AI system has been placed on the market or made available. |
+| `P-TD-04` | Art. 11 (1) | Minimum Content of the Technical Documentation | Ensure that the technical documentation contains at least the elements required under Annex IV (e.g. general system description, the relevant technical components, the development process, the monitoring and control mechanisms, and the implemented risk management approach). |
+| `P-TD-05` | Article 72(3) | Post-market monitoring plan included in technical documentation | Base the post-market monitoring system on a post-market monitoring plan and include that plan in the technical documentation referred to in Annex IV. |
+
+##### `P-RK` — Logging and Log Retention
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-RK-01` | Article 12 (1) | Implement logging | Automatic logging must be possible throughout the entire life cycle of the high-risk AI system. |
+| `P-RK-02` | Article 12 (2) | Use and protect logs appropriately | Ensure that logging supports risk monitoring during use, tracking of substantial modifications, market surveillance, and fulfilment of monitoring obligations by users or operators. |
+| `P-RK-03` | Article 19 (1) | Retain logs for the required period | Retain logs for a minimum period of six months to the extent such logs are under the provider's control. |
+
+##### `P-TR` — Provider → Deployer Information Sharing
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-TR-01` | Article 13 (1) | Transparency and Comprehensibility | The high-risk AI system must be designed and developed in such a way that its operation is sufficiently transparent to enable deployers to interpret a system's output and use it appropriately. |
+| `P-TR-02` | Article 13 (2) | Provide instructions for use | Provide deployers with Instructions for Use that include concise, complete, correct and clear information relevant, accessible and comprehensible to deployers, covering at minimum: provider identity and contact details; system capabilities, limitations, accuracy, robustness and cybersecurity metrics; known risks from intended use or misuse; human oversight measures; computational and hardware requirements; expected lifetime and maintenance; and log collection mechanisms per Article 12. |
+
+##### `P-HO` — Human Oversight
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-HO-01` | Article 14 (3)(a) | Integrate human oversight safeguards | Identify and build appropriate human oversight measures into the high-risk AI system. |
+| `P-HO-02` | Article 14 (3)(b) | Define and document oversight measures | Identify and document appropriate human oversight measures that are to be implemented by the deployer. |
+| `P-HO-03` | Article 14 (4)(a) | Enable effective human supervision | Ensure that the oversight person understands the system, is able to monitor its operation, and can detect anomalies. |
+| `P-HO-04` | Article 14 (4)(b),(c) | Automation Bias | Raise awareness of automation bias and ensure that outputs of the system are interpreted correctly. |
+| `P-HO-05` | Article 14 (4)(d) | Interruption and override | Empower the oversight person to interrupt or override the system when necessary. |
+| `P-HO-06` | Article 14 (4)(e) | Stop Function | Provide a mechanism for intervention, such as a stop function. |
+| `P-HO-07` | Article 14; Recital 73 | Effective Human Control | Ensure that these safeguards cannot be overridden by the AI system itself and are responsive to human input. |
+
+##### `P-AR` — Accuracy, Robustness and Cybersecurity
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-ARC-01` | Article 15 (1) | Lifecycle | Ensure accuracy, robustness and cybersecurity throughout the lifecycle. |
+| `P-ARC-02` | Article 15 (3) | Accuracy | Ensure appropriate and context-specific accuracy throughout the entire lifecycle and clearly communicate accuracy and relevant performance metrics in the instructions for use. |
+| `P-ARC-03` | Article 15 (4) | Robustness | Implement measures to ensure robustness against errors, faults and inconsistencies, both within the system and its operating environment. |
+| `P-ARC-04` | Article 15 (4) | Feedback loops | Mitigate the risk of possibly biased outputs influencing input for future operations (feedback loops) in systems that continue to learn after deployment. |
+| `P-ARC-05` | Article 15 (5) | Cybersecurity | Protect the system against manipulation by unauthorised third parties and implement targeted cybersecurity measures to defend against AI-specific threats such as data poisoning, adversarial examples, and confidentiality attacks. |
+
+##### `P-QMS` — Quality Management System
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-QMS-01` | Article 17(1) | Quality Management System | Providers of high-risk AI systems must introduce, document, and regularly update a quality management system. |
+
+##### `P-CA` — Conformity Assessment
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-CA-01` | Article 43 | Conformity Assessment | Carry out the applicable conformity assessment procedure for the high-risk AI system before placing it on the market, before putting it into service, and, where required, after a substantial modification. |
+
+##### `P-DOC` — EU Declaration of Conformity
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-DOC-01` | Article 47 | Issue the EU declaration of conformity | Draw up, keep available, and maintain an up-to-date EU declaration of conformity for each high-risk AI system in accordance with Article 47. |
+
+##### `P-CE` — CE Marking
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-CE-01` | Article 48 | Affix the CE marking | Affix the digital CE marking visibly, legibly, and permanently to the high-risk AI system. |
+
+##### `P-REG` — Registration in EU Database
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-REG-01` | Article 49 (1) | Register Annex III high-risk (≠ critical infrastructure) | Register the provider and the high-risk AI system in the EU database before placing on the market or putting into service any high-risk AI system listed in Annex III, except for systems under point 2 of Annex III. |
+| `P-REG-02` | Article 49 (2) | Register Art. 6(3) declassified systems | Register the provider and the AI system in the EU database before placing on the market any AI system that the provider has concluded is not high-risk pursuant to Article 6(3). |
+| `P-REG-03` | Article 49 (5) | Register Annex III No. 2 (critical infrastructure) | Register high-risk AI systems referred to in point 2 of Annex III at national level instead of in the EU database. |
+
+##### `P-CAI` — Corrective Actions and Duty to Inform
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-CAI-01` | Article 20(1) and (2) | Corrective actions and duty of information | Immediately investigate causes of nonconformity and inform the national competent authority where the system poses a risk within the meaning of Article 79(1). |
+
+##### `P-PMM` — Post-Market Monitoring
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-PMM-01` | Article 72(1) | Post-market monitoring system | Establish and document a post-market monitoring system. |
+| `P-PMM-02` | Article 72(2) | Data collection, documentation and analysis | Actively and systematically collect, document and analyse relevant post-market data on system performance throughout the system's lifetime to assess continuous compliance with Chapter III, Section 2. |
+| `P-PMM-03` | Article 72(3) | Post-market monitoring plan | Base the post-market monitoring system on a post-market monitoring plan included in the technical documentation. |
+
+##### `P-ACC` — Accessibility
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-ACC-01` | Article 26(l) | Accessibility | Ensure that the high-risk AI system complies with accessibility requirements in accordance with Directives (EU) 2016/2102 and (EU) 2019/882. |
+
+##### `P-INC` — Reporting of Serious Incidents
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-INC-01` | Article 73 | Reporting of serious incidents | Report any serious incident to the market surveillance authorities of the Member States where that incident occurred. |
+
+##### `P-LIM` — Transparency Obligations — Provider *(Limited — applies to transparency tier)*
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `P-LIM-01` | Art. 50 (1) | Direct Interaction | Ensure that AI systems intended for direct interaction with natural persons are designed so that the individuals concerned are informed they are interacting with an AI system, unless this is obvious from the context. |
+| `P-LIM-02` | Art. 50 (2) | Generative AI | Ensure that synthetic audio, image, video or text content generated or significantly manipulated by the AI system is machine-readable and clearly identifiable as artificially generated or manipulated, using technically feasible, interoperable, robust and reliable solutions. |
+
+---
+
+#### Deployer obligations
+
+##### `D-RM` — Risk Management
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-RM-01` | Article 26 AI Act | Risk management | Carry out risk management activities for the high-risk AI system in accordance with the deployer obligations under Article 26 and the organisation's risk framework. |
+| `D-RM-02` | Article 26 AI Act | Risk management — risk framework alignment | Ensure that risk management activities are aligned with the organisation's risk framework and documented accordingly. |
+
+##### `D-TOM` — Technical and Organisational Measures
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-TOM-01` | Article 26(1) AI Act | Technical and organisational measures | Implement appropriate technical and organisational measures to ensure the high-risk AI system is used strictly in accordance with its instructions for use. |
+
+##### `D-HO` — Human Oversight
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-HO-01` | Article 26(2) AI Act; Recital 91 | Delegation of human oversight | Assign human oversight to persons who have the necessary competence, training and authority, as well as the necessary support. |
+
+##### `D-ID` — Input Data
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-ID-01` | Article 26(4) AI Act | Input data corresponds to intended purpose | The input data must correspond to the intended purpose of the high-risk AI system. |
+| `D-ID-02` | Article 26(4) AI Act | Sufficiently representative input data | The input data must be sufficiently representative. |
+
+##### `D-OMI` — Operational Monitoring
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-OMI-01` | Article 26(5) AI Act; Article 72 | Operational monitoring | Monitor the operation on the basis of the instructions for use and, where relevant, inform providers in accordance with the provider's post-market monitoring plan. |
+| `D-OMI-03` | Article 26(5) AI Act | Suspension of use | Suspend the use of the high-risk AI system without undue delay where there is reason to consider it presents a risk. |
+| `D-OMI-04` | Article 26(5) AI Act | Inform the provider about risks | Inform the provider or distributor and the relevant market surveillance authority where there is reason to consider that the system may present a risk within the meaning of Article 79(1). |
+| `D-OMI-05` | Article 26(5) AI Act | Report serious incidents | Inform the provider without delay, and subsequently the importer or distributor and the relevant market surveillance authorities, where a serious incident has been identified. |
+
+##### `D-IE` — Duty to Inform Employees
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-IE-01` | Article 26(7) AI Act | Duty to inform employees | Inform employees and their representatives about the deployment of the high-risk AI system before putting it into service. |
+
+##### `D-FIO` — Further Information Obligations
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-FIO-01` | Article 26 AI Act | Further information obligations | Where the AI system makes or supports decisions affecting natural persons, those individuals must be informed. |
+
+##### `D-RL` — Retention of Logs
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-RL-01` | Article 26(6) AI Act | Retention of logs | Retain logs automatically generated by the high-risk AI system, to the extent they are under the deployer's control, for an appropriate period and at least six months. |
+
+##### `D-DPIA` — Data Protection Impact Assessment
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-DPIA-01` | Article 26(11) AI Act | Data protection impact assessment | Carry out a data protection impact assessment in accordance with applicable EU data protection law. |
+
+##### `D-FRIA` — Fundamental Rights Impact Assessment
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-FRIA-01` | Article 27 AI Act | Fundamental rights impact assessment | Carry out a fundamental rights impact assessment before deploying the high-risk AI system. |
+| `D-FRIA-02` | Article 27(3) AI Act | Report FRIA results to the authority | Report the results of the fundamental rights impact assessment to the competent market surveillance authority. |
+
+##### `D-REG` — Registration in EU Database
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-REG-01` | Article 49 (3) | Register Annex III high-risk (≠ critical infrastructure) | Where acting as a deployer that is a public authority or EU institution, register and select the system in the EU database before putting it into service, except for systems under point 2 of Annex III. |
+| `D-REG-02` | Article 49 (5) | Register Annex III No. 2 (critical infrastructure) | Register high-risk AI systems referred to in point 2 of Annex III at national level instead of in the EU database. |
+
+##### `D-LIM` — Transparency Obligations — Deployer *(Limited — applies to transparency tier)*
+
+| Requirement ID | AI Act Basis | Title | Requirement |
+|---|---|---|---|
+| `D-LIM-01` | Article 50 (3) | Emotion Recognition or Biometric Categorisation | Inform affected natural persons about the operation of the emotion recognition or biometric categorisation system and process personal data in accordance with applicable EU data protection law. |
+| `D-LIM-02` | Art. 50 (4) subpara. 1 | Deepfake | Disclose that content constituting a deepfake has been artificially generated or manipulated where the AI system generates or manipulates image, audio, text or video content. |
+| `D-LIM-03` | Art. 50 (4) subpara. 2 | Text intended for publication | Disclose that text intended for publication to inform the public on matters of public interest has been artificially generated or manipulated. |
+
 ---
 
 ## 10. Known Limitations
