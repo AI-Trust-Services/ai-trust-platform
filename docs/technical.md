@@ -901,7 +901,7 @@ Each cluster maps to one obligation in the compliance chain. Requirements within
 
 ### 9.9 Obligation reference — key requirements per cluster
 
-Each obligation cluster is broken down into individual, verifiable requirements. The tables below provide an overview of the main requirements per cluster based on the AI Act Requirements ID Structure v3.1. This list is not exhaustive and may not reflect all edge cases or national implementations.
+Each obligation cluster is broken down into individual, verifiable requirements. The tables below provide an overview of the main requirements per cluster based on the AI Act Requirements ID Structure v3.1.
 
 #### Provider obligations
 
