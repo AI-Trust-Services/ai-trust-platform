@@ -18,6 +18,7 @@
     "paths": {
       "@/*": ["./src/*"],
       "@ai-trust/react-hooks": ["../../libs/react-hooks/src/index.ts"],
+      "@ai-trust/ui": ["../../libs/ui/src/index.ts"],
       "react": ["./node_modules/@types/react"]
     }
   },
