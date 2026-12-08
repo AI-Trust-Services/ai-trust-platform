@@ -99,7 +99,7 @@ open http://localhost:8080/api/cognee/v1/graph/viz
 ## Thalamus inference
 
 All cognee generation (main LLM + graph extraction) and embeddings run against
-[Thalamus](https://github.com/cobaltcore-dev/thalamus), an OpenAI-compatible inference
+an OpenAI-compatible inference
 gateway, configured via `THALAMUS_BASE_URL` / `THALAMUS_MODEL` / `THALAMUS_BEARER_TOKEN`
 (see `setup_cognee()`). cognee's litellm keeps its `openai/<model>` routing prefix; the
 endpoint points straight at Thalamus and the bearer token is passed as the litellm
