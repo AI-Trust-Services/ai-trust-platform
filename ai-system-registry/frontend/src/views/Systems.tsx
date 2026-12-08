@@ -324,7 +324,7 @@ export default function Systems() {
                         </span>
                       ) : "—"}
                     </TableCell>
-                    <TableCell><TierBadge tier={s.tier} workflowStatus={s.workflow_status} isChatbot={s.is_chatbot} generatesSyntheticContent={s.generates_synthetic_content} /></TableCell>
+                    <TableCell><TierBadge tier={s.tier} workflowStatus={s.workflow_status} transparency={s.co_issued_transparency} /></TableCell>
                     <TableCell><RoleBadge role={effectiveOrgRole(s.org_role, s.workflow_status)} /></TableCell>
                     <TableCell className="text-[13px]">
                       {(() => {

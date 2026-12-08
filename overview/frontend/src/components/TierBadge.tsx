@@ -25,38 +25,37 @@ const TIER_CLASSES: Record<TierKey, string> = {
 interface TierBadgeProps {
   tier: TierKey;
   workflowStatus?: string;
-  isChatbot?: boolean;
-  generatesSyntheticContent?: boolean;
+  transparency?: boolean;
 }
 
 /**
- * EU AI Act tier badge. Art. 50 transparency stacks on top of a high-risk
- * classification — the only tier pair that co-applies. When tier="high" and
- * either Art. 50 trigger (chatbot / synthetic content) is set, a companion
- * "Transparency Obligations" badge is rendered next to the primary tier.
+ * EU AI Act tier badge. The Art. 50 "Transparency Obligations" companion is
+ * driven by a single `transparency` prop — the one source of truth being the
+ * CO's binding decision (`co_issued_transparency`, set at issue time). It is
+ * NOT re-derived from is_chatbot/generates_synthetic_content and does NOT gate
+ * on tier === "high"; it stacks below the tier badge (#533, consistent with the
+ * registry TierBadge).
  */
 export function TierBadge({
   tier,
   workflowStatus,
-  isChatbot,
-  generatesSyntheticContent,
+  transparency,
 }: TierBadgeProps) {
   const effectiveTier = workflowStatus === "draft" ? "pending" : tier;
   const label = TIER_LABELS[effectiveTier] ?? tier;
-  const alsoTransparency =
-    effectiveTier === "high" && (isChatbot || generatesSyntheticContent);
+  const alsoTransparency = transparency === true;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
+    <span className="inline-flex flex-col items-start gap-1">
       <Badge
         className={cn(
-          "rounded-full font-medium",
+          "whitespace-nowrap rounded-full font-medium",
           TIER_CLASSES[effectiveTier] ?? TIER_CLASSES.minimal,
         )}
       >
         {label}
       </Badge>
       {alsoTransparency && (
-        <Badge className={cn("rounded-full font-medium", TIER_CLASSES.limited)}>
+        <Badge className={cn("whitespace-nowrap rounded-full font-medium", TIER_CLASSES.limited)}>
           {TIER_LABELS.limited}
         </Badge>
       )}

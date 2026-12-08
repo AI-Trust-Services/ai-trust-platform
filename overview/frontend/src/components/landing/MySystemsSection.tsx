@@ -162,8 +162,7 @@ function SystemRowView({
       <td className="px-4 py-3">
         <TierBadge
           tier={shownTier}
-          isChatbot={system.is_chatbot}
-          generatesSyntheticContent={system.generates_synthetic_content}
+          transparency={approved ? !!system.co_issued_transparency : false}
         />
       </td>
       <td className="px-4 py-3">
