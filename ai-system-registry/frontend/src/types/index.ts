@@ -61,6 +61,10 @@ export interface AISystem {
   training_compute_flops: number;
   is_chatbot: boolean;
   generates_synthetic_content: boolean;
+  // CO-issued Art. 50 transparency companion to the tier (#348). The single
+  // source of truth for the transparency label — set only when a CO issues the
+  // classification, reset to false on start-new. Drives TierBadge's companion.
+  co_issued_transparency: boolean;
   subliminal_manipulation: boolean;
   exploits_vulnerability: boolean;
   social_scoring_public: boolean;
@@ -569,6 +573,7 @@ export interface ComplianceAssessment {
   notes: string;
   confirmed_by: string | null;
   tier: TierKey | null;
+  org_role: OrgRole | null;
   co_issued_transparency: boolean | null;
   created_at: string;
   updated_at: string;

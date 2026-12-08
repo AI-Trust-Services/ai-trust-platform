@@ -55,6 +55,7 @@ export interface OpenTaskRow {
   tier?: string | null;
   is_chatbot?: boolean | null;
   generates_synthetic_content?: boolean | null;
+  co_issued_transparency?: boolean | null;
   planned_rollout_date?: string | null;
 }
 
@@ -66,6 +67,7 @@ export interface RecentSystemRow {
   workflow_status: string;
   is_chatbot: boolean;
   generates_synthetic_content: boolean;
+  co_issued_transparency: boolean;
   created_at: string | null;
 }
 
@@ -73,9 +75,11 @@ export interface MySystemRow {
   id: string;
   name: string;
   tier: string;
+  org_role: string;
   workflow_status: string;
   is_chatbot: boolean;
   generates_synthetic_content: boolean;
+  co_issued_transparency: boolean;
   business_owners: string | null;
   contributors: string[];
   assignee_username: string | null;
