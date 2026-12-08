@@ -1,6 +1,6 @@
 # Cognee knowledge brain — architecture, audit and accuracy strategy
 
-**How to read claims.** `[F]` fact backed by a `path:line` you can open · `[A]` analysis derived from facts · `[O]` opinion or recommendation. Paths are in `ai-trust-platform` unless prefixed `lab:` (= `ai-test-lab`). External projects are linked in [§7](#7-open-source-reference-catalogue); maturity signals (stars, foundation status) are snapshots from 2026-12-07.
+Paths are in `ai-trust-platform` unless prefixed `lab:` (= `ai-test-lab`). External projects are linked in [§7](#7-open-source-reference-catalogue); maturity signals (stars, foundation status) are snapshots from 2026-12-07.
 
 ## Contents
 
@@ -22,29 +22,6 @@
 Two repos, one brain. **`ai-test-lab`** ingests the EU AI Act (one document per article, annex and recital) into cognee and freezes the resulting store files as an OCI data image. **`ai-trust-platform`** mirrors that image, unpacks it into a stateless pod and serves it **read-only** through `cognee-eval-backend` (cognee 1.6.2 with embedded SQLite, LanceDB and Kuzu/Ladybug). Its only runtime consumer is the registry's **Compliance Advisor** (tool `search_eu_ai_act`).
 
 Despite the "knowledge graph" name, a question is answered by **chunk retrieval plus one LLM call**. The graph is used only for a startup health check and for inspection routes.
-
-### 1.2 Decisions
-
-**Taken (2026-11-23), still valid**
-
-| Topic | Decision |
-|---|---|
-| Accuracy means | Retrieval plus grounded answers (graph-structure audit out of scope, Appendix E) |
-| Production pattern | Evolve the snapshot model; external databases only as graduation triggers |
-| Harness home | This repo, against `/v1/evaluate` (the real serving path) |
-| Gate policy | Relative now, absolute later (on verified gold) |
-| Results store | Committed JSON per graph tag plus a Langfuse experiment |
-
-**Open (owner needed)**
-
-| Decision | Options | Suggested owner | See |
-|---|---|---|---|
-| Which datasets may ground production answers | binding legal text only; or also the FAQ, labelled non-binding | Legal/Compliance with the platform owner | R23, §7.4 H7 |
-| Answer path | A: two hops (today) · B: context-only tool · C: cognee native search | platform architect | §7.3 |
-| Judge model | a family other than Mistral, available through Thalamus | platform owner with gateway owner | §6.5 |
-| Act-tool LLM routing when a tenant activates its own provider | keep Thalamus · follow the tenant's provider | product owner with the Data Privacy Officer | R26 |
-| Lab snapshot backend | filesystem archive (consumed today) · `pg_dump` (lab branch) | both repo owners, **before** the lab branch merges | §5.1 |
-| Contract owner | platform (consumer-driven) recommended | both repo owners | §5.6 |
 
 ---
 
@@ -78,25 +55,25 @@ flowchart LR
   NGX --> CE
 ```
 
-- [F] Single runtime consumer: the advisor's `search_eu_ai_act` tool (`ai-system-registry/backend/app/advisor/agent.py:8-9, 55-56, 294-300, 385-418` on `origin/main`). The AI test bed's "cognee" source is a Postgres JSONB stub that does not call cognee-eval (`ai-test-bed/CLAUDE.md`).
-- [F] Browser and API access go through the shell nginx: `/api/cognee/` → `cognee-eval-backend:8014`, resolved per request, `proxy_read_timeout 600s` (`shell/nginx.conf:213-228`).
+- Single runtime consumer: the advisor's `search_eu_ai_act` tool (`ai-system-registry/backend/app/advisor/agent.py:8-9, 55-56, 294-300, 385-418` on `origin/main`). The AI test bed's "cognee" source is a Postgres JSONB stub that does not call cognee-eval (`ai-test-bed/CLAUDE.md`).
+- Browser and API access go through the shell nginx: `/api/cognee/` → `cognee-eval-backend:8014`, resolved per request, `proxy_read_timeout 600s` (`shell/nginx.conf:213-228`).
 
 ### 2.3 Build side (ai-test-lab)
 
 **How the corpus becomes cognee data**
-- [F] **One provision = one document**: an article, annex, recital or GPAI section (`lab: rag-service/app/ingest/ingest_from_files.py:386-548`).
-- [F] Documents go in batches of 5 per multipart `POST /api/v1/remember`, with `datasetName`, `node_set` (folder path or `eu-ai-act-{kind}s`) and `external_metadata` (`:586-608, 706`). The lab describes `/remember` as add + cognify + improve (`lab: rag-service/app/cognee_client.py:609`).
-- [F] **The provision label appears once, at the top of each document** ("Art. 26 — verbatim text:", `ingest_from_files.py:95-104`). The CELEX reference exists only in `external_metadata` (`:242`).
+- **One provision = one document**: an article, annex, recital or GPAI section (`lab: rag-service/app/ingest/ingest_from_files.py:386-548`).
+- Documents go in batches of 5 per multipart `POST /api/v1/remember`, with `datasetName`, `node_set` (folder path or `eu-ai-act-{kind}s`) and `external_metadata` (`:586-608, 706`). The lab describes `/remember` as add + cognify + improve (`lab: rag-service/app/cognee_client.py:609`).
+- **The provision label appears once, at the top of each document** ("Art. 26 — verbatim text:", `ingest_from_files.py:95-104`). The CELEX reference exists only in `external_metadata` (`:242`).
   - The lab itself notes that only the first chunk keeps such a header (`lab: rag-service/app/ingest/faq_ingest.py:80-84`). It stamps every FAQ paragraph as a workaround; legal documents are not stamped.
-- [F] Neither repo passes chunker settings, a `graph_model`, an ontology or custom prompts, so cognee defaults apply.
-- [F] `scripts/import_data.sh:20-33` ingests `ai_act_v3` (legal text, about 60 min) and then `ai_act_faq`.
+- Neither repo passes chunker settings, a `graph_model`, an ontology or custom prompts, so cognee defaults apply.
+- `scripts/import_data.sh:20-33` ingests `ai_act_v3` (legal text, about 60 min) and then `ai_act_faq`.
   - The Kubernetes import path runs a different ingester whose default dataset is `ai_act`, even though its label says "ai_act_v3" (`lab: k8s-import-data.sh:132-133`; `lab: ingest_articles.py:51`).
 
 **Lab run modes — they differ from each other and from the platform**
 
 | Mode | cognee | Relational / vector / graph | Access control | Ingest LLM | Embedder (dim) | Evidence |
 |---|---|---|---|---|---|---|
-| Docker Compose | 1.6.6 | Postgres / pgvector / Postgres (`postgres_demo` adapter `[A]`) | on | `Mistral-Small-4-119B-2603` | `nomic-embed-text-v1.5` (768) | `lab: platform/docker-compose.platform.yml:19, 29-67` |
+| Docker Compose | 1.6.6 | Postgres / pgvector / Postgres (`postgres_demo` adapter) | on | `Mistral-Small-4-119B-2603` | `nomic-embed-text-v1.5` (768) | `lab: platform/docker-compose.platform.yml:19, 29-67` |
 | Helm on `main` | 1.6.5 | SQLite / LanceDB / Kuzu | off | none in values (unknown) | fastembed `bge-small-en-v1.5` (384 natively; no dimension set) | `lab: k8s/helm/ai-test-lab/values.yaml:58, 76-86`; `cognee-deployment.yaml:104-108` |
 | env template, `up.sh` | — | — | — | — | `snowflake-arctic-embed-m`, **ignored by Compose**, which hard-codes its own values | `lab: platform/platform.env.template:27-33`; `lab: scripts/up.sh:42-45` |
 | Branch `mircea/cognee1610` | 1.6.10 (Compose only) | as Compose | | | | commit `dd0b868` |
@@ -166,7 +143,7 @@ flowchart TB
 | Startup gate | Read-only mode runs `consistency_check()`; `/health` returns 503 until the Kuzu `Node` count is above 0 | `cognee-eval/backend/app/main.py:35-41, 106-113` |
 | Approval | A human picks the tag; there is no second approver and no evaluation gate ("Promotion is manual by design") | `cognee-eval/README.md:97` |
 
-> **A compatibility break has already happened `[F]`.** Lab commit `fda880c` (unmerged branch) records that the `martin-30102026` seed "was built against Cognee 1.6.5 with embedded Kuzu/LanceDB backends. Its tarball uses s/d/ path layout (not system/data/) and contains kuzu+lancedb files that Cognee 1.6.6's postgres backend cannot import". Commit `dc0d7cd` adds: "the seed-restore init container crashes on every fresh deploy". The same branch reverses the mirror direction, so the lab pulls from the platform's package.
+> **A compatibility break has already happened.** Lab commit `fda880c` (unmerged branch) records that the `martin-30102026` seed "was built against Cognee 1.6.5 with embedded Kuzu/LanceDB backends. Its tarball uses s/d/ path layout (not system/data/) and contains kuzu+lancedb files that Cognee 1.6.6's postgres backend cannot import". Commit `dc0d7cd` adds: "the seed-restore init container crashes on every fresh deploy". The same branch reverses the mirror direction, so the lab pulls from the platform's package.
 
 ### 2.5 Serving side (ai-trust-platform)
 
@@ -218,7 +195,7 @@ flowchart TB
 | `SYSTEM_ROOT_DIRECTORY`, `DATA_ROOT_DIRECTORY` | `/app/.cognee_system/system`, `/app/.cognee_system/data` (`:194-195`) | **not set**, so cognee library defaults apply | `/app/.cognee_system/system`, `/app/.cognee_system/data` (`:124-125`) |
 | `GRAPH_DATABASE_PROVIDER` | `kuzu` (`:196`) | not set | `kuzu` (`:126`) |
 | `COGNEE_READONLY` in the Secret | `true` (`:205`) | not set | `false` (`:131`), overridden to `true` by the Deployment |
-| Resulting workload | Blank tag → StatefulSet **with** `COGNEE_READONLY=true` → empty graph, `/health` 503, ingest unmounted: neither serving nor writable `[A]` | read-only Deployment | read-only Deployment |
+| Resulting workload | Blank tag → StatefulSet **with** `COGNEE_READONLY=true` → empty graph, `/health` 503, ingest unmounted: neither serving nor writable | read-only Deployment | read-only Deployment |
 
 ### 2.6 Runtime path: how a question is answered
 
@@ -268,13 +245,13 @@ sequenceDiagram
   CE-->>ADV: answer, knowledge_gap, source_evidence
 ```
 
-- [F] **`recall()` bypasses cognee.** It embeds the query through Thalamus, opens `<COGNEE_DATA_PATH>/system/databases/cognee.lancedb` and searches table `DocumentChunk_text` (`cognee_client.py:126-184`). The docstring gives the reason: cognee's own recall needs the per-dataset registry, which the promoted snapshot predates (`:129-134`).
-- [F] **No dataset or node-set filter, and no similarity threshold** (`cognee_client.py:165-183`). `[A]` Every chunk in the snapshot is eligible, whatever dataset it came from (R23).
-- [F] **10 rows are retrieved; the first 5 are used and stored.** The system prompt is "Answer ONLY using the provided passages", with a fixed refusal sentence when nothing is relevant. No temperature is set (`cognee_client.py:255-294`; `routers/evaluate.py:38-52`).
-- [F] **`knowledge_gap = len(passages) == 0`** (`evaluate.py:39`), so a refusal does not set it.
-- [F] **The advisor** applies a 20 s timeout (`agent.py:74`) and sets `act_grounded` whenever the reply is non-gap and non-empty (`:406-411`). It keeps Act citations only if that run-level flag is set (`:518-530`), because "Cognee's output has no per-reference anchor" (`:164-168`).
-- [F] The advisor's own LLM is resolved **per turn**, and since #442 may be a tenant-configured provider (`agent.py:176-193`). The #442 commit states "cognee-eval stays on the default", so the inner answer always comes from Thalamus.
-- [F] The evidence payload is `{text, node_id (LanceDB row id), score (_distance)}`, with no provision identifier.
+- **`recall()` bypasses cognee.** It embeds the query through Thalamus, opens `<COGNEE_DATA_PATH>/system/databases/cognee.lancedb` and searches table `DocumentChunk_text` (`cognee_client.py:126-184`). The docstring gives the reason: cognee's own recall needs the per-dataset registry, which the promoted snapshot predates (`:129-134`).
+- **No dataset or node-set filter, and no similarity threshold** (`cognee_client.py:165-183`). Every chunk in the snapshot is eligible, whatever dataset it came from (R23).
+- **10 rows are retrieved; the first 5 are used and stored.** The system prompt is "Answer ONLY using the provided passages", with a fixed refusal sentence when nothing is relevant. No temperature is set (`cognee_client.py:255-294`; `routers/evaluate.py:38-52`).
+- **`knowledge_gap = len(passages) == 0`** (`evaluate.py:39`), so a refusal does not set it.
+- **The advisor** applies a 20 s timeout (`agent.py:74`) and sets `act_grounded` whenever the reply is non-gap and non-empty (`:406-411`). It keeps Act citations only if that run-level flag is set (`:518-530`), because "Cognee's output has no per-reference anchor" (`:164-168`).
+- The advisor's own LLM is resolved **per turn**, and since #442 may be a tenant-configured provider (`agent.py:176-193`). The #442 commit states "cognee-eval stays on the default", so the inner answer always comes from Thalamus.
+- The evidence payload is `{text, node_id (LanceDB row id), score (_distance)}`, with no provision identifier.
 
 **Which cognee APIs each repo actually calls**
 
@@ -306,8 +283,8 @@ flowchart LR
   R4["evaluate + feedback routers"] --> APP
 ```
 
-- [F] The Kuzu file is chosen by **largest size** among `*/*.pkl`, `*/*.lbug` and a legacy flat file (`routers/graph.py:20-35`; `cognee_client.py:203-212`). `cognee-eval/CLAUDE.md` says "most recently written".
-- [F] `/graph/raw` and `/graph/viz` load **all** nodes and edges per request (`routers/graph.py:64-144`). `/graph/stats` returns an LLM summary, not counts (`cognee_client.py:228-238`).
+- The Kuzu file is chosen by **largest size** among `*/*.pkl`, `*/*.lbug` and a legacy flat file (`routers/graph.py:20-35`; `cognee_client.py:203-212`). `cognee-eval/CLAUDE.md` says "most recently written".
+- `/graph/raw` and `/graph/viz` load **all** nodes and edges per request (`routers/graph.py:64-144`). `/graph/stats` returns an LLM summary, not counts (`cognee_client.py:228-238`).
 - Graph contents (node, edge and chunk counts) have not been measured (Appendix D4).
 
 **Illustrative graph shape.** These are cognee default labels and are **not verified** against the snapshot; confirm with `GET /api/cognee/v1/graph/raw`.
@@ -322,21 +299,21 @@ flowchart LR
   CH -. "dates" .-> TS["Timestamp<br/>since 1.6.3"]
 ```
 
-> **The graph's most valuable near-term role is provenance, not retrieval `[A]`.** The viz groups show that `DocumentChunk` and `TextDocument` are graph nodes (`routers/graph.py:133-139`). In cognee's default model each chunk links to its document, and the lab names documents by file stem (e.g. `article-26`). If the LanceDB row id equals the chunk node id (Appendix D2), every retrieved passage can be mapped to its provision **without any lab change**. That would unlock provision-level retrieval metrics and per-citation grounding.
+> **The graph's most valuable near-term role is provenance, not retrieval.** The viz groups show that `DocumentChunk` and `TextDocument` are graph nodes (`routers/graph.py:133-139`). In cognee's default model each chunk links to its document, and the lab names documents by file stem (e.g. `article-26`). If the LanceDB row id equals the chunk node id (Appendix D2), every retrieved passage can be mapped to its provision **without any lab change**. That would unlock provision-level retrieval metrics and per-citation grounding.
 
-### 2.8 Models, versions and dependencies
+### 2.8 Models, versions and dependencies (analysis)
 
 | Component | cognee | Ladybug (Kuzu fork) | LanceDB | Embedder | LLM | Evidence |
 |---|---|---|---|---|---|---|
 | Platform runtime | 1.6.2 | 0.19.0 (pinned by cognee 1.6.2) | `>=0.24.3,<1.0` (floating range) | query: Thalamus `Snowflake/snowflake-arctic-embed-m` (768), overridable by `THALAMUS_EMBEDDING_MODEL` | `THALAMUS_MODEL`, default `mistralai/Mistral-Small-4-119B-2603`, for extraction and answers | `requirements.txt:1`; `cognee_client.py:19-26, 63-90`; upstream `pyproject.toml` @ v1.6.2 |
 | Platform stub/CI | — | — | — | fastembed `BAAI/bge-small-en-v1.5` (384) | none | `cognee_client.py:76-81` |
-| Lab Helm `main` | 1.6.5 | 0.19.0 `[A]` (before 1.6.8) | per 1.6.5 | bge-small (384) | unknown | §2.3 |
+| Lab Helm `main` | 1.6.5 | 0.19.0 (before 1.6.8) | per 1.6.5 | bge-small (384) | unknown | §2.3 |
 | Lab Compose | 1.6.6 | n/a (Postgres) | n/a (pgvector) | nomic (768) | Mistral-Small-4 | §2.3 |
 | Lab branch | 1.6.10 | 0.22.3 | `>=0.39,<0.40` | — | — | upstream `pyproject.toml` @ v1.6.10 |
 | cognee latest | 1.6.12 | 0.22.3 | `>=0.39,<0.40` | keyless default changed to `pplx-embed-v1-0.6b` (1024) in 1.6.11 | — | GitHub releases |
 | Lab answer / judge | — | — | — | — | answer default `Mistral-Medium-3.5-128B` (Helm secret: Small-4); judge `Mistral-Medium-3.5-128B` | `lab: config.py:109`; `lab: main.py:1288` |
 
-`[A]` Notes:
+Notes:
 - Kuzu upstream was **archived on 2025-10-10** (final release 0.11.3). cognee ships its own fork, Ladybug, so graph-file compatibility is now tied to cognee releases.
 - cognee documents that newer Ladybug opens older files ("0.17.1 to 0.19.0 in place"), never the reverse.
 - Six Alembic revisions separate 1.6.2 from 1.6.10.
@@ -345,10 +322,10 @@ flowchart LR
 
 ### 2.9 Observability, tests and accuracy measurement today
 
-- [F] **No Langfuse or OTel in cognee-eval.** It writes JSON request logs with `duration_ms` and a correlation id (`main.py:60-91`), captures no tokens or cost, and ignores the `LANGFUSE_*` variables it receives.
-- [F] **Advisor tracing is opt-in** (`ADVISOR_TRACING`) and records a span for the tool call; there are no scores.
-- [F] **19 e2e tests mock every `cognee_client` function** (`cognee-eval/backend/tests/e2e/conftest.py`). The real `recall()`, `answer_question()`, `consistency_check()`, `/v1/graph/*` and read-only startup never run in CI.
-- [F] `docs/tests.md:244-246` still says AI output evaluation is "To be refined".
+- **No Langfuse or OTel in cognee-eval.** It writes JSON request logs with `duration_ms` and a correlation id (`main.py:60-91`), captures no tokens or cost, and ignores the `LANGFUSE_*` variables it receives.
+- **Advisor tracing is opt-in** (`ADVISOR_TRACING`) and records a span for the tool call; there are no scores.
+- **19 e2e tests mock every `cognee_client` function** (`cognee-eval/backend/tests/e2e/conftest.py`). The real `recall()`, `answer_question()`, `consistency_check()`, `/v1/graph/*` and read-only startup never run in CI.
+- `docs/tests.md:244-246` still says AI output evaluation is "To be refined".
 
 | Mechanism | Measures | Touches the serving path? | Gate | Results kept | Known defects |
 |---|---|---|---|---|---|
@@ -359,7 +336,7 @@ flowchart LR
 | Lab revised candidates | 25 items with mandatory/conditional provisions and forbidden claims | — | — | — | all `review_status: pending` |
 | `cognee-eval` `evaluations` table | nothing; it is a Q&A log | Yes | no | ephemeral SQLite in read-only mode | no graph tag, model or latency |
 
-- [F] No lab workflow runs pytest or evals; lab CI only builds and deploys.
+- No lab workflow runs pytest or evals; lab CI only builds and deploys.
 
 ---
 
@@ -378,7 +355,7 @@ flowchart LR
 | E | Serving operations | **Amber** | Fail-closed startup and digest pinning are good; but liveness shares the readiness check, resources are unset, transitive store libraries float, and the candidate-test cluster is configured differently from production |
 | F | Security, privacy and governance | **Amber** | No per-route authorization (stored questions readable by any authenticated user); cognee telemetry on; possible personal data in snapshots; the Act tool bypasses a tenant's own LLM-provider choice |
 
-**What is already right `[A]`.**
+**What is already right (analysis).**
 - The immutable, digest-pinned, read-only snapshot is the one-writer / many-readers pattern cognee itself documents (§4.1).
 - Serving fails closed when the graph is empty or unreadable.
 - Graph-mutating routes are not mounted in read-only mode.
@@ -407,7 +384,7 @@ flowchart LR
   - **Red** = no control, or a known defect on the critical path.
   - **Amber** = a control exists but is incomplete or unverified.
   - **Green** = aligned with guidance.
-- **Limits:** static review only. Every `[A]` about runtime behaviour has a check in Appendix D.
+- **Limits:** static review only; runtime-behaviour analysis has not been independently verified against a live system unless noted otherwise.
 
 ### 3.4 Findings by dimension
 
@@ -447,18 +424,18 @@ flowchart LR
 - Personal data may reach snapshots (R12, R23).
 - The Act tool ignores a tenant's own provider choice (R26).
 
-### 3.5 Risk register
+### 3.5 Risk register (opinion: severity ratings)
 
-Severity is `[O]`. IDs R1–R22 are carried over from v1; R23–R35 are new. "Stage" refers to the roadmap in §7.6.
+Severity ratings are judgement calls. IDs R1–R22 are carried over from v1; R23–R35 are new. "Stage" refers to the roadmap in §7.6.
 
 | ID | Sev | Finding | Evidence | Stage |
 |---|---|---|---|---|
-| R23 | **High** | **Retrieval is not dataset-scoped.** The shared `DocumentChunk_text` table is searched in full. The lab tars the whole writer volume, so the FAQ (non-binding), legacy datasets and `corrections` (unreviewed free text, written by any logged-in lab user through `POST /api/feedback`) may be served as "EU AI Act grounded answer". `[A]`, verify with D11 | `cognee_client.py:165-169`; `lab: graph_publish.py:240-246`; `lab: main.py:1196-1228`; `lab: cognee_client.py:607-632, 685-707` | S1, S3 |
+| R23 | **High** | **Retrieval is not dataset-scoped.** The shared `DocumentChunk_text` table is searched in full. The lab tars the whole writer volume, so the FAQ (non-binding), legacy datasets and `corrections` (unreviewed free text, written by any logged-in lab user through `POST /api/feedback`) may be served as "EU AI Act grounded answer", verify with D11 | `cognee_client.py:165-169`; `lab: graph_publish.py:240-246`; `lab: main.py:1196-1228`; `lab: cognee_client.py:607-632, 685-707` | S1, S3 |
 | R1 | High | Both lab retrieval metrics are broken: key mismatch (constant 0.0) and `expected_articles` taken from `allowed_instruments`. Both also score question-named rather than retrieved provisions | `lab: eval_metrics.py:161-177`; `lab: judge_loop.py:587-593`; `lab: main.py:1828-1831` | S4 |
 | R2 | High | No retrieval or grounding measurement, and no enforced gate, on either side; gold 0 % verified | §2.9 | S4–S5 |
 | R3 | High | Ingest/query embedder parity is unverified and unrecorded; three embedders across lab modes | §2.3, §2.8 | S1, S3 |
 | R4 | High | No build manifest in lab images; the platform manifest exists only on the manual path; seed references are mutable tags | `lab: graph_publish.py:256-261`; `.github/workflows/promote-graph.yml:72-98` | S2 |
-| R35 | Med-High | **Stored questions readable by any authenticated user.** `GET /v1/evaluate` lists stored questions and answers newest-first with no authorization. Advisor tool queries can contain system details, and the graph is tenant-agnostic, so in `TENANCY_MODE=jwt` this crosses tenants. `[A]`; the data is ephemeral (emptyDir) but lives for the pod's lifetime | `routers/evaluate.py:63-71`; `agent.py:8-9, 385-394` | S0 |
+| R35 | Med-High | **Stored questions readable by any authenticated user.** `GET /v1/evaluate` lists stored questions and answers newest-first with no authorization. Advisor tool queries can contain system details, and the graph is tenant-agnostic, so in `TENANCY_MODE=jwt` this crosses tenants; the data is ephemeral (emptyDir) but lives for the pod's lifetime | `routers/evaluate.py:63-71`; `agent.py:8-9, 385-394` | S0 |
 | R21 | Med-High | On-disk compatibility between runtime 1.6.2 and newer builders: Ladybug 0.19.0 vs 0.22.3 from 1.6.8, six Alembic revisions, Lance format versions. A Kuzu open failure fails closed (`/health` 503); relational mismatches hit the cognee-library routes | §2.8; upstream `pyproject.toml` @ v1.6.2/v1.6.10 | S0, S2 |
 | R5 | Med-High | Evaluations carry no graph tag, digest, model or latency, and live on an emptyDir in read-only mode | `routers/evaluate.py:43-54`; `cognee-eval.yaml:68-71` | S3 |
 | R24 | Med-High | **Environment drift between clusters.** `ai-trust-main` sets `SYSTEM_ROOT_DIRECTORY`, `DATA_ROOT_DIRECTORY` and `GRAPH_DATABASE_PROVIDER=kuzu`; `ai-trust-test`, where candidates would be scored, sets none of them. This affects every cognee-library path (`/graph/stats`, `/graph/entities`, any future native search) | `k8s/env/ai-trust-main/.env:124-126`; `k8s/env/ai-trust-test/.env` (absent) | S0 |
@@ -478,7 +455,7 @@ Severity is `[O]`. IDs R1–R22 are carried over from v1; R23–R35 are new. "St
 | R34 | Medium | The provision label survives only on the first chunk of each document, so continuation chunks carry no provision identity | `lab: ingest_from_files.py:95-104`; `lab: faq_ingest.py:80-84` | S3 |
 | R14 | Low-Med | Default credentials in lab Compose and Helm values and in `backups/README.md` (values not reproduced). Confirm they are not reused in shared environments, and rotate them | `lab: platform/docker-compose.platform.yml`; `lab: k8s/helm/ai-test-lab/values.yaml`; `lab: backups/README.md` | — |
 | R22 | Low-Med | cognee telemetry is on unless `TELEMETRY_DISABLED` is set to any non-empty value (code-confirmed); it is set in neither repo | upstream `cognee/shared/utils.py`; grep of both repos | S0 |
-| R30 | Low-Med | cognee 1.6.2 runs Alembic auto-migrations unless `ENABLE_AUTO_MIGRATIONS=false`. When library paths touch a hydrated relational DB from a newer cognee, the unknown head may fail them or the migrations may write. A runtime on 1.6.11 or later would try to re-embed bge-small-built datasets. `[A]`, verify with D12 | upstream `cognee/modules/migrations/startup.py` @ v1.6.2; 1.6.11 release notes | S0 |
+| R30 | Low-Med | cognee 1.6.2 runs Alembic auto-migrations unless `ENABLE_AUTO_MIGRATIONS=false`. When library paths touch a hydrated relational DB from a newer cognee, the unknown head may fail them or the migrations may write. A runtime on 1.6.11 or later would try to re-embed bge-small-built datasets, verify with D12 | upstream `cognee/modules/migrations/startup.py` @ v1.6.2; 1.6.11 release notes | S0 |
 | R31 | Low-Med | Unbounded routes: `/graph/raw` returns the whole graph unpaginated. `/graph/viz` loads `vis-network` from unpkg with no version or SRI and inlines node names with `json.dumps` (no `</` escaping). `/v1/evaluate` has no input-length or rate limit | `routers/graph.py:64-144`; `schemas/__init__.py:9-10` | S3 |
 | R32 | Low-Med | Lab evaluations do not transfer to the serving path: different `top_k` (12 vs 5), prompt and retrieval API, and a judge from the same family as the answer model | `lab: judge_loop.py:680-686`; §2.9 | S4 |
 | R15 | Low | Docs claim a committed default `graphImage` that the chart does not set; a blank tag yields a StatefulSet, not a frozen graph | `k8s/ocm/manifests.yaml:89-93`; `values.yaml:128-136`; `mirror-cognee-graph/action.yml:69` | S0 |
@@ -498,7 +475,7 @@ Severity is `[O]`. IDs R1–R22 are carried over from v1; R23–R35 are new. "St
 - **Licences of external benchmarks and tools** (§7): the facts listed here are not legal advice; confirm with Legal before reuse.
 - **Legal content:** verification of the Act text, gold labels and outputs belongs to Legal and Compliance, not to tooling.
 
-### 3.7 Top recommendations `[O]`
+### 3.7 Top recommendations (opinion)
 
 1. **Close the unknowns first** (stage S1: no code, about one afternoon). Open the deployed snapshot offline and record its vector width, embedding metadata, distinct documents and datasets, and row, node and edge counts (Appendix D1, D2, D4, D11).
 2. **Turn the hand-off into a consumer-driven contract** (§5):
@@ -521,9 +498,9 @@ Severity is `[O]`. IDs R1–R22 are carried over from v1; R23–R35 are new. "St
 
 > **Key points.** cognee documents the snapshot-reader pattern used here, so keep it. Its eval framework is a good design reference but has no regression gate. Few credible third-party projects run cognee in production. The most transferable lessons are **refuse mismatched embedders** and **pin, then contract-test**. Independent studies put cognee's graph completion below plain RAG, which supports chunk retrieval as the measured baseline.
 
-### 4.1 cognee's own guidance versus this setup
+### 4.1 cognee's own guidance versus this setup (analysis)
 
-| Practice (cognee docs, read 2026-12-07) | This setup | Verdict `[A]` |
+| Practice (cognee docs, read 2026-12-07) | This setup | Verdict |
 |---|---|---|
 | One writer runs `remember()` and publishes a snapshot; many read-only readers pull it at startup; benchmark snapshot size because it drives cold start ([deployment options](https://docs.cognee.ai/how-to-guides/cognee-sdk/deployment/deployment-options.md)) | Lab writer, platform read-only Deployment | **Aligned** (no cold-start benchmark) |
 | Embedded Ladybug is rated "Production use: No": one writer, one machine, no replication, "not suitable for concurrent use" ([graph stores](https://docs.cognee.ai/setup-configuration/graph-stores)) | Read-only reader; the writer is offline | **Acceptable** under snapshots; see triggers in §7.5 |
@@ -537,9 +514,9 @@ Severity is `[O]`. IDs R1–R22 are carried over from v1; R23–R35 are new. "St
 | Edge evidence / `include_references=True` (document title and URL since 1.6.8); `/api/v1/provenance` | Bypassed by direct LanceDB recall | Usable only with answer-path option C (§7.3) |
 | Eval framework: retrieval-context metrics separate from answer metrics; a score and a reason per item | None | **Borrow the design** (§6), not the tooling (§4.3) |
 
-### 4.2 Release notes that affect this setup
+### 4.2 Release notes that affect this setup (analysis)
 
-| Release | Change | Why it matters here `[A]` |
+| Release | Change | Why it matters here |
 |---|---|---|
 | 1.6.3 | `Timestamp` nodes for dates; `TEMPORAL` runs hybrid search; first Alembic revision after 1.6.2 | Graph shape and relational schema differ from 1.6.2 |
 | 1.6.5 | `CYPHER` and `NATURAL_LANGUAGE` search off by default; `BROAD` added; triplet embedding removed | Lab Helm builder |
@@ -581,7 +558,7 @@ Source: the [cognee changelog](https://docs.cognee.ai/changelog.md), which stops
   - The LoCoMo workflow states "This is an output check, not an accuracy threshold" and "There is no accuracy gate" ([workflow](https://github.com/topoteretes/cognee/blob/v1.6.12/.github/workflows/locomo_eval.yml)).
   - Vendor numbers (LoCoMo about 91 %, BEAM 0.79) concern conversational memory and are not baselines for legal text.
 
-### 4.4 Independent evidence on cognee retrieval quality
+### 4.4 Independent evidence on cognee retrieval quality (analysis)
 
 | Study | Setting | Result | Caveat |
 |---|---|---|---|
@@ -589,7 +566,7 @@ Source: the [cognee changelog](https://docs.cognee.ai/changelog.md), which stops
 | [Owolabi, SocialMemBench, arXiv 2605.17789](https://arxiv.org/abs/2605.17789) (EACL 2027) | social memory | Mem0, LangMem, Graphiti and cognee all 0.12–0.18 vs 0.35 for uncompressed retrieval | different domain |
 | [Sheverev et al., arXiv 2607.16848](https://arxiv.org/abs/2607.16848) | cognee `GRAPH_COMPLETION` | Simple RAG beats cognee by +1.97 (95 % CI +1.29 to +2.65) | the authors propose a competing system |
 
-`[A]` None of these studies uses legal text, and none is decisive for this corpus. Together they argue that **chunk retrieval should remain the measured baseline**, and that any graph-based mode must **win a paired A/B through our own harness** before it reaches production (stage S8). No independent comparison of cognee with LightRAG, HippoRAG or Microsoft GraphRAG was found.
+None of these studies uses legal text, and none is decisive for this corpus. Together they argue that **chunk retrieval should remain the measured baseline**, and that any graph-based mode must **win a paired A/B through our own harness** before it reaches production (stage S8). No independent comparison of cognee with LightRAG, HippoRAG or Microsoft GraphRAG was found.
 
 ---
 
@@ -615,11 +592,11 @@ Source: the [cognee changelog](https://docs.cognee.ai/changelog.md), which stops
 | 7 | cognee's relational DB is at an Alembic head known to 1.6.2 | cognee-library paths (`cognee.search`) | 500 on `/graph/stats` and `/graph/entities`, or migration writes (R30) | **no** |
 | 8 | No personal data in the archive | only `cognee_eval.db` excluded by name, platform fallback path only (`promote-graph.yml:63-70`) | privacy breach (R12) | **no** |
 
-**Artifact-type decision needed now.** The lab branch `fix/cognee-helm-postgres-backends` would publish `pg_dump -Fc` archives. The platform cannot consume them, and a full dump of the shared lab database would also carry lab users and chats (R12). Agree whether the lab keeps a **filesystem-store writer** for publishing (recommended `[O]`, it matches what the platform reads) or whether the platform gets a second consumer, **before** that branch merges.
+**Artifact-type decision needed now.** The lab branch `fix/cognee-helm-postgres-backends` would publish `pg_dump -Fc` archives. The platform cannot consume them, and a full dump of the shared lab database would also carry lab users and chats (R12). Agree whether the lab keeps a **filesystem-store writer** for publishing (recommended, it matches what the platform reads) or whether the platform gets a second consumer, **before** that branch merges.
 
 ### 5.2 Contract design (graph artifact spec v1)
 
-**Principles `[O]`**
+**Principles (opinion)**
 1. **Consumer-driven**, as in [Pact](https://docs.pact.io/getting_started/how_pact_works): the platform writes down what it needs and ships the check, and the lab runs it. Pact tooling fits a file artifact poorly; the pattern fits well.
 2. **FORWARD compatibility**, in [Confluent schema-registry](https://docs.confluent.io/platform/current/schema-registry/fundamentals/schema-evolution.html) terms. A change the deployed consumer cannot read bumps `format_major` ([SemVer](https://semver.org/) MAJOR) and needs a consumer release first.
 3. **Three carriers, one truth:**
@@ -688,13 +665,13 @@ Source: the [cognee changelog](https://docs.cognee.ai/changelog.md), which stops
 
 ### 5.3 Version policy and current compatibility
 
-**Policy `[O]`:**
+**Policy (opinion):**
 - builder and runtime run the **same cognee minor version** and the **exact same Ladybug version**;
 - the runtime's `lancedb` reader is at least the writer's storage version;
 - all three are pinned in both repos (a constraints file on the platform; the cognee image digest in the lab);
 - changing any of them is a coordinated, two-PR change: consumer first, then producer.
 
-| Builder → runtime 1.6.2 | Ladybug | LanceDB | Alembic | Layout | Verdict `[A]` |
+| Builder → runtime 1.6.2 | Ladybug | LanceDB | Alembic | Layout | Verdict |
 |---|---|---|---|---|---|
 | Lab Helm 1.6.5 (filesystem stores) | 0.19.0 = 0.19.0 | ranges overlap (exact pins unknown) | 1.6.5 has revisions unknown to 1.6.2 | `system` + `data` | Retrieval and health work; cognee-library routes at risk |
 | Lab Compose 1.6.6 / branch 1.6.10 (Postgres) | n/a | n/a | n/a | not a filesystem store | **Not consumable** |
@@ -749,9 +726,9 @@ Notes:
   - Requires the snapshot files to be unpacked in the image layer (`FROM scratch` + `COPY snapshot/ /`), and testing LanceDB and Ladybug on a read-only filesystem (D14). Open SQLite with `immutable=1` ([SQLite URI docs](https://www.sqlite.org/uri.html)); check the node containerd version (D15).
 - **ModelPack and KitOps** standardise OCI packaging for models and datasets. Borrow their field names; a migration is not justified for one artifact.
 
-### 5.6 Ownership
+### 5.6 Ownership (opinion)
 
-| Item | Owner `[O]` | Consulted |
+| Item | Owner | Consulted |
 |---|---|---|
 | Contract spec, JSON Schema, conformance kit, compatibility matrix | platform (consumer-driven) | lab |
 | Manifest emission, producer self-check, dataset allowlist enforcement at build | lab | platform |
@@ -815,7 +792,7 @@ Higher levels are fewer, slower, costlier and noisier; lower levels are more num
 | T6 Advisor E2E | Act citations survive the advisor's second hop and filter | a subset | yes | no | before release | pattern of `tests/langfuse_benchmark/` |
 | T7 Monitoring | no drift in production | golden subset + span attributes | yes | — | nightly / continuous | scheduled workflow + Langfuse |
 
-`[O]` **Cached query vectors** make T4 free and offline: CI needs no Thalamus credentials, and the result is exactly reproducible. Re-embedding one canary question nightly and comparing it with its cached vector (cosine below 0.999 → alert) also detects a **silent embedder change behind the gateway**.
+**Cached query vectors (opinion)** make T4 free and offline: CI needs no Thalamus credentials, and the result is exactly reproducible. Re-embedding one canary question nightly and comparing it with its cached vector (cosine below 0.999 → alert) also detects a **silent embedder change behind the gateway**.
 
 ### 6.3 Metrics
 
@@ -832,11 +809,11 @@ Higher levels are fewer, slower, costlier and noisier; lower levels are more num
 | L4 | latency p50/p95 per stage, tokens, error rate | — | logs (H8) | — |
 
 **Retrieval ground truth without provision ids on passages** (use the best available; every scorecard states its mode):
-1. **Graph-join mode** `[A]`, verify with D2: LanceDB row id → Kuzu `DocumentChunk` → its document → file stem (`article-26`). Exact at article level and needs no lab change.
+1. **Graph-join mode** (analysis), verify with D2: LanceDB row id → Kuzu `DocumentChunk` → its document → file stem (`article-26`). Exact at article level and needs no lab change.
 2. **Span mode** ([LegalBench-RAG](https://github.com/ZeroEntropy-AI/legalbenchrag)): expected provisions are character spans of the consolidated text, and a passage counts when its normalised text overlaps a span. Paragraph-level, and it survives re-chunking between builds.
 3. **Lexical-anchor mode** (v1 proposal): an anchor phrase found in the passage text. A crude fallback only.
 
-`[A]` The 339-scenario classification F1 stays a downstream business KPI, reported alongside but **never attributed to cognee**.
+The 339-scenario classification F1 stays a downstream business KPI, reported alongside but **never attributed to cognee**.
 
 ### 6.4 Gold set
 
@@ -875,14 +852,14 @@ Higher levels are fewer, slower, costlier and noisier; lower levels are more num
 | `lab: …/benchmarks/eu_ai_act_advanced_v1` | 100, all held-out; 327 propositions | `gold_status` 97 `DRAFT` / 3 `PENDING_SOURCE_BOUNDARY_REVIEW` | `required_articles`, propositions, forbidden conclusions; suites A/B/C |
 | *External candidate:* [EU AI Act benchmark 2026](https://arxiv.org/abs/2611.04546) ([repo](https://github.com/regenold-GmbH/eu-ai-act-benchmark-2026)) | 110 expert-curated | code and annotations Apache-2.0 per the repo; scope as of 2026-05-01; **no unanswerable items** | an external held-out set after a licence check with Legal (D16) |
 
-**Rules `[O]`**
+**Rules (opinion)**
 - **At least 15 % out-of-scope, near-miss and false-premise items.** Without them neither abstention nor `knowledge_gap` can be evaluated; Magesh et al. used 22 false-premise queries out of 202.
 - **A hidden half** (`visibility: hidden`) that graph builders never see, following the Austrian regulator's chatbot evaluation ([RTR](https://www.rtr.at/rtr/service/ki-servicestelle/chat/technical-documentation.en.html)).
 - **Held-out items are never used for tuning** (thresholds, prompts, `top_k`, chunking).
 - **Cluster labels** (article family) on every item, so standard errors can be clustered ([Miller 2024](https://arxiv.org/abs/2411.00640)). **Query-type tags** (local, multi-hop, global) are reported separately ([BenchmarkQED](https://github.com/microsoft/benchmark-qed)).
 - Bump `gold_version` on any edit and re-baseline; refresh when `corpus_version` changes.
 - **Verification** (`DRAFT → IN_REVIEW → HUMAN_VERIFIED`) is done by Legal or Compliance and recorded with role and date.
-- **Resolution `[A]`:** a proportion near 0.8 has a 95 % half-width of about ±7.8 pp at N = 100, ±6.6 pp at N = 140 and ±3.9 pp at N = 400. With about 165 seed items, absolute numbers detect only coarse changes; paired comparison on the same items is tighter, and that is what the relative gate uses.
+- **Resolution (analysis):** a proportion near 0.8 has a 95 % half-width of about ±7.8 pp at N = 100, ±6.6 pp at N = 140 and ±3.9 pp at N = 400. With about 165 seed items, absolute numbers detect only coarse changes; paired comparison on the same items is tighter, and that is what the relative gate uses.
 
 ### 6.5 LLM judge: design and calibration
 
@@ -936,7 +913,7 @@ Higher levels are fewer, slower, costlier and noisier; lower levels are more num
 | Judge metrics regress by more than max(δ, 2 × A/A spread) and the paired CI excludes 0 | soft | all items | **warn**; becomes block after calibration (§6.5) |
 | Absolute thresholds | hard | `HUMAN_VERIFIED` only, once at least 100 items with at least 10 per type exist | inactive until then; values set from the verified baseline |
 
-Starting δ `[O]` (tune after A/A): `hit@5` 3 pp · `mrr` 0.03 · faithfulness 3 pp · abstention accuracy 5 pp · `latency_p95` +25 %.
+Starting δ (opinion, tune after A/A): `hit@5` 3 pp · `mrr` 0.03 · faithfulness 3 pp · abstention accuracy 5 pp · `latency_p95` +25 %.
 
 ### 6.8 Where things live and which tools
 
@@ -957,14 +934,14 @@ cognee-eval/backend/tests/fixtures/mini_snapshot/   # T2
 .github/workflows/cognee-scorecard.yml               # label "cognee-score"; required check on graph bumps
 ```
 
-- [F] **Pattern to copy:** `tests/langfuse_benchmark/benchmark.py` is a `click` CLI. It logs in over OIDC, drives the deployed namespace with `httpx`, creates a Langfuse dataset and calls `run_experiment`; `langfuse-benchmark.yml` is label-triggered and posts a PR comment.
-- **Minimal tool stack `[O]`:**
+- **Pattern to copy:** `tests/langfuse_benchmark/benchmark.py` is a `click` CLI. It logs in over OIDC, drives the deployed namespace with `httpx`, creates a Langfuse dataset and calls `run_experiment`; `langfuse-benchmark.yml` is label-triggered and posts a PR comment.
+- **Minimal tool stack (opinion):**
   - **Langfuse** (already in use) with [`langfuse/experiment-action`](https://github.com/langfuse/experiment-action): dataset-version pinning, a `RegressionError` gate, PR comments, and the [approved-baseline pattern](https://langfuse.com/docs/evaluation/experiments/experiments-ci-cd). Check compatibility with the self-hosted Langfuse instance first.
   - **ranx** for retrieval metrics and paired tests.
   - **RAGAS** metrics, or small custom evaluators implementing RAGChecker's claim definitions over our propositions.
   - A thin **stats module** (scipy/statsmodels) for McNemar, the seeded bootstrap, clustered standard errors and the A/A floor.
   - **Avoid** SaaS-bound baselines (DeepEval with Confident AI) and source-available licences (Arize Phoenix, Elastic License 2.0) unless Legal clears them.
-- [O] Langfuse naming: dataset `cognee-gold-v<N>`, experiment `cognee-<graph-tag>-<timestamp>`, one score per item per metric, and `LANGFUSE_TRACING_ENVIRONMENT` = the namespace.
+- Langfuse naming (opinion): dataset `cognee-gold-v<N>`, experiment `cognee-<graph-tag>-<timestamp>`, one score per item per metric, and `LANGFUSE_TRACING_ENVIRONMENT` = the namespace.
 
 ### 6.9 Production monitoring
 
