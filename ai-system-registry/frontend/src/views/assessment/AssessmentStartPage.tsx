@@ -5,7 +5,7 @@ import { ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
 import { usePermissions } from "../../hooks/usePermissions";
 import { isGated } from "../../config/aiQuestionnaire";
 import { SolverPanel } from "./SolverPanel";
-import { cn } from "@/lib/utils";
+import { TIER_META } from "../../utils";
 
 export default function AssessmentStartPage() {
   const { id } = useParams();
@@ -68,7 +68,7 @@ export default function AssessmentStartPage() {
             <h2 className="mt-4 text-lg font-bold">
               Risk Classification:{" "}
               <span className="text-[#1147E9]">
-                {state.tier.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+                {TIER_META[state.tier as keyof typeof TIER_META]?.label ?? state.tier}
               </span>
             </h2>
             <div className="mt-3 grid grid-cols-4 gap-2">

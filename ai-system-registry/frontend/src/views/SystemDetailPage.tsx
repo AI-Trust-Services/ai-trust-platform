@@ -45,7 +45,7 @@ function userName(username: string | null | undefined, userMap: UserMap): string
 
 function deriveProgress(assessments: ComplianceAssessment[]) {
   const hasAny = assessments.length > 0;
-  const underReview = assessments.some((a) => ["submitted", "pending_review", "under_review"].includes(a.status));
+  const underReview = assessments.some((a) => ["submitted", "pending_review", "under_review", "returned"].includes(a.status));
   const approved = assessments.some((a) => a.status === "approved");
   return [
     { label: "1. Register AI system", done: true },
@@ -906,7 +906,7 @@ function AssessmentsTab({
                       )}
                     </TableCell>
                     <TableCell>
-                      {(isUnderReview || isReturned || isApproved) && (a.tier ?? (isApproved ? system.tier : null)) ? (
+                      {(isUnderReview || isReturned || isApproved) && (a.tier ?? ((isApproved || isReturned) ? system.tier : null)) ? (
                         <TierBadge
                           tier={(a.tier ?? system.tier) as typeof system.tier}
                           workflowStatus="approved"
