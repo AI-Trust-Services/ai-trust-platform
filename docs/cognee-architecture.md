@@ -4,7 +4,7 @@
 > **Version 2 — 2026-12-07.** Restructures and extends v1 (2026-11-23); risk IDs R1–R22 are unchanged. Changes are listed in [Appendix F](#appendix-f-change-log).
 > **Evidence base:** `ai-trust-platform` `origin/main` @ `4f88eadc` (cognee-relevant files identical to `4531d686` except the registry advisor); `ai-test-lab` `main` @ `1598318` (remote `main` unchanged on 2026-12-07); cognee upstream up to **v1.6.12** (2026-12-04); external sources read on 2026-12-07.
 
-**How to read claims.** `[F]` fact backed by a `path:line` you can open · `[A]` analysis derived from facts · `[O]` opinion or recommendation. Paths are in `ai-trust-platform` unless prefixed `lab:` (= `ai-test-lab`). External projects are linked in [§8](#8-open-source-reference-catalogue); maturity signals (stars, foundation status) are snapshots from 2026-12-07.
+**How to read claims.** `[F]` fact backed by a `path:line` you can open · `[A]` analysis derived from facts · `[O]` opinion or recommendation. Paths are in `ai-trust-platform` unless prefixed `lab:` (= `ai-test-lab`). External projects are linked in [§7](#7-open-source-reference-catalogue); maturity signals (stars, foundation status) are snapshots from 2026-12-07.
 
 ## Contents
 
@@ -14,8 +14,7 @@
 4. [Good practice from cognee and its ecosystem](#4-good-practice-from-cognee-and-its-ecosystem)
 5. [Compatibility contract between the two repos](#5-compatibility-contract-between-the-two-repos)
 6. [Accuracy: how to evaluate and test the brain](#6-accuracy-how-to-evaluate-and-test-the-brain)
-7. [Target architecture and roadmap](#7-target-architecture-and-roadmap)
-8. [Open-source reference catalogue](#8-open-source-reference-catalogue)
+7. [Open-source reference catalogue](#7-open-source-reference-catalogue)
 - Appendices: [A Verification log](#appendix-a-verification-log) · [B Environment variables](#appendix-b-environment-variables) · [C Glossary](#appendix-c-glossary) · [D Open assumptions](#appendix-d-open-assumptions) · [E If graph structure ever matters](#appendix-e-if-graph-structure-ever-matters) · [F Change log](#appendix-f-change-log)
 
 ---
@@ -405,9 +404,9 @@ flowchart LR
 
 - **Sources of criteria:**
   1. cognee's own documented guidance (§4.1);
-  2. RAG and legal-QA evaluation practice (§6, §8.2–8.4);
+  2. RAG and legal-QA evaluation practice (§6, §7.2–7.4);
   3. the four areas of Google's *ML Test Score* rubric (Breck et al., IEEE BigData 2017; not re-read for this review): data, model, infrastructure, monitoring;
-  4. supply-chain and data-contract practice (§5, §8.7).
+  4. supply-chain and data-contract practice (§5, §7.7).
 - **Ratings:**
   - **Red** = no control, or a known defect on the critical path.
   - **Amber** = a control exists but is incomplete or unverified.
@@ -500,7 +499,7 @@ Severity is `[O]`. IDs R1–R22 are carried over from v1; R23–R35 are new. "St
 - **Act-tool data flow under a tenant's own LLM provider** (R26) is a product and privacy decision. Involve the Data Privacy Officer.
 - **Telemetry** (R22): confirm with security and privacy what the library sends from a pod that handles legal text, then disable it.
 - **Credentials in lab docs and values** (R14): treat as exposed to anyone with repo access; rotate if reused.
-- **Licences of external benchmarks and tools** (§8): the facts listed here are not legal advice; confirm with Legal before reuse.
+- **Licences of external benchmarks and tools** (§7): the facts listed here are not legal advice; confirm with Legal before reuse.
 - **Legal content:** verification of the Act text, gold labels and outputs belongs to Legal and Compliance, not to tooling.
 
 ### 3.7 Top recommendations `[O]`
@@ -994,123 +993,11 @@ cognee-eval/backend/tests/fixtures/mini_snapshot/   # T2
 
 ---
 
-## 7. Target architecture and roadmap
-
-### 7.1 Principles `[O]`
-
-1. A graph build is an **immutable, self-describing, digest-addressed artifact**.
-2. The hand-off is a **versioned, consumer-driven contract**, checked on both sides.
-3. **Nothing is promoted without being measured against what it replaces.**
-4. **Every answer is traceable to a graph build.**
-5. Serving **fails closed** on any build/runtime mismatch.
-6. **Only reviewed, binding text grounds an answer presented as law.**
-7. **Humans verify legal ground truth; automation only compares.**
-8. **Surgical stages:** each step is independently shippable and reversible.
-
-### 7.2 Target flow
-
-```mermaid
-flowchart LR
-  subgraph B["Build - ai-test-lab"]
-    B1["ingest with pinned cognee version,<br/>embedder and LLM"]
-    B2["emit manifest.json into the image<br/>and OCI annotations"]
-    B3["run platform conformance kit"]
-    B4["publish cognee-graph:TAG<br/>record the digest"]
-    B1 --> B2 --> B3 --> B4
-  end
-  subgraph C["Candidate check - ai-trust-platform on ai-trust-test"]
-    C1["mirror by digest<br/>deploy candidate read-only"]
-    C2["startup guards<br/>manifest, parity, datasets, counts"]
-    C3["harness runs the gold set<br/>against /v1/evaluate"]
-    C4["scorecard JSON<br/>plus Langfuse experiment"]
-    C1 --> C2 --> C3 --> C4
-  end
-  subgraph G["Gate - pull request"]
-    G1["paired comparison vs deployed baseline<br/>relative gate blocks regressions"]
-    G2["absolute thresholds<br/>HUMAN_VERIFIED items only, later"]
-    G3["PR bumps digest + tag for ai-trust-main<br/>and commits the scorecard"]
-    G1 --> G3
-    G2 --> G3
-  end
-  subgraph R["Run - ai-trust-main"]
-    R1["serves the pinned digest"]
-    R2["every evaluation stamped with graph tag"]
-    R3["nightly golden-subset canary<br/>drift alert"]
-    R1 --> R2 --> R3
-  end
-  B4 --> C1
-  C4 --> G1
-  G3 --> R1
-```
-
-### 7.3 Answer-path options
-
-| | **A. Two hops** (today) | **B. Context-only tool** (recommended to trial) | **C. cognee native search** |
-|---|---|---|---|
-| Flow | advisor LLM → cognee-eval answers with the Thalamus LLM → advisor LLM rephrases | new `POST /v1/retrieve` returns passages with provision ids; the advisor LLM answers once | cognee-eval calls `cognee.search` (`CHUNKS`, `CHUNKS_LEXICAL`, `HYBRID_COMPLETION` or `GRAPH_COMPLETION` with `include_references`) |
-| LLM calls per Act query | 2 | 1 | 1 or more |
-| Act citation grounding | run-level | **per citation**, the same mechanism the advisor already applies to system documents (`agent.py:518-540`) | per reference |
-| Follows a tenant's own LLM provider | no | **yes** | no |
-| Prerequisites | none | provision ids (D2, H10); new route; advisor change behind a flag | a snapshot with a dataset registry the runtime can read; version alignment (R21) |
-| Measurement | harness at `/v1/evaluate` | L1 at `/v1/retrieve`; L2/L3 at the advisor (T6) | the same harness, A/B |
-| External evidence | — | the same shape as `search_system_documents` → document-indexing `/v1/retrieve` | independent studies put graph modes below plain RAG (§4.4) |
-
-**Recommendation `[O]`.** Keep A in production. Build B behind a flag and decide with the harness: L1 is identical by construction, so compare L2, L3 and latency on the same gold items. Treat C as an S8 experiment only.
-
-**Blast radius.** The consumers of `/v1/evaluate` are the advisor (`agent.py:385-418`), the cognee-eval UI (`/ui`) and the proposed harness. B is additive, and `/v1/evaluate` stays unchanged.
-
-### 7.4 Serving backlog (changes to `cognee-eval` and its chart)
-
-| # | Change | Closes | Where | Size | Stage |
-|---|---|---|---|---|---|
-| H1 | Pin the store libraries (`ladybug`, `lancedb`, `pylance`, `pyarrow`) in a constraints file and the base image by digest; apply the same pins to the lab builder | R29, R21 | `cognee-eval/backend/requirements*.txt`, `Dockerfile` | S | S0 |
-| H2 | Set `TELEMETRY_DISABLED=1` and `ENABLE_AUTO_MIGRATIONS=false` in the read-only Deployment | R22, R30 | `cognee-eval.yaml` | S | S0 |
-| H3 | Split probes: `/livez` (process alive) and `/readyz` (graph ready, fail-closed). In the StatefulSet branch, derive `COGNEE_READONLY` from the mode instead of the Secret | R28 | `main.py`, `cognee-eval.yaml`, `.env.example` | S | S0 |
-| H4 | Move the cognee store variables (`SYSTEM_ROOT_DIRECTORY`, `DATA_ROOT_DIRECTORY`, `GRAPH_DATABASE_PROVIDER`) from the cluster env files into the chart, so every environment is identical | R24, R18 | `cognee-eval.yaml`; env files | S | S0 |
-| H5 | Unmount `GET /v1/evaluate` (list) in read-only mode, or require a permission; do not persist question text in read-only mode unless tenant-scoped | R35 | `main.py`, `routers/evaluate.py` | S | S0 |
-| H6 | Resources, a non-root `securityContext` and an image `USER` | R13 | chart, `Dockerfile` | S | S0 |
-| H7 | **Dataset allowlist in `recall()`**: filter on node set, document or dataset per the manifest; fail closed if the allowlist cannot be applied | R23 | `cognee_client.py:165-169` | S–M | S3 |
-| H8 | `/v1/graph/info` (manifest, digest, versions); the init container copies the manifest and verifies the archive SHA-256 before untar | R4, R5 | `cognee-eval.yaml:27-34`, `routers/graph.py` | S | S2 |
-| H9 | **Parity guard** at startup: the manifest embedder and dimension must equal the query embedder, the LanceDB vector width and the LanceDB `embedding_functions` metadata if present; mismatch → not ready (the `sie_cognee` pattern) | R3 | `main.py` lifespan | S | S3 |
-| H10 | Provision id per passage via the graph join; in the lab, stamp the provision label on every chunk as the FAQ ingest already does (measure the effect through the harness) | R34; enables §6 | `recall()`; `lab: ingest_from_files.py` | M | S3 |
-| H11 | Structured `cognee.evaluate` log event: graph tag, models, `top_k`, per-stage latency, tokens, retrieved document names; the same as advisor span attributes | R5 | `routers/evaluate.py`; `agent.py` | S | S3 |
-| H12 | Redefine `knowledge_gap` behind a flag: no rows, **or** best `_distance` above a threshold calibrated on out-of-scope items, **or** the answer equals the refusal sentence | R6 | `evaluate.py:39` | S–M | S3 |
-| H13 | Per-route `require_permission` (a new permission string in `ai_trust_authorization.constants`); question-length cap and rate limit; paginate `/graph/raw`; vendor or pin `vis-network` with SRI; escape `</` in inline JSON | R8, R31 | `libs/authorization`, routers | M | S3 |
-| H14 | Mirror copies by digest and asserts it; fails closed without a manifest; commit `COGNEE_GRAPH_DIGEST` | R27, R11 | mirror action, env files | S–M | S2 |
-| H15 | Context-only `POST /v1/retrieve` (option B) behind a flag | R25, R26 | new route; advisor | M | S6 |
-
-### 7.5 When to graduate to external databases
-
-`[A]` cognee rates embedded Ladybug as not for production, because of writer concurrency. Under snapshots that constraint applies to the offline writer, not to read-only readers, so none of the triggers below applies today. Any one of them justifies evaluating a managed, core-tested store:
-- online or frequent incremental ingest;
-- multi-tenant, per-tenant corpora;
-- snapshot size or hydrate time beyond the SLO (5Gi emptyDir today);
-- graph traversal at scale on the answer path.
-
-Read throughput is *not* a trigger: identical read-only replicas scale horizontally, at the cost of per-pod hydrate time.
-
-### 7.6 Staged roadmap
-
-| Stage | Content | Touches | Effort | Depends on |
-|---|---|---|---|---|
-| **S0** | Hygiene: H1–H6, doc drift (R15–R19), canonical embedder decision, version alignment plan | platform chart, Dockerfile, `cognee-eval/CLAUDE.md`, `README.md`; lab README/INSTALL | S | — |
-| **S1** | **Close the unknowns** offline from the pinned image: vector width and schema metadata, distinct documents and node sets, counts, row id ↔ chunk node join (D1, D2, D4, D11); escalate R23 if contamination is found | no code | S | — |
-| **S2** | Contract v1: SPEC + JSON Schema + conformance kit; manifest and annotations from the lab; H8, H14; artifact-type decision (§5.1) | lab `graph_publish.py`, `promote-graph.yml`; platform `cognee-eval/contract/`, mirror action, chart | M | S0, S1 |
-| **S3** | Serving guards and traceability: H7, H9–H13; T2 mini-snapshot component tests | `cognee_client.py`, `main.py`, routers, tests | M | S2 |
-| **S4** | Gold v1 + harness in **shadow mode**: T4 retrieval first, then T5 answers; A/A runs | `tests/cognee_benchmark/`, workflow | M–L | S1, S3 |
-| **S5** | Relative gate as a required check on graph bumps | workflow + branch protection | S–M | S4 |
-| **S6** | Answer-path trial: option B behind a flag, compared through the harness (H15) | cognee-eval, advisor | M | S3, S4 |
-| **S7** | Verification campaign by Legal/Compliance → judge calibration → absolute thresholds | organisational + gold JSON | L | S4 |
-| **S8** | Retrieval experiments through the harness: lexical/hybrid, chunk size and per-chunk labels, `top_k`, reranker, embedder (see [MLEB](https://arxiv.org/abs/2510.19365)), graph completion | `cognee_client.py` behind flags; lab ingest options | M each | S4–S5 |
-| **S9** | Production canary and drift alerts; optional signed attestations, admission policy and image volumes (§5.4 V5–V6, §5.5) | scheduled workflow, `agent.py`, cluster policy | S–M each | S3, S4 |
-
----
-
-## 8. Open-source reference catalogue
+## 7. Open-source reference catalogue
 
 Maturity signals were read on 2026-12-07. Star counts are approximate snapshots. Licence notes are factual and not legal advice; confirm them with Legal before reuse.
 
-### 8.1 cognee ecosystem
+### 7.1 cognee ecosystem
 
 | Project | Signal | Use here | § |
 |---|---|---|---|
@@ -1121,7 +1008,7 @@ Maturity signals were read on 2026-12-07. Star counts are approximate snapshots.
 | [cognee-integrations](https://github.com/topoteretes/cognee-integrations) · [cognee-community](https://github.com/topoteretes/cognee-community) | ~113★ each | integration and adapter landscape; outside core release testing | 4.3, 7.5 |
 | [traceAI `traceai-cognee`](https://github.com/future-agi/traceAI) | ~270★ | cognee native OTel spans | 4.3 |
 
-### 8.2 RAG and LLM evaluation frameworks
+### 7.2 RAG and LLM evaluation frameworks
 
 | Project | Licence · signal | Borrow for us | § |
 |---|---|---|---|
@@ -1136,7 +1023,7 @@ Maturity signals were read on 2026-12-07. Star counts are approximate snapshots.
 | [Giskard](https://github.com/Giskard-AI/giskard-oss) | Apache-2.0 · ~6k★ (RAGET v2 unmaintained) | question-type taxonomy for growing the gold set | 6.4 |
 | [Arize Phoenix](https://github.com/Arize-ai/phoenix) | **Elastic License 2.0** · ~12.6k★ | little; licence review needed | — |
 
-### 8.3 Retrieval metrics and benchmarks
+### 7.3 Retrieval metrics and benchmarks
 
 | Project | Signal | Borrow for us |
 |---|---|---|
@@ -1145,7 +1032,7 @@ Maturity signals were read on 2026-12-07. Star counts are approximate snapshots.
 | [BEIR](https://github.com/beir-cellar/beir) | Apache-2.0 · NeurIPS 2021 D&B | corpus/queries/qrels file format for gold retrieval labels |
 | [MTEB](https://github.com/embeddings-benchmark/mteb) · [MLEB](https://arxiv.org/abs/2510.19365) | Apache-2.0 · CC BY 4.0 | evidence for choosing an embedder (MLEB includes EU legal material); not a gate |
 
-### 8.4 Legal and EU AI Act benchmarks and projects
+### 7.4 Legal and EU AI Act benchmarks and projects
 
 | Project | Signal | Borrow for us |
 |---|---|---|
@@ -1156,7 +1043,7 @@ Maturity signals were read on 2026-12-07. Star counts are approximate snapshots.
 | [RTR `aia-rag`](https://github.com/rtr-ai/aia-rag) ([method](https://www.rtr.at/rtr/service/ki-servicestelle/chat/technical-documentation.en.html)) | Austrian regulator · Apache-2.0 | hidden half of the question pool; four-class contradiction scheme |
 | [LegalBench](https://github.com/HazyResearch/legalbench) · [LexGLUE](https://github.com/coastalcph/lex-glue) · [CUAD](https://arxiv.org/abs/2103.06268) | established | low direct relevance (classification and contract tasks) |
 
-### 8.5 GraphRAG systems and their evaluation
+### 7.5 GraphRAG systems and their evaluation
 
 | Project | Signal | Borrow for us |
 |---|---|---|
@@ -1166,7 +1053,7 @@ Maturity signals were read on 2026-12-07. Star counts are approximate snapshots.
 | [LightRAG](https://github.com/HKUDS/LightRAG) · [HippoRAG](https://github.com/OSU-NLP-Group/HippoRAG) | MIT · ~41k★ / ~4.2k★ | separate retrieval and QA evaluation scripts; beware pairwise win rates |
 | [Zeng et al., unbiased GraphRAG evaluation](https://arxiv.org/abs/2506.06331) | research | order-swapped judging, length alignment, repeated trials |
 
-### 8.6 Statistics and judge reliability
+### 7.6 Statistics and judge reliability
 
 | Source | Borrow for us |
 |---|---|
@@ -1176,7 +1063,7 @@ Maturity signals were read on 2026-12-07. Star counts are approximate snapshots.
 | [Dietterich (1998)](https://mlanthology.org/neco/1998/dietterich1998neco-approximate/) · [Dror et al. (ACL 2018)](https://aclanthology.org/P18-1128/) | McNemar for single-run comparisons; choosing significance tests |
 | [SQuAD 2.0](https://arxiv.org/abs/1806.03822) · [Kamath et al. (ACL 2020)](https://aclanthology.org/2020.acl-main.503/) · [Geifman & El-Yaniv](https://arxiv.org/abs/1705.08500) · [Wen et al. (TACL 2025)](https://aclanthology.org/2025.tacl-1.26/) · [AbstentionBench](https://github.com/facebookresearch/AbstentionBench) | unanswerable items, coverage-risk trade-off, abstention metrics |
 
-### 8.7 Artifact, supply-chain and contract tooling
+### 7.7 Artifact, supply-chain and contract tooling
 
 | Standard or tool | Maturity | Use here | § |
 |---|---|---|---|
