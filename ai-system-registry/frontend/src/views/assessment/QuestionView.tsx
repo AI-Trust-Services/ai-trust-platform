@@ -468,18 +468,26 @@ export default function QuestionView() {
   // "Not enough information" / "Conflict" / empty are not real answers — the user
   // must pick something before confirming, otherwise a confirm persists nothing
   // meaningful. Shared between the CO path and the owner path.
+  // For PREDEFINED: also require the answer to be one of the visible options
+  // (NOT_APPLICABLE is filtered from the radio list, so an AI-prefilled
+  // NOT_APPLICABLE answer must not enable Confirm — the owner hasn't chosen anything).
+  const _visibleOptions: Set<string> = isPredefined(def)
+    ? new Set(def.allowedAnswers.filter((opt) => opt !== "NOT_APPLICABLE"))
+    : new Set();
   const _isRealVal = (v: string | undefined | null): boolean =>
     !!v && v !== "NOT_ENOUGH_INFORMATION" && v !== "CONFLICT";
+  const _isRealPredefined = (v: string | undefined | null): boolean =>
+    _isRealVal(v) && _visibleOptions.has(v!);
   const coHasAnswer = isMultiselect(def)
     ? coValue.some(_isRealVal)
     : isPredefined(def)
-      ? _isRealVal(coValue[0])
+      ? _isRealPredefined(coValue[0])
       : _isRealVal(answer.trim() || null);
   // #532 — owner equivalent: same per-type rules applied to the owner's live answer.
   const ownerHasAnswer = isMultiselect(def)
     ? selectedMulti.some(_isRealVal)
     : isPredefined(def)
-      ? _isRealVal(answer)
+      ? _isRealPredefined(answer)
       : _isRealVal(answer.trim() || null);
   // The CONFIRM gate: must be editable, have a real answer, and (if changed from AI)
   // a qualifying comment recorded after the change.
