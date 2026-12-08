@@ -1,0 +1,34 @@
+{
+  "name": "ai-trust-platform",
+  "private": true,
+  "workspaces": [
+    "libs/react-hooks",
+    "libs/ui",
+    "admin/frontend",
+    "ai-system-registry/frontend",
+    "ai-test-bed/frontend",
+    "alerts/frontend",
+    "audit/frontend",
+    "compliance/frontend",
+    "decision-trace-analyzer/frontend",
+    "monitoring/frontend",
+    "overview/frontend",
+    "users/frontend"
+  ],
+  "optionalDependencies": {
+    "@esbuild/linux-x64": "0.25.12",
+    "@esbuild/linux-arm64": "0.25.12",
+    "@rollup/rollup-linux-x64-gnu": "4.63.0",
+    "@rollup/rollup-linux-x64-musl": "4.63.0",
+    "@rollup/rollup-linux-arm64-gnu": "4.63.0",
+    "@rollup/rollup-linux-arm64-musl": "4.63.0",
+    "@tailwindcss/oxide-linux-x64-gnu": "4.3.3",
+    "@tailwindcss/oxide-linux-x64-musl": "4.3.3",
+    "@tailwindcss/oxide-linux-arm64-gnu": "4.3.3",
+    "@tailwindcss/oxide-linux-arm64-musl": "4.3.3",
+    "lightningcss-linux-x64-gnu": "1.32.0",
+    "lightningcss-linux-x64-musl": "1.32.0",
+    "lightningcss-linux-arm64-gnu": "1.32.0",
+    "lightningcss-linux-arm64-musl": "1.32.0"
+  }
+}

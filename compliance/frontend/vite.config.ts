@@ -8,6 +8,7 @@ export default defineConfig({
   base: "/compliance/",
   envDir: path.resolve(__dirname, "../.."),
   resolve: {
+    dedupe: ["react", "react-dom"],
     alias: {
       "@": path.resolve(__dirname, "src"),
       "@ai-trust/react-hooks": path.resolve(__dirname, "../../libs/react-hooks/src"),
