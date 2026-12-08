@@ -224,7 +224,7 @@ def solve(
     else:
         transparency = combined.get(_TRANSPARENCY_LABEL_ID)
 
-    return ResolveResponse(risk=risk, transparency=transparency, roles=roles)
+    return ResolveResponse(risk=risk, transparency=transparency, roles=roles, hasIncompleteAnswers=False)
 
 
 # ---------------------------------------------------------------------------
