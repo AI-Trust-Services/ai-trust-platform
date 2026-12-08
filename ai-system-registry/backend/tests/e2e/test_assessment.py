@@ -1141,12 +1141,23 @@ async def test_reedit_confirmed_question_reverts_to_incomplete(
 async def _confirm_all_as_owner(client: httpx.AsyncClient, system_id: str, state: dict):
     """Confirm every confirmable question as the owner.
 
-    Saves "YES" for questions with sentinel/empty answers (#532) before confirming.
+    Saves a real answer for questions with sentinel/empty answers (#532) before confirming.
     Loops until no more questions can be confirmed: gating means some questions only
     become available after earlier ones are answered YES (e.g. Scope_2–8 gate on Scope_1).
     """
+    from app.assessment_catalogue import QUESTION_TYPES
+
+    _SENTINELS = {
+        "NOT_ENOUGH_INFORMATION",
+        '["NOT_ENOUGH_INFORMATION"]',
+        "CONFLICT",
+        '["CONFLICT"]',
+        "NOT_APPLICABLE",
+        '["NOT_APPLICABLE"]',
+    }
     confirmed: set[str] = set()
-    while True:
+    _MAX_ITERATIONS = 20
+    for _ in range(_MAX_ITERATIONS):
         fresh = await client.get(
             f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
         )
@@ -1160,15 +1171,12 @@ async def _confirm_all_as_owner(client: httpx.AsyncClient, system_id: str, state
             if not q.get("can_edit"):
                 # Gated or not editable by this user — skip.
                 continue
-            if not q.get("answer") or q["answer"] in (
-                "NOT_ENOUGH_INFORMATION",
-                '["NOT_ENOUGH_INFORMATION"]',
-                "CONFLICT",
-                '["CONFLICT"]',
-            ):
+            if not q.get("answer") or q["answer"] in _SENTINELS:
+                is_multi = QUESTION_TYPES.get(qkey) == "MULTISELECT"
+                fallback = '["YES"]' if is_multi else "YES"
                 save_r = await client.post(
                     f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
-                    json={"answer": "YES"},
+                    json={"answer": fallback},
                     headers=_hdr(_OWNER),
                 )
                 if save_r.status_code != 200:

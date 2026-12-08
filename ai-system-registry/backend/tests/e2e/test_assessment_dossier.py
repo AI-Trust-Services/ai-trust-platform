@@ -420,8 +420,19 @@ async def _confirm_all_and_submit(client: httpx.AsyncClient, system_id: str) -> 
     # Save a real answer for any question that still has a sentinel/empty answer,
     # then confirm. Loop until no more progress (gating: some questions only unlock
     # after earlier ones are answered).
+    from app.assessment_catalogue import QUESTION_TYPES
+
+    _SENTINELS = {
+        "NOT_ENOUGH_INFORMATION",
+        '["NOT_ENOUGH_INFORMATION"]',
+        "CONFLICT",
+        '["CONFLICT"]',
+        "NOT_APPLICABLE",
+        '["NOT_APPLICABLE"]',
+    }
     confirmed: set[str] = set()
-    while True:
+    _MAX_ITERATIONS = 20
+    for _ in range(_MAX_ITERATIONS):
         state = (
             await client.get(
                 f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
@@ -434,15 +445,12 @@ async def _confirm_all_and_submit(client: httpx.AsyncClient, system_id: str) -> 
                 continue
             if not q.get("can_edit"):
                 continue
-            if not q.get("answer") or q["answer"] in (
-                "NOT_ENOUGH_INFORMATION",
-                '["NOT_ENOUGH_INFORMATION"]',
-                "CONFLICT",
-                '["CONFLICT"]',
-            ):
+            if not q.get("answer") or q["answer"] in _SENTINELS:
+                is_multi = QUESTION_TYPES.get(qkey) == "MULTISELECT"
+                fallback = '["YES"]' if is_multi else "YES"
                 save_r = await client.post(
                     f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
-                    json={"answer": "YES"},
+                    json={"answer": fallback},
                     headers=_hdr(_OWNER),
                 )
                 if save_r.status_code != 200:

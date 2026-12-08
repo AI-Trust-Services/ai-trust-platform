@@ -356,10 +356,12 @@ def _has_confirmable_answer(answer: str | None) -> bool:
     """True when ``answer`` is a real, actionable answer the owner chose.
 
     Sentinel values produced by the AI pipeline when it found no evidence
-    (``NOT_ENOUGH_INFORMATION``) or conflicting evidence (``CONFLICT``) are not
-    real answers — the owner must pick something before confirming. Covers both
-    the PREDEFINED/DESCRIPTIVE scalar form and the MULTISELECT JSON-array form."""
-    _SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+    (``NOT_ENOUGH_INFORMATION``), conflicting evidence (``CONFLICT``), or a
+    hidden inapplicable option (``NOT_APPLICABLE``, filtered from the radio
+    list in the UI so owners can never select it) are not real answers — the
+    owner must pick something before confirming. Covers both the
+    PREDEFINED/DESCRIPTIVE scalar form and the MULTISELECT JSON-array form."""
+    _SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
     if not answer or not answer.strip():
         return False
     s = answer.strip()
