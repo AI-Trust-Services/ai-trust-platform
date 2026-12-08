@@ -1,9 +1,5 @@
 # Cognee knowledge brain — architecture, audit and accuracy strategy
 
-> **Status:** internal working document, AI-assisted (Claude). Static review of code and public sources only: no cluster, registry, snapshot image or secret was accessed and nothing was executed. **Validate with the owners of both repos before sharing outside the team.** Nothing here is legal advice or certifies the correctness of EU AI Act content, gold labels or classification output.
-> **Version 2 — 2026-12-07.** Restructures and extends v1 (2026-11-23); risk IDs R1–R22 are unchanged. Changes are listed in [Appendix F](#appendix-f-change-log).
-> **Evidence base:** `ai-trust-platform` `origin/main` @ `4f88eadc` (cognee-relevant files identical to `4531d686` except the registry advisor); `ai-test-lab` `main` @ `1598318` (remote `main` unchanged on 2026-12-07); cognee upstream up to **v1.6.12** (2026-12-04); external sources read on 2026-12-07.
-
 **How to read claims.** `[F]` fact backed by a `path:line` you can open · `[A]` analysis derived from facts · `[O]` opinion or recommendation. Paths are in `ai-trust-platform` unless prefixed `lab:` (= `ai-test-lab`). External projects are linked in [§7](#7-open-source-reference-catalogue); maturity signals (stars, foundation status) are snapshots from 2026-12-07.
 
 ## Contents
@@ -15,7 +11,7 @@
 5. [Compatibility contract between the two repos](#5-compatibility-contract-between-the-two-repos)
 6. [Accuracy: how to evaluate and test the brain](#6-accuracy-how-to-evaluate-and-test-the-brain)
 7. [Open-source reference catalogue](#7-open-source-reference-catalogue)
-- Appendices: [A Verification log](#appendix-a-verification-log) · [B Environment variables](#appendix-b-environment-variables) · [C Glossary](#appendix-c-glossary) · [D Open assumptions](#appendix-d-open-assumptions) · [E If graph structure ever matters](#appendix-e-if-graph-structure-ever-matters) · [F Change log](#appendix-f-change-log)
+- Appendices: [B Environment variables](#appendix-b-environment-variables) · [C Glossary](#appendix-c-glossary) · [E If graph structure ever matters](#appendix-e-if-graph-structure-ever-matters)
 
 ---
 
@@ -1081,22 +1077,6 @@ Maturity signals were read on 2026-12-07. Star counts are approximate snapshots.
 
 ---
 
-## Appendix A. Verification log
-
-| Claim area | How it was checked (2026-12-07 unless noted) |
-|---|---|
-| Serving path, `knowledge_gap`, answer prompt, Kuzu selection, routes | Re-opened `cognee-eval/backend/app/cognee_client.py`, `main.py`, `routers/evaluate.py`, `routers/graph.py`, `schemas/__init__.py`, `requirements.txt`, both Dockerfiles |
-| Workload shape, probes, StatefulSet env, digest guard | Re-opened `k8s/helm/ai-trust-platform/templates/cognee-eval.yaml`, `values.yaml` |
-| Per-environment configuration | `git grep` of cognee keys in `k8s/env/*/.env` and `.env.example` on `origin/main` (only those keys were read) |
-| Mirror and manifest | Re-opened `.github/actions/mirror-cognee-graph/action.yml`, `.github/workflows/promote-graph.yml` |
-| Advisor consumer, BYO LLM scope | `origin/main:ai-system-registry/backend/app/advisor/agent.py`; commit `80b3ed9d` message |
-| What changed since v1 | `git diff 4531d686..origin/main` over the cognee-relevant paths (only `agent.py` changed); `gh api` on the lab repo (remote `main` still `1598318`) |
-| Lab ingest, publish, eval, datasets, branches, personal-data path | Read-only verification pass over the lab clone (`git log/show/diff`, file reads; no `.env*` opened, no credentials reproduced) |
-| cognee versions, pins, Alembic revisions, telemetry, `COGNEE_READ_ONLY`, eval framework internals | Research pass over cognee docs, GitHub releases, tagged source (v1.6.2, v1.6.8, v1.6.10, v1.6.12) |
-| External tools, benchmarks, standards | Three research passes (evaluation; artifact contracts; ecosystem). Claims tagged unconfirmed in those passes are omitted or marked here |
-| Not done | No kubectl/helm/docker, no snapshot pulled, GHCR referrers support untested, the `docs.giskard.ai` site was blocked by the network filter |
-| Security note | One vendor documentation page fetched during research contained an embedded instruction block aimed at AI agents. It was ignored and has no influence on this document |
-
 ## Appendix B. Environment variables
 
 | Variable | Where | Meaning | Evidence |
@@ -1134,28 +1114,6 @@ Maturity signals were read on 2026-12-07. Star counts are approximate snapshots.
 - **PPI**: prediction-powered inference, which corrects an automatic judge's bias using a small human-labelled sample.
 - **`hit@k`, `recall@k`, `MRR`, `nDCG`**: retrieval metrics. `hit@k` is any expected item in the top k; `recall@k` is the share of expected items in the top k; `MRR` is the mean reciprocal rank of the first hit; `nDCG` is the graded ranking quality.
 
-## Appendix D. Open assumptions
-
-| # | Unverified point | How to close it | Stage |
-|---|---|---|---|
-| D1 | Which embedder built the deployed snapshot | Read the LanceDB schema (vector width, `embedding_functions` metadata) from the pinned image on a workstation; ask the lab operator which mode built it | S1 |
-| D2 | LanceDB row id = Kuzu `DocumentChunk` node id; the chunk → document edge; payload fields (node set, dataset) | Sample `DocumentChunk_text` rows and `/v1/graph/raw` | S1 |
-| D3 | What `remember()` runs. *Partly closed:* the lab describes `/remember` as add + cognify + improve (`lab: cognee_client.py:609`) | Read the 1.6.x source for the installed version | — |
-| D4 | Real node, edge and chunk counts | `GET /api/cognee/v1/graph/raw`; count LanceDB rows | S1 |
-| D5 | *Closed:* `COGNEE_GRAPH_TAG=eu-ai-act-20261030` on both Gardener clusters | — | — |
-| D6 | *Closed:* `COGNEE_READONLY=false` in the `ai-trust-main` env file, overridden to `true` by the Deployment | — | — |
-| D7 | *Partly closed:* cognee roots are set on `ai-trust-main` and unset on `ai-trust-test` (R24); the library default location on `ai-trust-test` is unknown | Inspect the container's cognee config | S0 |
-| D8 | Whether the lab's unmerged branches (1.6.10, Postgres backends, opposite mirror direction) will merge | Ask the lab owners; agree the artifact type first (§5.1) | S2 |
-| D9 | *Closed:* the lab judge (`Mistral-Medium-3.5-128B`) is the same family as the lab answer default | — | — |
-| D10 | The OIDC test user can reach `/api/cognee/v1/evaluate` on `ai-trust-test` | Try once through the shell proxy | S4 |
-| D11 | **Which datasets and documents are in the deployed snapshot's `DocumentChunk_text`** (R23) | Distinct document names via the graph join; row counts per node set | S1 |
-| D12 | Whether cognee 1.6.2 runs auto-migrations when `cognee.search` is first called in library mode | Read the 1.6.2 source; check the pod logs | S0 |
-| D13 | Whether GHCR serves the OCI referrers API | `oras discover` on a test digest | S9 |
-| D14 | Whether LanceDB and Ladybug open files on a read-only filesystem | Local test with the pinned libraries | S9 |
-| D15 | containerd version on the Gardener worker nodes (for image volumes) | Ask infrastructure | S9 |
-| D16 | Licence terms of external gold sets (for example the EU AI Act benchmark 2026) | Legal | S4 |
-| D17 | Whether tenant users reach `/api/cognee/` in `TENANCY_MODE=jwt` deployments (R35) | Check the shell routes and oauth2-proxy setup in an MSP install | S0 |
-
 ## Appendix E. If graph structure ever matters
 
 Out of scope while serving does not traverse the graph (R7). If a future change moves serving to graph search (option C, stage S8), add a structure layer:
@@ -1165,32 +1123,3 @@ Out of scope while serving does not traverse the graph (R7). If a future change 
 - "right answer on the wrong provision chain" checks (GraphRAG-Bench, Xiao et al.).
 
 Always include a chunk-RAG control through the same harness.
-
-## Appendix F. Change log
-
-**v2 (2026-12-07)**
-
-*Restructured:*
-- One "current architecture" section (§2).
-- An audit with ratings by dimension (§3).
-- A dedicated compatibility-contract section (§5).
-- A test strategy with a test pyramid (§6.2).
-- An answer-path option analysis (§7.3).
-- An open-source reference catalogue (§8).
-
-*New findings:* R23–R35. The most important are R23 (dataset contamination), R24 (cluster drift), R27 (mirror trust) and R35 (stored questions readable by any authenticated user).
-
-*Corrections to v1:*
-- v1 said no store provider is configured anywhere in this repo. In fact `.env.example` and `ai-trust-main` set the cognee roots and graph provider, and only `ai-trust-test` does not.
-- cognee's `COGNEE_READ_ONLY` is a no-op, not merely undocumented.
-- cognee rates Ladybug "Production use: No" outright, not only for concurrent writers.
-- cognee's wording is "typical production shape", which covers more than Postgres + pgvector + Neo4j.
-- The cognee eval framework's bootstrap CI is confirmed, but it is unseeded, and its judge setting reaches only the correctness metric.
-- The lab advanced benchmark uses `gold_status`, not `review_status`; a second lab retrieval-metric bug was found.
-- Lab Path B publishes to `ai-test-lab/graph`.
-- There are five documented layouts, not three.
-- A real compatibility break is recorded in the lab history.
-
-*Closed:* D5, D6 and D9; D3 and D7 partly.
-
-**v1 (2026-11-23):** first static review: current state, risk register R1–R22, snapshot-evolution target, accuracy-tracking proposal.
