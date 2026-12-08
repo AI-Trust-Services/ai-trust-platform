@@ -8,14 +8,14 @@ import type {
   ModelCard, ModelCardPatch, MetricCreate, SourceCreate,
   DatasetCreate, DatasetPatch, Dataset, FeatureStoreGroup,
 } from "../types";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Textarea } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
+import { Separator } from "@ai-trust/ui";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@ai-trust/ui";
 
 // ── Chip input for tags ───────────────────────────────────────────────────────
 

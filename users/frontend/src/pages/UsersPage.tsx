@@ -7,22 +7,22 @@ import { UserDetailPanel } from "../components/UserDetailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import type { RoleSummary, UserDetail, UserSummary } from "../types";
 import { ROLE_LABELS } from "../constants";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import { Button } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
+} from "@ai-trust/ui";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@ai-trust/ui";
 import {
   Pagination, PaginationContent, PaginationItem, PaginationNext, PaginationPrevious,
-} from "@/components/ui/pagination";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 

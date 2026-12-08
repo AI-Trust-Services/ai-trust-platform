@@ -4,18 +4,18 @@ import { api } from "../api/client";
 import type { TimeseriesPoint, Kpis } from "../api/client";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Switch } from "@/components/ui/switch";
+} from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
+import { Checkbox } from "@ai-trust/ui";
+import { Switch } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 import {
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
-} from "@/components/ui/table";
+} from "@ai-trust/ui";
 
 const COLUMNS = [
   { key: "time",            label: "Time Bucket" },

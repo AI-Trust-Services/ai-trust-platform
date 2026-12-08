@@ -5,7 +5,7 @@ import {
 } from "recharts";
 import { ASSESSMENT_STATUS_META } from "../utils";
 import type { Assessment } from "../types";
-import { Card } from "@/components/ui/card";
+import { Card } from "@ai-trust/ui";
 
 const STATUS_COLORS: Record<string, string> = {
   draft:        "#94a3b8",

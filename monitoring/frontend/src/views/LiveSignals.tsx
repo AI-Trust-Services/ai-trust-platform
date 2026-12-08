@@ -8,18 +8,18 @@ import type { ServiceInfo, SignalsData, TimeseriesPoint } from "../api/client";
 import { useToast } from "../App";
 import { fmtDateTime } from "../utils";
 import ExportModal from "../components/ExportModal";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Card } from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 import {
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
-} from "@/components/ui/table";
+} from "@ai-trust/ui";
 import {
   Pagination, PaginationContent, PaginationItem, PaginationNext, PaginationPrevious,
-} from "@/components/ui/pagination";
-import { ChartTooltip, chartClass } from "@/components/ui/chart";
+} from "@ai-trust/ui";
+import { ChartTooltip, chartClass } from "@ai-trust/ui";
 
 const STORAGE_KEY = "ai_trust_monitoring_filters_v1";
 // Radix Select forbids empty-string item values — use a sentinel for "All Systems"

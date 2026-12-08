@@ -1,5 +1,5 @@
 import type { TierKey } from "../types";
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 export const TIER_LABELS: Record<TierKey, string> = {

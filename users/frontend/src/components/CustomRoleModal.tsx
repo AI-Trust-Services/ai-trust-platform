@@ -5,12 +5,12 @@ import type { CustomRole, CustomRoleCreate } from "../types";
 import { PERMISSION_LABELS } from "../constants";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Switch } from "@/components/ui/switch";
+} from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
+import { Checkbox } from "@ai-trust/ui";
+import { Switch } from "@ai-trust/ui";
 
 const PERMISSION_GROUPS: { label: string; permissions: string[] }[] = [
   { label: "AI Systems", permissions: ["systems:read", "systems:write"] },

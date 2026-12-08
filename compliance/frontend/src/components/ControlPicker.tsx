@@ -2,11 +2,11 @@ import { useState, useEffect } from "react";
 import { api } from "../api/client";
 import { useToast } from "../App";
 import type { AISystem, Assessment, Requirement } from "../types";
-import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@ai-trust/ui";
+import { Checkbox } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 
 interface Props {
   /** Currently selected requirement IDs. */

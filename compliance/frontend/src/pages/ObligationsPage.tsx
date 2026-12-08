@@ -9,15 +9,15 @@ import CreateObligationModal from "../components/CreateObligationModal";
 import { OBLIGATION_STATUS_META, REQUIREMENT_STATUS_META, EVIDENCE_STATUS_META, fmtDate } from "../utils";
 import { usePermissions } from "../hooks/usePermissions";
 import type { AISystem, Assessment, Requirement, Evidence, Obligation, ObligationDetail } from "../types";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 const STATUS_OPTIONS = ["applicable", "in_progress", "fulfilled", "not_applicable", "overdue"] as const;

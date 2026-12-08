@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@ai-trust/ui";
 import { navigateTo } from "../../hooks/useLuigi";
 import { REGISTRY_URL } from "../../api/client";
 

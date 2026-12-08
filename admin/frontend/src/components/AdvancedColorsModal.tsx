@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { X, Palette } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
 
 // Default colors for each category - these become CSS variables
 export const ADVANCED_COLOR_DEFAULTS: Record<string, string> = {

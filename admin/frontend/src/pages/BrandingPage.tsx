@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Palette, Upload, X, Eye, EyeOff, RefreshCw, RotateCcw, Sun, Moon, ZoomIn, ZoomOut, Sliders } from "lucide-react";
 import { api } from "@/api/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
+import { Alert, AlertDescription } from "@ai-trust/ui";
 import { AdvancedColorsModal } from "@/components/AdvancedColorsModal";
 import type { Branding, BrandingUpdate, BrandingStatus } from "@/types";
 import { useToast } from "@/App";
