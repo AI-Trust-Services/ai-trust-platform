@@ -178,15 +178,15 @@ async def test_open_creates_dossier_with_frozen_inputs(client: httpx.AsyncClient
     assert prefill["id"] == "questionnaire_answer"
     assert prefill["content"]
     assert len(prefill["sha256"]) == 64
-    assert classify["id"] == "classify_questionnaire"
+    assert classify["id"] == "risk_classification/risk_role_classification"
     assert classify["content"]
     assert len(classify["sha256"]) == 64
 
     # Classification config: pinned by sha256 reference (no separate config file —
-    # the classifier is deterministic Python, pinned by source hash per #366).
+    # the hierarchy solver is deterministic Python, pinned by source hash per #366).
     c = d["config_snapshot"]["classification"]
-    assert c["id"] == "classifier"
-    assert c["source"].endswith("classifier.py")
+    assert c["id"] == "hierarchy_solver"
+    assert c["source"].endswith("hierarchy_solver.py")
     assert len(c["sha256"]) == 64
 
 

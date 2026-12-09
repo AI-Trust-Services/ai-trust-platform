@@ -335,6 +335,6 @@ or port-forward (contrast `tests/integration/`). Neither is a PR gate. Playwrigh
 - **`langfuse-test`** → `.github/workflows/langfuse-benchmark.yml` runs
   `tests/langfuse_benchmark/benchmark.py`: batch-imports the 339 ground-truth scenarios via
   `POST /api/registry/v1/intake/batch` (needs `ENABLE_BATCH_IMPORT=true`, set in
-  `k8s/env/ai-trust-test/.env`), classifies each through `/classify/evaluate`, and pushes a scored
+  `k8s/env/ai-trust-test/.env`), scores each scenario, and pushes a scored
   dataset + experiment run to Langfuse (`LANGFUSE_*` repo secrets). Details →
   [tests/langfuse_benchmark/README.md](../tests/langfuse_benchmark/README.md).

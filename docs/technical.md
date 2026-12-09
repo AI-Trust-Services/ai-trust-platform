@@ -126,9 +126,8 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 **Purpose:** Central catalogue of all AI systems. Owns registration, classification, and the AI-assisted registration workflow.
 
 **Key functions:**
-- Register new AI systems (manual form or AI-assisted conversational flow)
-- Deterministic EU AI Act tier classification (`classifier.py`)
-- Reclassify when system fields change (`POST /reclassify`)
+- Register new AI systems (manual form or AI-assisted single-page assessment flow)
+- EU AI Act tier classification via questionnaire → `hierarchy_solver.py`
 - Track contributors, planned rollout dates, deployment countries
 - Provide per-user feeds for the landing page (open tasks, owned systems)
 - Run LLM pipelines for assessment prefill (questionnaire → classification → prefill orchestration)
@@ -142,7 +141,6 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 | `GET` | `/v1/systems` | List systems (paginated) |
 | `GET` | `/v1/systems/{id}` | System detail |
 | `PUT` | `/v1/systems/{id}` | Update system fields |
-| `POST` | `/v1/systems/{id}/reclassify` | Re-run classifier |
 | `POST` | `/v1/systems/{id}/questionnaire-llm-run` | Trigger LLM questionnaire pipeline |
 | `POST` | `/v1/systems/{id}/assessment/open` | Open/prefill an assessment cycle |
 | `POST` | `/v1/systems/{id}/assessment/finalize` | Finalize (all questions confirmed) |
@@ -152,7 +150,6 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 | `POST` | `/v1/systems/{id}/assessment/start-new` | Start a new assessment cycle (supersedes current) |
 | `GET` | `/v1/me/systems` | Systems owned by the calling user |
 | `GET` | `/v1/me/open-tasks` | Open questionnaire tasks for the calling user |
-| `POST` | `/v1/classify/evaluate` | Side-effect-free classification (AI test bed) |
 
 ### 2.2 Compliance Module (`compliance/`)
 
@@ -279,24 +276,9 @@ Both tools are best-effort: if unavailable they return an "unavailable" string t
 
 cognee-eval is **enabled by default** (`cogneeEval.enabled: true` in `values.yaml`).
 
-### 2.10 AI Test Bed (`ai-test-bed/`) [MVP-off]
+### 2.10 AI Test Bed [removed]
 
-**Purpose:** EU AI Act classification test harness. Tests the full RAG-augmented classification pipeline against known expected tiers.
-
-**How it works:**
-1. YAML fixture files define test scenarios (system metadata + uploaded documents + expected tier).
-2. The orchestrator calls `document-indexing /v1/retrieve` for RAG context, then calls `ai-system-registry /v1/classify/evaluate` (side-effect-free).
-3. Results are compared against expected tiers and stored in `test_bed_runs`.
-
-**Seeded test scenarios:**
-
-| ID | Name | Expected tier |
-|---|---|---|
-| `SYS-TBHIRING` | Hiring screener | `high` |
-| `SYS-TBCHATBOT` | Internal chatbot | `transparency` |
-| `SYS-TBCREDIT` | Credit scoring | `high` |
-
-The ai-test-bed MFE is currently disabled (`enabled: false` in `values.yaml`). The document-indexing backend it depends on remains enabled.
+The ai-test-bed service and its `testbed-seed` Job have been deleted (issue #492). The `test_bed_runs` table and migration `0036` remain in the schema for data-history continuity but are no longer written to.
 
 ### 2.11 Monitoring and Alerts (`monitoring/`, `alerts/`) [MVP-off]
 

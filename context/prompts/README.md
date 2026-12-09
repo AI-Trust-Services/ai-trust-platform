@@ -30,20 +30,11 @@ or from the `PROMPTS_DIR` env var if set. The Docker image bakes this directory 
 
 | Template id | Workflow | Variable |
 |---|---|---|
-| `owner_turn` | Owner intake conversation turn | `target_schema` |
-| `owner_doc_extract` | Owner document extraction | `target_schema` |
-| `infer_flags` | Completion-time classifier-flag inference | `flag_names` |
-| `engineer_turn` | Engineer intake conversation turn | `target_schema` |
-| `engineer_doc_extract` | Engineer document extraction | `target_schema` |
-| `questionnaire_business_turn` | Questionnaire — business section turn | `target_schema` |
-| `questionnaire_technical_turn` | Questionnaire — technical section turn | `flag_schema` |
-| `questionnaire_business_doc_extract` | Questionnaire — business doc extraction | `target_schema` |
-| `questionnaire_technical_doc_extract` | Questionnaire — technical doc extraction | `flag_schema` |
-| `classify_questionnaire` | AI-mode authoritative classification | `flag_names` |
 | `json_repair_system` | JSON auto-repair retry — system prompt | — |
 | `json_repair_user` | JSON auto-repair retry — user prompt | `malformed_response` |
 | `json_validation_retry` | Contract-violation retry — appended after the model's previous answer (original messages + previous answer + this) | `violations` |
 | `questionnaire_answer` | Questionnaire answer pipeline — system prompt | — (no placeholders; questionnaire config + evidence passed as user message) |
+| `risk_classification/risk_role_classification` | AI-mode authoritative classification | — (no placeholders; structured inputs passed as user message) |
 | `compliance_advisor` | Compliance Advisor chatbot — agent system prompt | — (no placeholders; the PydanticAI agent supplies tool results + the user question) |
 
 ## Editing & revisions
