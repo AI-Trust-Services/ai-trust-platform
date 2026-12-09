@@ -1,7 +1,7 @@
 """
 Integration test infrastructure.
 
-Tests run against a live platform (kind, ai-trust-test, or ai-trust-main).
+Tests run against a live platform (kind, ai-trust-dev, or ai-trust-main).
 Services are reached via kubectl port-forward — run `make forward-ports` in k8s/
 before executing tests locally, or let `make test-int` handle it automatically.
 

@@ -597,7 +597,7 @@ The platform is packaged as an **OCM component** and deployed via **Flux HelmRel
 # Trigger build + deploy to a cluster from any branch:
 gh workflow run build-push-deploy.yml \
   --ref <branch> \
-  --field gardener_cluster=ai-trust-test \
+  --field gardener_cluster=ai-trust-dev \
   --field namespace=<namespace>
 
 # Check deployment status:

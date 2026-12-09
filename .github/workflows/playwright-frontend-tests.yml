@@ -2,7 +2,7 @@ name: Playwright Frontend Tests
 
 # Two ways in:
 #   1. workflow_run — automatic, after a successful deployment (the main path)
-#        PR   — "PR Deployment Test" (garden-deploy label) → ai-trust-test / <pr-author>
+#        PR   — "PR Deployment Test" (garden-deploy label) → ai-trust-dev / <pr-author>
 #        main — "Deployment Workflow" (push to main)       → ai-trust-main  / ai-trust
 #   2. workflow_dispatch — optional manual run / re-run against a live namespace,
 #      no redeploy. Both inputs are defaulted, so it is one click.
@@ -54,10 +54,10 @@ on:
       gardener_cluster:
         description: "Cluster to test against"
         required: false
-        default: ai-trust-test
+        default: ai-trust-dev
         type: choice
         options:
-          - ai-trust-test
+          - ai-trust-dev
           - ai-trust-main
       namespace:
         description: "Namespace to test (blank = ai-trust on ai-trust-main, else your username)"
@@ -102,7 +102,7 @@ jobs:
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             cluster="${{ inputs.gardener_cluster }}"
-            cluster="${cluster:-ai-trust-test}"
+            cluster="${cluster:-ai-trust-dev}"
             namespace="${{ inputs.namespace }}"
             if [[ -z "${namespace}" ]]; then
               if [[ "${cluster}" == "ai-trust-main" ]]; then
@@ -130,7 +130,7 @@ jobs:
               PR_AUTHOR="${{ github.event.workflow_run.pull_requests[0].user.login }}"
               ACTOR="${{ github.event.workflow_run.actor.login }}"
               namespace="${PR_AUTHOR:-${ACTOR}}"
-              cluster="ai-trust-test"
+              cluster="ai-trust-dev"
               head_sha="${{ github.event.workflow_run.pull_requests[0].head.sha }}"
               # Fall back to workflow_run.head_sha only if there is no pull_request
               # attached (e.g. a manual re-run of the deployment workflow).
@@ -142,7 +142,7 @@ jobs:
           if [[ "${cluster}" == "ai-trust-main" ]]; then
             app_url="https://ai-trust-main.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu"
           else
-            app_url="https://${namespace}.ai-trust-test.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu"
+            app_url="https://${namespace}.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu"
           fi
 
           echo "cluster=${cluster}"     >> "$GITHUB_OUTPUT"

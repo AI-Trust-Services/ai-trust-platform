@@ -11,7 +11,7 @@ name: Deployment Workflow
 #   gh workflow run build-push-deploy.yml \
 #     --ref <branch> \
 #     -f branch=<branch> \
-#     -f gardener_cluster=ai-trust-test
+#     -f gardener_cluster=ai-trust-dev
 #
 # Produces a single "main-deployment" check run on the commit. Also seeds and
 # finalises an "integration-tests" commit status so integration-tests.yml can
@@ -33,7 +33,7 @@ on:
         type: choice
         options:
           - ai-trust-main
-          - ai-trust-test
+          - ai-trust-dev
       namespace:
         description: "Namespace to deploy into (derived from actor when blank)"
         required: false

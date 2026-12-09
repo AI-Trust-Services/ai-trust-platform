@@ -2,7 +2,7 @@ name: PR Deployment Test
 run-name: "Deploy PR #${{ github.event.pull_request.number }} (${{ github.event.pull_request.user.login }})"
 
 # Triggered by adding the "garden-deploy" or "garden-reinstall" label to a PR.
-# Builds the PR branch and deploys it to the PR author's namespace on ai-trust-test.
+# Builds the PR branch and deploys it to the PR author's namespace on ai-trust-dev.
 #
 #   garden-deploy    — build + deploy (upgrade in place; existing data/PVCs are kept).
 #   garden-reinstall — same, plus a forced wipe of the author's namespace first
@@ -12,7 +12,7 @@ run-name: "Deploy PR #${{ github.event.pull_request.number }} (${{ github.event.
 #                      image build; "Wait for namespace cleanup" blocks the deploy until it is done.
 #
 # Prerequisites (one-time per developer namespace):
-#   bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-test --namespace=<github-username>
+#   bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>
 #   (re-run it once to pick up rbac-reinstall.yaml if the namespace predates garden-reinstall)
 #
 # Usage: add the "garden-deploy" or "garden-reinstall" label to a PR (remove + re-add to re-run).
@@ -68,7 +68,7 @@ jobs:
         uses: ./.github/actions/compute-vars
         with:
           ref: ${{ env.PR_SHA }}
-          gardener_cluster: ai-trust-test
+          gardener_cluster: ai-trust-dev
           namespace: ${{ github.event.pull_request.user.login }}
 
       # garden-reinstall only: authenticate now and wipe the namespace in the background so the
@@ -86,7 +86,7 @@ jobs:
           [[ "${REINSTALL}" == "true" ]] && MODE="reinstalling (namespace wipe + deploy)"
           gh pr comment "${PR_NUMBER}" \
             --repo "${{ github.repository }}" \
-            --body "🚀 Test deployment started — ${MODE} \`feature:${PR_SHA::12}\` to namespace \`${{ steps.vars.outputs.namespace }}\` on \`ai-trust-test\`."
+            --body "🚀 Test deployment started — ${MODE} \`feature:${PR_SHA::12}\` to namespace \`${{ steps.vars.outputs.namespace }}\` on \`ai-trust-dev\`."
 
       # Seeds the statuses that integration-tests.yml, e2e-system-tests.yml and
       # playwright-frontend-tests.yml finalise
@@ -221,15 +221,15 @@ jobs:
       - name: Post success comment
         if: success()
         run: |
-          APP_URL="https://${{ steps.vars.outputs.namespace }}.ai-trust-test.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu"
+          APP_URL="https://${{ steps.vars.outputs.namespace }}.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu"
           gh pr comment "${PR_NUMBER}" \
             --repo "${{ github.repository }}" \
-            --body "✅ Test deployment successful: \`feature:${PR_SHA::12}\` deployed to namespace \`${{ steps.vars.outputs.namespace }}\` on \`ai-trust-test\`."$'\n\n'"🔗 ${APP_URL}"
+            --body "✅ Test deployment successful: \`feature:${PR_SHA::12}\` deployed to namespace \`${{ steps.vars.outputs.namespace }}\` on \`ai-trust-dev\`."$'\n\n'"🔗 ${APP_URL}"
 
       - name: Post app URL to linked issues
         if: success()
         run: |
-          APP_URL="https://${{ steps.vars.outputs.namespace }}.ai-trust-test.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu"
+          APP_URL="https://${{ steps.vars.outputs.namespace }}.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu"
           ISSUES=$(gh api graphql -f query='
             {
               repository(owner: "${{ github.repository_owner }}", name: "${{ github.event.repository.name }}") {

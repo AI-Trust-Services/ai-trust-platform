@@ -7,10 +7,10 @@ name: Langfuse Classification Benchmark
 #
 # Prerequisites:
 #   1. Namespace must already be deployed (add "garden-deploy" label first). The deployed
-#      namespace must have ENABLE_BATCH_IMPORT=true — wired into k8s/env/ai-trust-test/.env,
-#      so any ai-trust-test deployment already satisfies this.
+#      namespace must have ENABLE_BATCH_IMPORT=true — wired into k8s/env/ai-trust-dev/.env,
+#      so any ai-trust-dev deployment already satisfies this.
 #   2. Namespace must be initialised once via:
-#        bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-test --namespace=<github-username>
+#        bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>
 #   3. LANGFUSE_HOST / LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY repo secrets must be set
 #      (the push target). The job fails fast if they are missing.
 #
@@ -50,7 +50,7 @@ jobs:
         run: |
           NAMESPACE="${{ github.event.pull_request.user.login }}"
           NAMESPACE="${NAMESPACE,,}"
-          APP_URL="https://${NAMESPACE}.ai-trust-test.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu"
+          APP_URL="https://${NAMESPACE}.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu"
           echo "namespace=${NAMESPACE}" >> "$GITHUB_OUTPUT"
           echo "app_url=${APP_URL}"     >> "$GITHUB_OUTPUT"
           echo "==> namespace=${NAMESPACE}, app_url=${APP_URL}"
@@ -69,14 +69,14 @@ jobs:
           # dev-engineer (ai_engineer role) has systems:read + systems:write, which
           # /intake/batch and /classify/evaluate require. The platform admin only has
           # iam:manage, so authenticating as admin would 403. dev-engineer is seeded on
-          # ai-trust-test (SEED_DEV_USERS=true) with a permanent password.
+          # ai-trust-dev (SEED_DEV_USERS=true) with a permanent password.
           BENCH_USERNAME:       dev-engineer
           BENCH_PASSWORD:       ${{ secrets.DEV_USER_PASSWORD }}
-          # LANGFUSE_HOST falls back to the shared ai-trust-test Langfuse (the value in
-          # k8s/env/ai-trust-test/.env) when the repo secret is unset — the keys are the
+          # LANGFUSE_HOST falls back to the shared ai-trust-dev Langfuse (the value in
+          # k8s/env/ai-trust-dev/.env) when the repo secret is unset — the keys are the
           # project's, the host is the same cluster-wide rollout. Override via the secret
           # to point at a different Langfuse.
-          LANGFUSE_HOST:        ${{ secrets.LANGFUSE_HOST || 'https://langfuse.ai-trust-test.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu' }}
+          LANGFUSE_HOST:        ${{ secrets.LANGFUSE_HOST || 'https://langfuse.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu' }}
           LANGFUSE_PUBLIC_KEY:  ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY:  ${{ secrets.LANGFUSE_SECRET_KEY }}
           # Tag the experiment's traces with the deploy namespace, matching how the
@@ -90,7 +90,7 @@ jobs:
         run: |
           gh pr comment "${PR_NUMBER}" \
             --repo "${{ github.repository }}" \
-            --body "📊 Langfuse classification benchmark ran against namespace \`${{ steps.vars.outputs.namespace }}\` on \`ai-trust-test\` (\`${PR_SHA::12}\`). View the \`ai-trust-scenarios\` dataset + run in Langfuse."
+            --body "📊 Langfuse classification benchmark ran against namespace \`${{ steps.vars.outputs.namespace }}\` on \`ai-trust-dev\` (\`${PR_SHA::12}\`). View the \`ai-trust-scenarios\` dataset + run in Langfuse."
 
       - name: Post failure comment
         if: failure()

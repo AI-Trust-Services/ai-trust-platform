@@ -6,7 +6,7 @@ On demand (via the ``langfuse-test`` PR label, see
 1. logs into a deployed namespace over OIDC (``auth.login``),
 2. **batch-imports** the ground-truth scenarios into the platform via
    ``POST /api/registry/v1/intake/batch`` (one multipart call; needs
-   ``ENABLE_BATCH_IMPORT=true`` on the namespace — wired in ``k8s/env/ai-trust-test/.env``),
+   ``ENABLE_BATCH_IMPORT=true`` on the namespace — wired in ``k8s/env/ai-trust-dev/.env``),
 3. **classifies** every scenario through ``POST /api/registry/v1/classify/evaluate``
    (side-effect-free; "mock" vs real LLM is whatever the namespace's ``THALAMUS_BASE_URL``
    selects — we call it as-is),
@@ -185,7 +185,7 @@ def batch_import(client: httpx.Client, data_path: Path) -> dict:
     if resp.status_code == 404:
         raise SystemExit(
             "POST /intake/batch returned 404 — ENABLE_BATCH_IMPORT is not true on this "
-            "namespace. Deploy with ENABLE_BATCH_IMPORT=true (see k8s/env/ai-trust-test/.env)."
+            "namespace. Deploy with ENABLE_BATCH_IMPORT=true (see k8s/env/ai-trust-dev/.env)."
         )
     resp.raise_for_status()
     return resp.json()

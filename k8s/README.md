@@ -124,14 +124,14 @@ deployments side by side. Two namespace conventions are in use today:
 - `ai-trust-main` always deploys to namespace **`ai-trust`** — the platform's existing,
   long-running namespace, kept as the default so this cluster is never re-provisioned
   from scratch.
-- `ai-trust-test` hosts one namespace per developer/PR, derived from the PR author or
+- `ai-trust-dev` hosts one namespace per developer/PR, derived from the PR author or
   `github.actor` (see **PR deployment test** below) — multiple people can test
   concurrently on the same cluster without colliding.
 
 ### Workflows
 
 - **`build-push-deploy.yml`** — runs on every push to `main` or manually via `workflow_dispatch`
-  (inputs: `branch`, `gardener_cluster` [`ai-trust-main` | `ai-trust-test`], `namespace`). Produces a
+  (inputs: `branch`, `gardener_cluster` [`ai-trust-main` | `ai-trust-dev`], `namespace`). Produces a
   **single `main-deployment` check run** on the commit. Namespace is resolved in a `prepare` job:
   `ai-trust-main` always resolves to `ai-trust`; any other cluster uses the explicit `namespace` input,
   falling back to `github.actor` (lowercase). Images are tagged `<prefix>-<short-sha>` where the prefix
@@ -157,10 +157,10 @@ deployments side by side. Two namespace conventions are in use today:
 ### PR deployment test
 
 Adding the **`garden-deploy` label** to a PR (`.github/workflows/pr-deployment-test.yml`) deploys the
-PR branch to a namespace derived from the PR author, on `ai-trust-test` — so several PRs or developers
+PR branch to a namespace derived from the PR author, on `ai-trust-dev` — so several PRs or developers
 can test concurrently without colliding. The namespace must be initialized once before first use:
 ```bash
-bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-test --namespace=<github-username>
+bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>
 ```
 The workflow runs the whole build→package→publish→deploy pipeline as steps in a **single job**
 (`namespace-deployment-test`) using composite actions (`compute-vars`, `build-images`, `package-chart`,
@@ -174,7 +174,7 @@ Adding **`garden-reinstall`** instead runs the same workflow but first force-wip
 (FluxDeployer, HelmRelease, StatefulSets/Deployments/Jobs, ReplicaSets/Pods/PVCs — `--force --grace-period=0`,
 finalizers stripped as a last resort) in the background while images build; the deploy waits for it. The
 namespace, TLS cert and RBAC are kept. It needs the extra RBAC from `gardener_init/rbac-reinstall.yaml`
-(applied by `shoot-cluster-init.sh` for `ai-trust-test` only) — re-run the init command above once for
+(applied by `shoot-cluster-init.sh` for `ai-trust-dev` only) — re-run the init command above once for
 namespaces created earlier. Details → [docs/ci-cd.md](../docs/ci-cd.md#garden-reinstall--deploy-from-a-clean-namespace).
 
 ### Integration tests
@@ -216,7 +216,7 @@ ocm get resources ghcr.io/ai-trust-services/ocm//github.com/ai-trust-services/ai
 ### Checking OCM/Flux deploy status on a cluster
 
 Substitute `<namespace>` below (`ai-trust` on `ai-trust-main`, or the developer/PR namespace on
-`ai-trust-test`):
+`ai-trust-dev`):
 
 ```bash
 # Which version is reconciled
@@ -242,8 +242,8 @@ known display bug in ocm-controller v0.33. The correct value is in `.status.reco
 | Scenario | OCM version published | Deploys to |
 |---|---|---|
 | Push to `main` | `0.0.0-ai-trust-main-<sha>` | `ai-trust-main`, namespace `ai-trust` |
-| `garden-deploy` label on a PR | `0.0.0-<pr-author>-<sha>` | `ai-trust-test`, namespace `<pr-author>` |
-| `workflow_dispatch` → `ai-trust-test` | `0.0.0-<namespace>-<sha>` | `ai-trust-test`, namespace input or `github.actor` |
+| `garden-deploy` label on a PR | `0.0.0-<pr-author>-<sha>` | `ai-trust-dev`, namespace `<pr-author>` |
+| `workflow_dispatch` → `ai-trust-dev` | `0.0.0-<namespace>-<sha>` | `ai-trust-dev`, namespace input or `github.actor` |
 | `workflow_dispatch` → `ai-trust-main` | `0.0.0-ai-trust-main-<sha>` | `ai-trust-main`, namespace `ai-trust` |
 
 Per-namespace SHA prefixes ensure versions never collide, even across concurrent namespaces on the
@@ -295,7 +295,7 @@ export KUBECONFIG=/path/to/kubeconfig-<shoot>.yaml
 bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name> [--namespace=<namespace>]
 # Hostnames read from k8s/gardener_init/env/<cluster-name>/.env
 # --namespace defaults to "ai-trust"; pass it to additionally provision a
-# developer/PR namespace on a shared cluster (e.g. ai-trust-test --namespace=alice)
+# developer/PR namespace on a shared cluster (e.g. ai-trust-dev --namespace=alice)
 ```
 
 `shoot-cluster-init.sh` runs the same 5 steps for every namespace (nothing is special-cased) and
@@ -328,7 +328,7 @@ All other config lives in `k8s/env/<cluster>/.env` (committed). No per-cluster G
 1. Run `bash k8s/gardener_init/garden-cluster-init.sh <cluster-name>` (Garden cluster — structured auth)
 2. Copy `k8s/gardener_init/env/example/.env` → `k8s/gardener_init/env/<cluster-name>/.env` and fill in hostnames
 3. Run `bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name>` (installs OCM controller, Flux, Traefik, DNS, TLS cert, RBAC for the default `ai-trust` namespace; pass `--namespace=<name>` for additional namespaces)
-4. Create `k8s/env/<cluster-name>/.env` (copy from `k8s/env/ai-trust-test/.env`, fill in Gardener connection vars and hostnames)
+4. Create `k8s/env/<cluster-name>/.env` (copy from `k8s/env/ai-trust-dev/.env`, fill in Gardener connection vars and hostnames)
 5. Add `<cluster-name>` to the `options` list in the `build-push-deploy.yml` `workflow_dispatch` input for `gardener_cluster`, and add the matching `k8s/env/<cluster-name>/.env` entry for `integration-tests.yml`
 6. Trigger `build-push-deploy.yml` with `gardener_cluster=<cluster-name>`
 
