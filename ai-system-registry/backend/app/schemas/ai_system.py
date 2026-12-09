@@ -103,7 +103,9 @@ class AISystemCreate(BaseModel):
     decision_context: str | None = None
     autonomy_level: str | None = None
 
-    # Optional classifier flags — when any are present, intake runs classify().
+    # Risk flag fields — persisted on intake (batch import path) and via PUT.
+    # Intake via /v1/intake always hardcodes tier="pending"; these fields do not
+    # trigger classification at intake time (classifier.py was removed in #492).
     subliminal_manipulation: bool | None = None
     exploits_vulnerability: bool | None = None
     social_scoring_public: bool | None = None

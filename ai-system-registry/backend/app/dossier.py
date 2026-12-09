@@ -116,8 +116,8 @@ def _build_config_snapshot() -> dict[str, Any]:
 
     ``questionnaire`` is captured verbatim (+ sha256). ``classification`` is the
     risk/role classification logic — there is no separate config *file* today (the
-    classifier is deterministic Python), so per the #366 design discussion it is a
-    **version reference**: the classifier source pinned by sha256, a "list entry"
+    hierarchy solver is deterministic Python), so per the #366 design discussion it is a
+    **version reference**: the hierarchy-solver source pinned by sha256, a "list entry"
     (not embedded content). This pins the exact label/threshold logic a run used.
     **PM-open (#366):** if a dedicated classification config file is introduced,
     capture it here the same way the questionnaire is.
