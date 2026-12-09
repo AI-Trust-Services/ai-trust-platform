@@ -478,7 +478,7 @@ export default function QuestionView() {
     ? new Set(def.allowedAnswers.map((o) => o.value))
     : new Set();
   const _isRealVal = (v: string | undefined | null): boolean =>
-    !!v && v !== "NOT_ENOUGH_INFORMATION" && v !== "CONFLICT";
+    !!v && v !== "NOT_ENOUGH_INFORMATION" && v !== "CONFLICT" && v !== "NOT_APPLICABLE";
   const _isRealPredefined = (v: string | undefined | null): boolean =>
     _isRealVal(v) && _visibleOptions.has(v!);
   // For MULTISELECT: NOT_APPLICABLE is a visible "none of the above" checkbox,
