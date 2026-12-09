@@ -45,7 +45,7 @@ function userName(username: string | null | undefined, userMap: UserMap): string
 
 function deriveProgress(assessments: ComplianceAssessment[]) {
   const hasAny = assessments.length > 0;
-  const underReview = assessments.some((a) => ["submitted", "pending_review", "under_review"].includes(a.status));
+  const underReview = assessments.some((a) => ["submitted", "pending_review", "under_review", "returned"].includes(a.status));
   const approved = assessments.some((a) => a.status === "approved");
   return [
     { label: "1. Register AI system", done: true },
@@ -397,8 +397,8 @@ function RolesDialog({
 
 function assessmentStepLabel(status: string): string {
   switch (status) {
-    case "draft": case "questionnaire_pending": return "1. Draft assessment started";
-    case "submitted": case "pending_review": case "under_review": return "3. Assessment under review";
+    case "draft": case "questionnaire_pending": return "2. Draft assessment started";
+    case "submitted": case "pending_review": case "under_review": case "returned": return "3. Assessment under review";
     case "approved": return "4. Risk classification approved";
     case "inactive": return "Superseded";
     default: return status;
@@ -406,8 +406,8 @@ function assessmentStepLabel(status: string): string {
 }
 
 function assessmentStepProgress(status: string): number {
-  if (["draft", "questionnaire_pending"].includes(status)) return 1;
-  if (["submitted", "pending_review", "under_review"].includes(status)) return 3;
+  if (["draft", "questionnaire_pending"].includes(status)) return 2;
+  if (["submitted", "pending_review", "under_review", "returned"].includes(status)) return 3;
   if (status === "approved") return 4;
   return 0;
 }
@@ -889,6 +889,7 @@ function AssessmentsTab({
                 </TableRow>
               ) : assessments.map((a) => {
                 const isDraft = ["draft", "questionnaire_pending"].includes(a.status);
+                const isReturned = a.status === "returned";
                 const isUnderReview = ["submitted", "pending_review", "under_review"].includes(a.status);
                 const isApproved = a.status === "approved";
                 const isInactive = a.status === "inactive";
@@ -920,7 +921,7 @@ function AssessmentsTab({
                       )}
                     </TableCell>
                     <TableCell>
-                      {a.status === "approved" && (a.tier ?? system.tier) ? (
+                      {(isUnderReview || isReturned || isApproved) && (a.tier ?? ((isApproved || isReturned) ? system.tier : null)) ? (
                         <TierBadge
                           tier={(a.tier ?? system.tier) as typeof system.tier}
                           workflowStatus="approved"
@@ -946,7 +947,7 @@ function AssessmentsTab({
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
-                        {isDraft && (
+                        {(isDraft || isReturned) && (
                           <>
                             <Button
                               size="sm"
@@ -978,7 +979,7 @@ function AssessmentsTab({
                             </DropdownMenu>
                           </>
                         )}
-                        {(isUnderReview || isApproved || isInactive) && (
+                        {(isUnderReview || isReturned || isApproved || isInactive) && (
                           <>
                             {/* #514 — the reviewing CO gets a single edit entry
                                 ("Review / Edit", same editable view as Overview "Ready

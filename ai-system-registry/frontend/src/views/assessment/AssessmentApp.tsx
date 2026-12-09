@@ -64,7 +64,7 @@ function sectionForQuestion(questionKey?: string): string | undefined {
 const LABEL_TO_TIER: Record<string, TierKey> = {
   PROHIBITED: "prohibited",
   HIGH_RISK: "high",
-  MINIMAL: "minimal",
+  MINIMAL: "minimal_no",
 };
 function labelToTier(labelId: string): TierKey | undefined {
   return LABEL_TO_TIER[labelId];

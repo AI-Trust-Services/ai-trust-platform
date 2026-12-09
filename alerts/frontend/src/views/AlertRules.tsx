@@ -14,6 +14,13 @@ interface Props {
 
 const CATEGORIES = ["risk", "compliance", "observability", "registry"] as const;
 
+const CATEGORY_LABELS: Record<string, string> = {
+  risk: "Not Compliant",
+  compliance: "Not Compliant",
+  observability: "Potential Compliance Issue",
+  registry: "Potential Compliance Issue",
+};
+
 // ── Identity color map — severity encodes meaning; keep exact hues ──
 const SEV_CLASS: Record<string, string> = {
   error: "bg-[#fde8e8] text-[#8b0000]",
@@ -42,15 +49,23 @@ export function AlertRules({ rules, onRefresh }: Props) {
     return acc;
   }, {});
 
+  // Deduplicate by display label: merge rules from categories that share a label
+  const labelGroups = new Map<string, AlertRule[]>();
+  for (const cat of CATEGORIES) {
+    const label = CATEGORY_LABELS[cat] ?? cat;
+    const existing = labelGroups.get(label) ?? [];
+    labelGroups.set(label, [...existing, ...grouped[cat]]);
+  }
+
   return (
     <div className="flex flex-col gap-3 px-6 py-5">
-      {CATEGORIES.filter((cat) => grouped[cat].length > 0).map((cat) => (
-        <div key={cat}>
+      {[...labelGroups.entries()].filter(([, items]) => items.length > 0).map(([label, items]) => (
+        <div key={label}>
           <div className="mt-1 px-0.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-            {cat}
+          {label}
           </div>
           <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(380px,1fr))]">
-            {grouped[cat].map((r) => (
+            {items.map((r) => (
               <Card
                 key={r.id}
                 className={cn(
