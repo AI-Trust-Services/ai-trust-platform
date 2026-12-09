@@ -103,9 +103,9 @@ class AISystemCreate(BaseModel):
     decision_context: str | None = None
     autonomy_level: str | None = None
 
-    # Risk flag fields — persisted on intake (batch import path) and via PUT.
-    # Intake via /v1/intake always hardcodes tier="pending"; these fields do not
-    # trigger classification at intake time (classifier.py was removed in #492).
+    # Risk flag fields — persisted via the batch-import path (AISystemImport) only.
+    # /v1/intake always hardcodes tier="pending" and ignores these fields; PUT
+    # (AISystemUpdate) has no flag fields at all. classifier.py was removed in #492.
     subliminal_manipulation: bool | None = None
     exploits_vulnerability: bool | None = None
     social_scoring_public: bool | None = None

@@ -94,9 +94,10 @@
 **Registration → Classification**
 ```
 Browser POST /api/registry/v1/intake
-  → classifier.py (pure Python, < 10 ms)
-  → ai_systems row (Postgres)
+  → ai_systems row (Postgres, tier="pending")
   → AuditEvent (Postgres buffer → ClickHouse)
+  → (later) POST /assessment/open → questionnaire pipeline → classification pipeline
+  → hierarchy_solver.py resolves winning tier → CO issues final tier
 ```
 
 **Assessment → Compliance score**
@@ -388,15 +389,9 @@ Evidence approved
 
 1. **User** (AI Engineer or Business Owner) opens the registration form or AI-assisted chat.
 2. **System** collects: name, purpose, lifecycle, planned rollout date, deployment country, Git repository URL.
-3. **If AI-assisted:** conversational LLM extracts fields; engineer fills technical flags (Art. 5, Annex III, GPAI, transparency).
-4. **Classifier** (`classifier.py`) applies the waterfall deterministically:
-   - Art. 5 flags → `prohibited`
-   - GPAI + compute ≥ 10²⁵ FLOPs → `gpai-systemic`
-   - GPAI + compute < 10²⁵ FLOPs → `gpai-standard`
-   - Any Annex III flag → `high`
-   - Chatbot or synthetic content → `transparency`
-   - None of the above → `minimal_no`
-5. **System** is persisted with the tier and an audit event `system.registered` is logged.
+3. **System** is persisted as a pending stub (`tier="pending"`) and an audit event `system.registered` is logged.
+4. **Assessment opened** (`POST /assessment/open`) → questionnaire pipeline (LLM answers all questions using indexed docs) → classification pipeline (LLM derives per-label EU AI Act classifications) → `hierarchy_solver.py` resolves the winning tier and org role and writes them to the system row.
+5. **Compliance Officer issues** the final classification (`POST /assessment/issue`) with the CO-selected tier.
 
 ### 4.2 Assessment Lifecycle
 
@@ -468,7 +463,7 @@ Three pipelines are orchestrated by the registry backend:
 | **2 — Classification** | `POST /classification-llm-run` | Derives per-label EU AI Act risk/role classifications from questionnaire results; stores in MinIO |
 | **3 — Prefill orchestration** | `POST /assessment/open` (and `/start-new`, which calls open internally) | Runs pipelines 1 + 2, then seeds `question_states` with AI-prefilled answers, confidence levels, and evidence references |
 
-**Key design constraint:** The LLM never decides the EU AI Act tier during registration — `classifier.py` is a deterministic rule engine that maps input flags to a tier. During assessment prefill (pipeline 3), however, `_on_classification_done` resolves the winning risk label via `hierarchy_solver.solve()` and writes the mapped tier to `ai_systems`; the Compliance Officer then issues the final classification through `POST /assessment/issue`, which stores the CO-selected tier on the assessment snapshot. These are three separate decision paths: (1) flag-based classifier at registration, (2) label-hierarchy resolver after prefill, (3) CO-issued tier at assessment issuance.
+**Key design constraint:** The LLM never decides the EU AI Act tier unilaterally. During assessment prefill (pipeline 3), `_on_classification_done` resolves the winning risk label via `hierarchy_solver.solve()` and writes the mapped tier to `ai_systems`; the Compliance Officer then issues the final classification through `POST /assessment/issue`, which stores the CO-selected tier on the assessment snapshot. These are two separate decision paths: (1) label-hierarchy resolver after prefill, (2) CO-issued tier at assessment issuance. Registration always creates a `tier="pending"` stub — no classification runs at intake time (`classifier.py` was removed in issue #492).
 
 See [docs/llm-pipelines.md](llm-pipelines.md) for the full pipeline design and failure policy.
 
@@ -735,11 +730,11 @@ The platform implements support for **Regulation (EU) 2024/1689**:
 
 ### 9.3 Deterministic classification
 
-The classifier (`ai-system-registry/backend/app/classifier.py`) is a pure Python function with no I/O and no randomness. Given the same input flags, it always produces the same tier:
+The hierarchy solver (`ai-system-registry/backend/app/hierarchy_solver.py`) is a pure Python function with no I/O and no randomness. Given the same label confidences from the classification pipeline, it always produces the same tier:
 
-- The EU AI Act risk tier is always reproducible from the input fields stored in the database.
-- Auditors can verify any classification by inspecting the stored flags and re-running the classifier.
-- LLM outputs never influence the tier — they only influence the input flags (questionnaire answers), which the owner reviews and confirms before submission.
+- The EU AI Act risk tier is always reproducible from the pipeline-2 classification results stored in MinIO.
+- Auditors can verify any classification by inspecting the stored questionnaire answers, pipeline outputs, and hierarchy-solver logic.
+- LLM outputs never directly set the tier — they produce per-label classifications which the deterministic hierarchy solver maps to a tier; the owner then reviews and confirms answers before the CO issues the final tier.
 
 ### 9.4 Dual risk labelling (high + transparency obligations)
 
@@ -1129,7 +1124,7 @@ Each obligation cluster is broken down into individual, verifiable requirements.
 | **Audit event** | An immutable log record of a significant platform action, stored in ClickHouse |
 | **Business Owner** | The person responsible for a business domain who registers and owns an AI system |
 | **Cascade** | Automatic propagation of an approval upward through requirements → obligations → assessment score → compliance |
-| **Classifier** | The deterministic Python function (`classifier.py`) that assigns an EU AI Act tier from input flags |
+| **Classifier** | Removed in issue #492. Tier assignment now uses the questionnaire + classification LLM pipelines resolved by the deterministic `hierarchy_solver.py` |
 | **Cluster ID** | Stable identifier for an obligation group, e.g. `P-RM` (Provider — Risk Management) |
 | **CO** | Compliance Officer — the role that reviews and approves assessments |
 | **cognee** | Open-source graph-based knowledge engine used by cognee-eval to store and query the EU AI Act as a structured graph |
@@ -1159,5 +1154,5 @@ Each obligation cluster is broken down into individual, verifiable requirements.
 | **Systemic risk** | A GPAI model with training compute ≥ 10²⁵ FLOPs, triggering enhanced obligations under the EU AI Act |
 | **Thalamus** | The platform's default OpenAI-compatible LLM inference backend; also used for embeddings (`THALAMUS_EMBEDDING_MODEL`) |
 | **Tier** | The EU AI Act risk classification assigned to an AI system: `prohibited`, `gpai-systemic`, `gpai-standard`, `high`, `transparency`, `minimal_no`, `pending` |
-| **Waterfall** | The sequential classifier logic: each tier is checked from highest risk down; classification stops at the first match |
+| **Waterfall** | The sequential hierarchy-solver logic: each risk label is checked from highest risk down; classification stops at the first match (implemented in `hierarchy_solver.py`) |
 | **Workflow status** | The lifecycle state of an AI system: draft, business_pending, technical_pending, pending_review, info_requested, approved, rejected, returned |
