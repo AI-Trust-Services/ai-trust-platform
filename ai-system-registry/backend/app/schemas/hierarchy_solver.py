@@ -43,7 +43,7 @@ class ResolvedLabel(BaseModel):
 
 
 class ResolveResponse(BaseModel):
-    risk: ResolvedLabel
+    risk: ResolvedLabel | None
     transparency: ResolvedLabel | None = None
-    roles: list[ResolvedLabel]
+    roles: list[ResolvedLabel] | None
     hasIncompleteAnswers: bool

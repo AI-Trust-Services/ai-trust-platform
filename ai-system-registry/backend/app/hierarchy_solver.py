@@ -173,12 +173,12 @@ def solve(
     else:
         effective_answers = base_answers
 
-    # Re-evaluate all labels with merged answers;
+    # (Re)evaluate all labels
     # if new answer trigger a change of risk label or label, below it will be handeled
     # with answer_results
+    # Also needed if we find an non answered label
     for lbl in all_labels:
         answer_results[lbl["id"]] = eval_label(lbl, effective_answers)
-
 
     # Build combined: iterate pipeline classifications, then skipped labels revived by overrides.
     combined: dict[str, ResolvedLabel] = {}
@@ -213,6 +213,23 @@ def solve(
             overrides.risk_winner, True, prior.explanation if prior else None
         )
     else:
+
+        # this is a special case: pipeline doesnt give any answers
+        prohibited = combined.get("PROHIBITED")
+        high_risk  = combined.get("HIGH_RISK")
+        is_indeterminate = (
+            prohibited is None                                        # PROHIBITED unknown
+            or (prohibited is not None and not prohibited.result     # PROHIBITED=False …
+                and high_risk is None)                               # … but HIGH_RISK unknown
+        )
+        if is_indeterminate:
+            return ResolveResponse(
+                risk=None, 
+                roles=None, 
+                hasIncompleteAnswers=True
+            )
+
+
         winner_id = "MINIMAL"
         for label_id in _RISK_HIERARCHY[:-1]:
             if label_id in combined and combined[label_id].result:
