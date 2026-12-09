@@ -180,7 +180,8 @@ async def register_system(
     tier: str = "minimal_no",
     **extra_fields: object,
 ) -> dict:
-    # Intake always creates a "pending" stub — the classifier runs on PUT/reclassify.
+    # Intake always creates a "pending" stub — tier is determined through the
+    # assessment flow (questionnaire pipeline → CO issues classification).
     payload: dict[str, object] = {"name": name, "assignee_username": TEST_USER}
     payload.update(extra_fields)
     r = await registry_client.post(
@@ -194,18 +195,74 @@ async def register_system(
     system_id = system["id"]
     _created_system_ids.append(system_id)
 
-    if tier == "high":
-        # PUT Annex III flag so the stored row classifies as high risk.
-        update_r = await registry_client.put(
-            f"/v1/systems/{system_id}",
-            json={"is_critical_infrastructure": True},
+    if tier != "pending":
+        # Drive the system to `tier` via the proper CO-issue flow:
+        # open → confirm all questions on behalf of the owner → submit → issue.
+        open_r = await registry_client.post(
+            f"/v1/systems/{system_id}/assessment/open",
             headers=TEST_USER_HEADERS,
         )
-        assert update_r.status_code == 200, update_r.text
-        system = update_r.json()
-        assert system["tier"] == "high", (
-            f"Expected system to classify as 'high' after setting is_critical_infrastructure, "
-            f"got tier='{system['tier']}' — classifier or flag may have changed"
+        assert open_r.status_code == 200, f"assessment/open failed: {open_r.text}"
+
+        # Wait for the prefill pipeline to settle (stub mode is synchronous, but
+        # give a live deployment a few seconds). Poll up to 15 s.
+        import asyncio
+
+        for _ in range(15):
+            state_r = await registry_client.get(
+                f"/v1/systems/{system_id}/assessment/state",
+                headers=TEST_USER_HEADERS,
+            )
+            assert state_r.status_code == 200, state_r.text
+            state = state_r.json()
+            if not state.get("prefill_pending"):
+                break
+            await asyncio.sleep(1)
+
+        # Confirm every question that still needs it (skips already-confirmed ones).
+        state_r = await registry_client.get(
+            f"/v1/systems/{system_id}/assessment/state",
+            headers=TEST_USER_HEADERS,
+        )
+        assert state_r.status_code == 200, state_r.text
+        for q in state_r.json().get("questions", []):
+            if not q.get("owner_confirmed"):
+                # Ensure there's a non-empty answer before confirming.
+                if not q.get("answer"):
+                    await registry_client.post(
+                        f"/v1/systems/{system_id}/assessment/questions"
+                        f"/{q['question_key']}/answer",
+                        json={"answer": "N/A"},
+                        headers=TEST_USER_HEADERS,
+                    )
+                await registry_client.post(
+                    f"/v1/systems/{system_id}/assessment/questions"
+                    f"/{q['question_key']}/confirm",
+                    headers=TEST_USER_HEADERS,
+                )
+
+        # Submit to CO.
+        submit_r = await registry_client.post(
+            f"/v1/systems/{system_id}/assessment/submit",
+            json={"note": "Integration test setup"},
+            headers=TEST_USER_HEADERS,
+        )
+        assert submit_r.status_code == 200, f"assessment/submit failed: {submit_r.text}"
+
+        # CO issues the classification with the requested tier.
+        issue_r = await registry_client.post(
+            f"/v1/systems/{system_id}/assessment/issue",
+            json={"tier": tier, "transparency": False, "confirmed": True},
+            headers=TEST_USER_HEADERS,
+        )
+        assert issue_r.status_code == 200, f"assessment/issue failed: {issue_r.text}"
+        system = (
+            await registry_client.get(
+                f"/v1/systems/{system_id}", headers=TEST_USER_HEADERS
+            )
+        ).json()
+        assert system["tier"] == tier, (
+            f"Expected tier '{tier}', got '{system['tier']}' after issue"
         )
 
     return system
