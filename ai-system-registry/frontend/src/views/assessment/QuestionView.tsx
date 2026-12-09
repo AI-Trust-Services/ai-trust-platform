@@ -475,14 +475,16 @@ export default function QuestionView() {
     ? new Set(def.allowedAnswers.filter((opt) => opt !== "NOT_APPLICABLE"))
     : new Set();
   const _multiOptions: Set<string> = isMultiselect(def)
-    ? new Set(def.allowedAnswers.filter((o) => o.value !== "NOT_APPLICABLE").map((o) => o.value))
+    ? new Set(def.allowedAnswers.map((o) => o.value))
     : new Set();
   const _isRealVal = (v: string | undefined | null): boolean =>
     !!v && v !== "NOT_ENOUGH_INFORMATION" && v !== "CONFLICT";
   const _isRealPredefined = (v: string | undefined | null): boolean =>
     _isRealVal(v) && _visibleOptions.has(v!);
+  // For MULTISELECT: NOT_APPLICABLE is a visible "none of the above" checkbox,
+  // so it counts as a real answer. Only reject CONFLICT / NOT_ENOUGH_INFORMATION.
   const _isRealMultiOpt = (v: string): boolean =>
-    _isRealVal(v) && _multiOptions.has(v);
+    !!v && v !== "NOT_ENOUGH_INFORMATION" && v !== "CONFLICT" && _multiOptions.has(v);
   const coHasAnswer = isMultiselect(def)
     ? coValue.some(_isRealMultiOpt)
     : isPredefined(def)

@@ -356,22 +356,26 @@ def _has_confirmable_answer(answer: str | None) -> bool:
     """True when ``answer`` is a real, actionable answer the owner chose.
 
     Sentinel values produced by the AI pipeline when it found no evidence
-    (``NOT_ENOUGH_INFORMATION``), conflicting evidence (``CONFLICT``), or a
-    hidden inapplicable option (``NOT_APPLICABLE``, filtered from the radio
-    list in the UI so owners can never select it) are not real answers — the
-    owner must pick something before confirming. Covers both the
-    PREDEFINED/DESCRIPTIVE scalar form and the MULTISELECT JSON-array form."""
-    _SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+    (``NOT_ENOUGH_INFORMATION``) or conflicting evidence (``CONFLICT``) are not
+    real answers. ``NOT_APPLICABLE`` is treated differently per question type:
+    - PREDEFINED scalar: hidden from the radio list, so it means "AI couldn't
+      determine an answer" — blocked as a sentinel.
+    - MULTISELECT array: a visible "none of the above" checkbox — allowed.
+    Covers both the PREDEFINED/DESCRIPTIVE scalar form and the MULTISELECT
+    JSON-array form."""
+    _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+    _ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
     if not answer or not answer.strip():
         return False
     s = answer.strip()
-    if s in _SENTINELS:
+    if s in _SCALAR_SENTINELS:
         return False
     # MULTISELECT JSON array: needs at least one trimmed, non-empty, non-sentinel entry.
+    # NOT_APPLICABLE is a valid "none of the above" selection in array context.
     if s.startswith("["):
         try:
             items = [v for v in json.loads(s) if isinstance(v, str)]
-            return any(v.strip() and v.strip() not in _SENTINELS for v in items)
+            return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
         except (ValueError, TypeError):
             pass
     return True
