@@ -20,19 +20,6 @@ Despite the "knowledge graph" name, a question is answered by **chunk retrieval 
 - **cognee**: open-source AI-memory engine. It ingests data into a knowledge graph, a vector index and a relational metadata store, and answers through several search types.
 - **Ladybug / Kuzu / LanceDB**: cognee's embedded graph database (Ladybug is cognee's fork of the archived Kuzu) and embedded vector database.
 
-### 1.2 Cognee Ecosystem References
-
-Maturity signals were read on 2026-12-07. Star counts are approximate snapshots. Licence notes are factual and not legal advice; confirm them with Legal before reuse.
-
-| Project | Signal | Use here |
-|---|---|---|
-| [cognee](https://github.com/topoteretes/cognee) ([docs](https://docs.cognee.ai)) | v1.6.12, 2026-12-04 | upstream; snapshot-reader pattern; release notes |
-| cognee eval framework / [`evals/`](https://github.com/topoteretes/cognee/blob/main/evals/README.md) | in core | stage design, score + reason per item; avoid its unseeded CI and silent drops |
-| [superlinked/sie `sie_cognee`](https://github.com/superlinked/sie/blob/main/integrations/sie_cognee/README.md) | ~3.6k★ | CHUNKS-only retrieval; refuse mismatched embedder → parity guard |
-| [cognee-mcp](https://github.com/topoteretes/cognee/tree/main/cognee-mcp) | in core | real-store recall tests |
-| [cognee-integrations](https://github.com/topoteretes/cognee-integrations) · [cognee-community](https://github.com/topoteretes/cognee-community) | ~113★ each | integration and adapter landscape; outside core release testing |
-| [traceAI `traceai-cognee`](https://github.com/future-agi/traceAI) | ~270★ | cognee native OTel spans |
-
 ---
 
 ## 2. Current architecture (as built)
