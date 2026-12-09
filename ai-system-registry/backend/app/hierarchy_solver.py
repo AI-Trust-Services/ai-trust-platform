@@ -99,16 +99,19 @@ def _pipeline_label(c: dict) -> ResolvedLabel:
 
 
 def _user_label(
-    label_id: str, result: bool, explanation: str | None = None
-) -> ResolvedLabel:
-    return ResolvedLabel(
-        labelId=label_id,
-        result=result,
-        source="user",
-        confidence=100,
-        confidenceBand="High",
-        explanation=explanation,
-    )
+    label_id: str, result: bool | None, explanation: str | None = None
+) -> ResolvedLabel | None:
+    if result is None: # Edge Case. If all rules are None, return None
+        return None
+    else:
+        return ResolvedLabel(
+            labelId=label_id,
+            result=result,
+            source="user",
+            confidence=100,
+            confidenceBand="High",
+            explanation=explanation,
+        )
 
 
 def _minimal_label(combined: dict[str, ResolvedLabel]) -> ResolvedLabel:
@@ -155,21 +158,27 @@ def solve(
         _validate_overrides(overrides, classifications, all_question_ids)
 
     # Pre-compute answer-override results before the loop so the loop is pure lookup.
-    answer_results: dict[str, bool] = {}
-    if overrides and overrides.answers:
-        base_answers = (
-            _build_answers_map(questionnaire_result) if questionnaire_result else {}
-        )
+    answer_results: dict[str, bool | None] = {}
 
+    base_answers = (
+        _build_answers_map(questionnaire_result) if questionnaire_result else {}
+    )
+
+    has_overrides = overrides and overrides.answers
+
+    if has_overrides:
         effective_answers = (
             base_answers | overrides.answers
         )  # overrides win on conflict
+    else:
+        effective_answers = base_answers
 
-        # Re-evaluate all labels with merged answers;
-        # if new answer trigger a change of risk label or label, below it will be handeled
-        # with answer_results
-        for lbl in all_labels:
-            answer_results[lbl["id"]] = eval_label(lbl, effective_answers)
+    # Re-evaluate all labels with merged answers;
+    # if new answer trigger a change of risk label or label, below it will be handeled
+    # with answer_results
+    for lbl in all_labels:
+        answer_results[lbl["id"]] = eval_label(lbl, effective_answers)
+
 
     # Build combined: iterate pipeline classifications, then skipped labels revived by overrides.
     combined: dict[str, ResolvedLabel] = {}
@@ -180,7 +189,7 @@ def solve(
             combined[lid] = _user_label(
                 lid, overrides.labels[lid], c.get("explanation")
             )
-        elif lid in answer_results:
+        elif has_overrides and lid in answer_results: # in case overides changed the label
             combined[lid] = _user_label(lid, answer_results[lid], c.get("explanation"))
         else:  # pipeline result unchanged
             combined[lid] = _pipeline_label(c)
@@ -193,7 +202,7 @@ def solve(
             overrides and lid in overrides.labels
         ):  # direct label override revives skipped
             combined[lid] = _user_label(lid, overrides.labels[lid])
-        elif answer_results.get(lid):  # answer override revives skipped
+        elif has_overrides and answer_results.get(lid):  # answer override revives skipped
             combined[lid] = _user_label(lid, answer_results[lid])
         # else: stays out of combined — skipped and not revived
 
