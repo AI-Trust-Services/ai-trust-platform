@@ -377,7 +377,7 @@ def _has_confirmable_answer(answer: str | None) -> bool:
             items = [v for v in json.loads(s) if isinstance(v, str)]
             return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
         except (ValueError, TypeError):
-            pass
+            return False  # unparseable array → no real answer
     return True
 
 
