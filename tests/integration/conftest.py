@@ -197,7 +197,8 @@ async def register_system(
 
     if tier != "pending":
         # Drive the system to `tier` via the proper CO-issue flow:
-        # open → confirm all questions on behalf of the owner → submit → issue.
+        # open → owner-confirm answered questions → submit → CO-confirm all
+        # non-gated questions (PUT /co-answers) → issue.
         open_r = await registry_client.post(
             f"/v1/systems/{system_id}/assessment/open",
             headers=TEST_USER_HEADERS,
@@ -219,22 +220,16 @@ async def register_system(
                 break
             await asyncio.sleep(1)
 
-        # Confirm every question that still needs it (skips already-confirmed ones).
+        # Owner-confirm every question that already has an answer.  Skipping
+        # unanswered questions avoids the "N/A ≠ AI-original → changed → needs
+        # comment" gate; the CO-confirm step below covers those instead.
         state_r = await registry_client.get(
             f"/v1/systems/{system_id}/assessment/state",
             headers=TEST_USER_HEADERS,
         )
         assert state_r.status_code == 200, state_r.text
         for q in state_r.json().get("questions", []):
-            if not q.get("owner_confirmed"):
-                # Ensure there's a non-empty answer before confirming.
-                if not q.get("answer"):
-                    await registry_client.post(
-                        f"/v1/systems/{system_id}/assessment/questions"
-                        f"/{q['question_key']}/answer",
-                        json={"answer": "N/A"},
-                        headers=TEST_USER_HEADERS,
-                    )
+            if not q.get("owner_confirmed") and q.get("answer"):
                 await registry_client.post(
                     f"/v1/systems/{system_id}/assessment/questions"
                     f"/{q['question_key']}/confirm",
@@ -248,6 +243,26 @@ async def register_system(
             headers=TEST_USER_HEADERS,
         )
         assert submit_r.status_code == 200, f"assessment/submit failed: {submit_r.text}"
+
+        # CO confirms all questions via PUT /co-answers (the #498 gate requires
+        # co_confirmed_keys to cover every ungated question before issue).  Sending
+        # ALL question keys is safe — the /issue gate recomputes gated questions from
+        # the effective answers and excludes them, so over-confirming is harmless.
+        co_state_r = await registry_client.get(
+            f"/v1/systems/{system_id}/assessment/state",
+            headers=TEST_USER_HEADERS,
+        )
+        assert co_state_r.status_code == 200, co_state_r.text
+        all_keys = [
+            q["question_key"]
+            for q in co_state_r.json().get("questions", [])
+        ]
+        co_r = await registry_client.put(
+            f"/v1/systems/{system_id}/assessment/co-answers",
+            json={"answers": {}, "confirmed_keys": all_keys},
+            headers=TEST_USER_HEADERS,
+        )
+        assert co_r.status_code == 200, f"co-answers failed: {co_r.text}"
 
         # CO issues the classification with the requested tier.
         issue_r = await registry_client.post(
