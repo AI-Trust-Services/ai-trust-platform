@@ -116,26 +116,6 @@ flowchart TB
   STS -. "alternative to POD" .-> SVC
 ```
 
-| Item | Detail | Evidence |
-|---|---|---|
-| Gate | Whole template behind `cogneeEval.enabled` (default `true`) | `cognee-eval.yaml:1`; `values.yaml:128-131` |
-| Read-only mode | `Deployment`, 1 replica; init container `hydrate-graph` runs `tar xzf` with **no integrity check**; `emptyDir` sized 5Gi; `COGNEE_READONLY=true` hard-coded | `cognee-eval.yaml:12-71` |
-| Build/test mode | `StatefulSet` with an RWO PVC; `COGNEE_READONLY` comes from the Secret, not the chart | `cognee-eval.yaml:72-135` |
-| Probes | Readiness **and** liveness both call `/health`, which is 503 until the graph is ready; liveness `failureThreshold: 10` × 30 s | `cognee-eval.yaml:53-67`; `main.py:106-113` |
-| Resources and security | No requests or limits, no `securityContext`; the image has no `USER` (runs as root); base `python:3.12-slim` not pinned by digest | `cognee-eval.yaml` (absent); `cognee-eval/backend/Dockerfile` |
-| Dependencies | `cognee==1.6.2` is the **only** pin; `lancedb` and `ladybug`/`kuzu` arrive transitively; no lock or constraints file | `cognee-eval/backend/requirements.txt:1` |
-| Authorization | No OpenFGA; identity is the forwarded username header only. Any authenticated user reaches `/v1/evaluate` (including `GET`, which lists stored questions and answers) and `/v1/graph/*` | `cognee-eval/CLAUDE.md` Notes; `routers/evaluate.py:63-71` |
-
-**Configuration per environment** (the cluster env files feed the `ai-trust-env` Secret through `bootstrap.sh`)
-
-| Setting | kind (`.env.example`) | `ai-trust-test` | `ai-trust-main` |
-|---|---|---|---|
-| `COGNEE_GRAPH_TAG` | blank (`:224`) | `eu-ai-act-20261030` (`:134`) | `eu-ai-act-20261030` (`:140`) |
-| `SYSTEM_ROOT_DIRECTORY`, `DATA_ROOT_DIRECTORY` | `/app/.cognee_system/system`, `/app/.cognee_system/data` (`:194-195`) | **not set**, so cognee library defaults apply | `/app/.cognee_system/system`, `/app/.cognee_system/data` (`:124-125`) |
-| `GRAPH_DATABASE_PROVIDER` | `kuzu` (`:196`) | not set | `kuzu` (`:126`) |
-| `COGNEE_READONLY` in the Secret | `true` (`:205`) | not set | `false` (`:131`), overridden to `true` by the Deployment |
-| Resulting workload | Blank tag → StatefulSet **with** `COGNEE_READONLY=true` → empty graph, `/health` 503, ingest unmounted: neither serving nor writable | read-only Deployment | read-only Deployment |
-
 ### 2.4 Runtime path: how a question is answered
 
 **Advisor level** (two LLM hops per Act question)
