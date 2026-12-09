@@ -20,6 +20,8 @@ Despite the "knowledge graph" name, a question is answered by **chunk retrieval 
 - **cognee**: open-source AI-memory engine. It ingests data into a knowledge graph, a vector index and a relational metadata store, and answers through several search types.
 - **Ladybug / Kuzu / LanceDB**: cognee's embedded graph database (Ladybug is cognee's fork of the archived Kuzu) and embedded vector database.
 
+Cognee ref: https://docs.cognee.ai/
+
 ---
 
 ## 2. Current architecture (as built)
