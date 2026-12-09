@@ -67,7 +67,7 @@ jobs:
         env:
           APP_URL:              ${{ steps.vars.outputs.app_url }}
           # dev-engineer (ai_engineer role) has systems:read + systems:write, which
-          # /intake/batch and /classify/evaluate require. The platform admin only has
+          # /intake/batch requires. The platform admin only has
           # iam:manage, so authenticating as admin would 403. dev-engineer is seeded on
           # ai-trust-test (SEED_DEV_USERS=true) with a permanent password.
           BENCH_USERNAME:       dev-engineer
