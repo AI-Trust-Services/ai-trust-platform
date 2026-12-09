@@ -45,7 +45,6 @@ MVP_DISABLED=(
   alerts-backend alerts-frontend policy-checker-worker
   decision-trace-analyzer-backend decision-trace-analyzer-frontend
   otel-clickhouse-consumer otel-rmq-bridge
-  ai-test-bed-backend ai-test-bed-frontend
 )
 
 build() {
@@ -136,14 +135,6 @@ build admin-frontend . ./admin/frontend/Dockerfile \
 
 build decision-trace-analyzer-frontend . ./decision-trace-analyzer/frontend/Dockerfile \
   --build-arg "VITE_DTA_API_BASE=${VITE_DTA_API_BASE}"
-
-build ai-test-bed-backend . ./ai-test-bed/backend/Dockerfile
-
-build ai-test-bed-frontend . ./ai-test-bed/frontend/Dockerfile \
-  --build-arg "VITE_TESTBED_API_BASE=${VITE_TESTBED_API_BASE:-/api/ai-test-bed/v1}" \
-  --build-arg "VITE_INDEXING_API_BASE=${VITE_INDEXING_API_BASE:-/api/indexing/v1}" \
-  --build-arg "VITE_USERS_API_BASE=${VITE_USERS_API_BASE:-/api/users/v1}" \
-  --build-arg "VITE_REGISTRY_API_BASE=${VITE_REGISTRY_API_BASE:-/api/registry/v1}"
 
 build cognee-eval-backend . cognee-eval/backend/Dockerfile
 
