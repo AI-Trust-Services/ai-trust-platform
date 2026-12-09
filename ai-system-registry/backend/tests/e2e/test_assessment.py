@@ -921,6 +921,45 @@ async def test_confirm_blocked_when_multiselect_has_no_real_entry(
     assert "valid answer" in r.json()["detail"].lower()
 
 
+@pytest.mark.asyncio
+async def test_confirm_allowed_when_multiselect_answer_is_not_applicable(
+    client: httpx.AsyncClient,
+):
+    """NOT_APPLICABLE is a visible 'none of the above' checkbox on MULTISELECT
+    questions (e.g. Scope_2). An AI-prefilled ["NOT_APPLICABLE"] must be
+    accepted by the confirm endpoint — the owner has a real visible selection."""
+    from ai_trust_persistence.models.question_state import QuestionState
+    from ai_trust_persistence.database import SessionLocal
+    from sqlalchemy import select
+    from app.assessment_catalogue import QUESTION_TYPES
+
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    # Find a MULTISELECT question (Scope_2 has NOT_APPLICABLE as a visible option).
+    qkey = next(
+        q["question_key"]
+        for q in state["questions"]
+        if QUESTION_TYPES.get(q["question_key"]) == "MULTISELECT"
+    )
+
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(QuestionState).where(
+                QuestionState.assessment_id == state["assessment_id"],
+                QuestionState.question_key == qkey,
+            )
+        )
+        qs = result.scalar_one()
+        qs.answer = '["NOT_APPLICABLE"]'
+        await session.commit()
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+
 # ── comments: soft-delete permissions ────────────────────────────────────────
 
 
