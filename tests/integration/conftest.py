@@ -9,11 +9,13 @@ Auth: X-Forwarded-Preferred-Username header set directly (bypasses oauth2-proxy)
 
 Users:
 - ADMIN_USER (platform_administrator) — has iam:manage only; used for role assignment.
-- TEST_USER (business_owner) — created once per session; has systems:read/write/approve,
-  assessments:read/write, evidence:read/write/approve, alerts:read.
-  All write operations use TEST_USER. business_owner is chosen because it is the only
-  built-in role that covers both systems:write (to register systems) and evidence:approve
-  (to test the evidence→compliance cascade).
+- TEST_USER (business_owner) — created once per session; has systems:read/write,
+  assessments:read/write, evidence:read/write/approve, alerts:read. Does NOT have
+  systems:approve (separation of duties, #348): the owner submits an assessment but
+  cannot issue its own risk classification. Used for all owner-side writes.
+- CO_USER (ai_compliance_officer) — created once per session; has systems:approve.
+  Used only for the compliance-officer steps the owner is forbidden from doing:
+  reviewing (/co-answers) and issuing (/issue) a risk classification.
 """
 
 from __future__ import annotations
@@ -37,16 +39,23 @@ ADMIN_URL = os.getenv("ADMIN_URL", "http://localhost:8010")
 ADMIN_USER = os.getenv("APP_ADMIN_USERNAME") or "admin"
 
 # Test user with business_owner role — created once per session.
-# business_owner has: systems:read/write/approve, assessments:read/write,
-# evidence:read/write/approve, alerts:read.
-# This role is used because it is the only built-in role that has BOTH
-# systems:write (to register systems) and evidence:approve (to test cascades).
+# business_owner has: systems:read/write, assessments:read/write,
+# evidence:read/write/approve, alerts:read. It deliberately does NOT have
+# systems:approve (#348 separation of duties) — issuance is done by CO_USER.
 TEST_USER = "it-business-owner"
 TEST_USER_PASSWORD = "IntegrationTest1!"
 TEST_USER_EMAIL = "it-business-owner@integration-tests.example.com"
 
+# Compliance-officer user — created once per session. ai_compliance_officer is the
+# only built-in role with systems:approve, required for the /co-answers review step
+# and the /issue step that drives a system to a non-pending tier.
+CO_USER = "it-compliance-officer"
+CO_USER_PASSWORD = "IntegrationTest1!"
+CO_USER_EMAIL = "it-compliance-officer@integration-tests.example.com"
+
 ADMIN_HEADERS = {"x-forwarded-preferred-username": ADMIN_USER}
 TEST_USER_HEADERS = {"x-forwarded-preferred-username": TEST_USER}
+CO_USER_HEADERS = {"x-forwarded-preferred-username": CO_USER}
 
 # Track systems created during the session for cleanup.
 _created_system_ids: list[str] = []
@@ -89,59 +98,75 @@ async def admin():
 
 @pytest.fixture(scope="session", autouse=True)
 def ensure_test_user():
-    """Create TEST_USER in Keycloak with business_owner role once per session.
+    """Create the session's test users in Keycloak once per session.
 
-    Idempotent — if the user already exists (409) we skip creation and proceed
-    to role assignment. Role assignment is always re-applied to handle the case
-    where a previous run left the user with a different role.
+    - TEST_USER with business_owner (owner-side writes)
+    - CO_USER with ai_compliance_officer (the /co-answers + /issue steps)
+
+    Idempotent — if a user already exists (409) we skip creation and proceed to
+    role assignment. Role assignment is always re-applied to handle the case where
+    a previous run left the user with a different role.
 
     After all tests finish, deletes every AI system created during the session
     (cascades to assessments, obligations, requirements, evidence).
     """
-    asyncio.run(_setup_test_user())
+    asyncio.run(_setup_test_users())
     yield
     asyncio.run(_cleanup_test_data())
 
 
-async def _setup_test_user() -> None:
+async def _setup_test_users() -> None:
     async with httpx.AsyncClient(base_url=USERS_URL, timeout=15) as client:
-        # Create user (idempotent — 409 means already exists)
-        r = await client.post(
-            "/v1/users",
-            json={
-                "username": TEST_USER,
-                "email": TEST_USER_EMAIL,
-                "firstName": "Integration",
-                "lastName": "Test",
-                "temporaryPassword": TEST_USER_PASSWORD,
-            },
-            headers=ADMIN_HEADERS,
+        await _provision_user(
+            client, TEST_USER, TEST_USER_EMAIL, TEST_USER_PASSWORD, "business_owner"
         )
-        assert r.status_code in (201, 409), f"Failed to create test user: {r.text}"
+        await _provision_user(
+            client, CO_USER, CO_USER_EMAIL, CO_USER_PASSWORD, "ai_compliance_officer"
+        )
 
-        # Fetch the user's Keycloak ID
-        search_r = await client.get(
-            "/v1/users", params={"search": TEST_USER}, headers=ADMIN_HEADERS
-        )
-        assert search_r.status_code == 200, search_r.text
-        users_list = search_r.json().get("users", search_r.json())
-        user = next((u for u in users_list if u.get("username") == TEST_USER), None)
-        assert user is not None, (
-            f"Could not find test user '{TEST_USER}' after creation"
-        )
-        user_id = user["id"]
-        _created_user_ids.append(user_id)
 
-        # Assign business_owner role
-        role_r = await client.post(
-            f"/v1/users/{user_id}/roles/business_owner",
-            headers=ADMIN_HEADERS,
-        )
-        assert role_r.status_code in (
-            200,
-            201,
-            204,
-        ), f"Failed to assign role: {role_r.text}"
+async def _provision_user(
+    client: httpx.AsyncClient,
+    username: str,
+    email: str,
+    password: str,
+    role: str,
+) -> None:
+    # Create user (idempotent — 409 means already exists)
+    r = await client.post(
+        "/v1/users",
+        json={
+            "username": username,
+            "email": email,
+            "firstName": "Integration",
+            "lastName": "Test",
+            "temporaryPassword": password,
+        },
+        headers=ADMIN_HEADERS,
+    )
+    assert r.status_code in (201, 409), f"Failed to create user {username}: {r.text}"
+
+    # Fetch the user's Keycloak ID
+    search_r = await client.get(
+        "/v1/users", params={"search": username}, headers=ADMIN_HEADERS
+    )
+    assert search_r.status_code == 200, search_r.text
+    users_list = search_r.json().get("users", search_r.json())
+    user = next((u for u in users_list if u.get("username") == username), None)
+    assert user is not None, f"Could not find user '{username}' after creation"
+    user_id = user["id"]
+    _created_user_ids.append(user_id)
+
+    # Assign the role (single-role invariant: this replaces any existing role)
+    role_r = await client.post(
+        f"/v1/users/{user_id}/roles/{role}",
+        headers=ADMIN_HEADERS,
+    )
+    assert role_r.status_code in (
+        200,
+        201,
+        204,
+    ), f"Failed to assign role {role} to {username}: {role_r.text}"
 
 
 async def _cleanup_test_data() -> None:
@@ -177,11 +202,14 @@ async def _cleanup_test_data() -> None:
 async def register_system(
     registry_client: httpx.AsyncClient,
     name: str = "Integration Test System",
-    tier: str = "minimal_no",
+    tier: str = "pending",
     **extra_fields: object,
 ) -> dict:
-    # Intake always creates a "pending" stub — tier is determined through the
-    # assessment flow (questionnaire pipeline → CO issues classification).
+    # Intake always creates a "pending" stub — a real tier is determined through the
+    # assessment flow (questionnaire pipeline → owner submits → CO issues). The
+    # default is "pending": callers that only need a system to exist get the cheap
+    # intake stub; callers that need a real tier pass tier="high" / "prohibited" /
+    # "minimal_no" (the CO-issuable tiers) and the full flow runs below.
     payload: dict[str, object] = {"name": name, "assignee_username": TEST_USER}
     payload.update(extra_fields)
     r = await registry_client.post(
@@ -220,23 +248,80 @@ async def register_system(
                 break
             await asyncio.sleep(1)
 
-        # Owner-confirm every question that already has an answer.  Skipping
-        # unanswered questions avoids the "N/A ≠ AI-original → changed → needs
-        # comment" gate; the CO-confirm step below covers those instead.
-        state_r = await registry_client.get(
-            f"/v1/systems/{system_id}/assessment/state",
-            headers=TEST_USER_HEADERS,
-        )
-        assert state_r.status_code == 200, state_r.text
-        for q in state_r.json().get("questions", []):
-            if not q.get("owner_confirmed") and q.get("answer"):
-                await registry_client.post(
-                    f"/v1/systems/{system_id}/assessment/questions"
-                    f"/{q['question_key']}/confirm",
+        # Owner-confirm every applicable question. The submit gate (#498) requires
+        # every NON-GATED question owner-confirmed. The stub prefill leaves each
+        # question either blank, a sentinel ("NOT_ENOUGH_INFORMATION" / "CONFLICT" /
+        # scalar "NOT_APPLICABLE"), or a real answer ("NO", a valid array). Only a
+        # real, non-sentinel answer can be confirmed (#532), so blank AND sentinel
+        # answers must be overwritten with a valid value first. The stub gives
+        # sentinels a null confidence, so overwriting them does NOT trip the
+        # mandatory-comment gate (_changed_from_ai is False when confidence is None).
+        #
+        # appliesWhen gating: answering a parent reveals/hides children, so repeat
+        # (answer every currently-ungated unconfirmed question, confirm it) until a
+        # full pass confirms nothing new. Gated questions reject /answer with 422
+        # ("locked by a dependency condition") and are excluded from the submit gate,
+        # so they are skipped, not confirmed.
+        #
+        # Answer shapes: the 4 MULTISELECT questions take a JSON-array *string* (the
+        # endpoint field is a str); "NOT_APPLICABLE" is a valid "none of the above"
+        # selection and avoids depending on volatile option enums. All others are
+        # PREDEFINED scalars and take "NO".
+        import json as _json
+
+        _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
+        _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+
+        def _is_confirmable(q: dict) -> bool:
+            ans = q.get("answer")
+            if not ans or not str(ans).strip():
+                return False
+            s = str(ans).strip()
+            if q["question_key"] in _MULTISELECT_KEYS or s.startswith("["):
+                return s not in ("[]", "")
+            return s not in _SCALAR_SENTINELS
+
+        for _ in range(10):  # bounded; gating depth is shallow, a few passes suffice
+            state_r = await registry_client.get(
+                f"/v1/systems/{system_id}/assessment/state",
+                headers=TEST_USER_HEADERS,
+            )
+            assert state_r.status_code == 200, state_r.text
+            progressed = False
+            for q in state_r.json().get("questions", []):
+                if q.get("owner_confirmed"):
+                    continue
+                qkey = q["question_key"]
+                if not _is_confirmable(q):
+                    answer = (
+                        _json.dumps(["NOT_APPLICABLE"])
+                        if qkey in _MULTISELECT_KEYS
+                        else "NO"
+                    )
+                    ans_r = await registry_client.post(
+                        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+                        json={"answer": answer},
+                        headers=TEST_USER_HEADERS,
+                    )
+                    # 422 = gated ("locked by a dependency condition"); excluded from
+                    # the submit gate, so leave it unconfirmed and move on.
+                    if ans_r.status_code == 422:
+                        continue
+                    assert ans_r.status_code == 200, (
+                        f"answer {qkey} failed: {ans_r.text}"
+                    )
+                confirm_r = await registry_client.post(
+                    f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
                     headers=TEST_USER_HEADERS,
                 )
+                assert confirm_r.status_code == 200, (
+                    f"confirm {qkey} failed: {confirm_r.text}"
+                )
+                progressed = True
+            if not progressed:
+                break
 
-        # Submit to CO.
+        # Owner submits to the compliance officer.
         submit_r = await registry_client.post(
             f"/v1/systems/{system_id}/assessment/submit",
             json={"note": "Integration test setup"},
@@ -244,20 +329,24 @@ async def register_system(
         )
         assert submit_r.status_code == 200, f"assessment/submit failed: {submit_r.text}"
 
+        # From here the actor is the COMPLIANCE OFFICER, not the owner — the owner
+        # (business_owner) lacks systems:approve by design (#348 separation of duties),
+        # so /co-answers and /issue must run as CO_USER.
+        #
         # CO confirms all questions via PUT /co-answers (the #498 gate requires
-        # co_confirmed_keys to cover every ungated question before issue).  Sending
-        # ALL question keys is safe — the /issue gate recomputes gated questions from
-        # the effective answers and excludes them, so over-confirming is harmless.
+        # co_confirmed_keys to cover every ungated question before issue). Sending ALL
+        # question keys is safe — the /issue gate recomputes gated questions from the
+        # effective answers and excludes them, so over-confirming is harmless.
         co_state_r = await registry_client.get(
             f"/v1/systems/{system_id}/assessment/state",
-            headers=TEST_USER_HEADERS,
+            headers=CO_USER_HEADERS,
         )
         assert co_state_r.status_code == 200, co_state_r.text
         all_keys = [q["question_key"] for q in co_state_r.json().get("questions", [])]
         co_r = await registry_client.put(
             f"/v1/systems/{system_id}/assessment/co-answers",
             json={"answers": {}, "confirmed_keys": all_keys},
-            headers=TEST_USER_HEADERS,
+            headers=CO_USER_HEADERS,
         )
         assert co_r.status_code == 200, f"co-answers failed: {co_r.text}"
 
@@ -265,7 +354,7 @@ async def register_system(
         issue_r = await registry_client.post(
             f"/v1/systems/{system_id}/assessment/issue",
             json={"tier": tier, "transparency": False, "confirmed": True},
-            headers=TEST_USER_HEADERS,
+            headers=CO_USER_HEADERS,
         )
         assert issue_r.status_code == 200, f"assessment/issue failed: {issue_r.text}"
         system = (
