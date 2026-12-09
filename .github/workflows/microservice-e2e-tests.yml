@@ -64,7 +64,6 @@ jobs:
           COMPONENTS=(
             admin/backend
             ai-system-registry/backend
-            ai-test-bed/backend
             alerts/backend
             audit/backend
             cognee-eval/backend

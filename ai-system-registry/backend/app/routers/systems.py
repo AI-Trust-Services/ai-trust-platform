@@ -29,7 +29,6 @@ from app.schemas import (
     AISystemResponse,
     AISystemUpdate,
     DownloadUrlResponse,
-    IntakeResponse,
     QuestionnaireAnswersPatch,
     RegistrationDocument,
     SystemModelLinkBody,
