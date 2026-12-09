@@ -253,10 +253,7 @@ async def register_system(
             headers=TEST_USER_HEADERS,
         )
         assert co_state_r.status_code == 200, co_state_r.text
-        all_keys = [
-            q["question_key"]
-            for q in co_state_r.json().get("questions", [])
-        ]
+        all_keys = [q["question_key"] for q in co_state_r.json().get("questions", [])]
         co_r = await registry_client.put(
             f"/v1/systems/{system_id}/assessment/co-answers",
             json={"answers": {}, "confirmed_keys": all_keys},
