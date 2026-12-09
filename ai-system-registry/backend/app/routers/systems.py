@@ -22,7 +22,6 @@ from ai_trust_persistence.models.ai_system import AISystem
 from ai_trust_persistence.models.ai_system_model_card import AISystemModelCard
 from ai_trust_persistence.models.model_card import ModelCard
 from app import minio_client
-from app.classifier import CLASSIFIER_INPUTS, classify
 from app.routers.workflow import _active_sub_assignment, _get_steps
 from app.schemas import (
     VALID_LIFECYCLES,
@@ -207,7 +206,7 @@ async def update_system(
     if immutable_attempted:
         raise HTTPException(
             422,
-            f"Fields are immutable (use /reclassify): {sorted(immutable_attempted)}",
+            f"Fields are immutable: {sorted(immutable_attempted)}",
         )
 
     # These map to NOT NULL columns. With exclude_unset an explicit null is "set",
@@ -231,44 +230,12 @@ async def update_system(
         if not row:
             raise HTTPException(404, f"System {system_id} not found")
 
-        flag_updates = CLASSIFIER_INPUTS & updates.keys()
-        # The technical section (manual_questionnaire flag checkboxes) is editable in
-        # technical_pending, and while an info request has reopened the technical section.
-        technical_reopened = (
-            row.workflow_status == "info_requested"
-            and row.info_requested_section == "technical"
-        )
-        technical_section_edit = bool(flag_updates) and (
-            row.workflow_status == "technical_pending" or technical_reopened
-        )
-
-        if technical_section_edit:
-            # Manual-questionnaire mode: the technical section is a checkbox form. Who may
-            # fill it is governed by the section edit-lock (owner, or the active
-            # sub-assignee) — this supersedes the plain workflow-level assignee guard.
-            await _assert_can_edit_section(session, row, "technical", current_user)
-        elif row.assignee_username and current_user != row.assignee_username:
+        if row.assignee_username and current_user != row.assignee_username:
             raise HTTPException(403, "Only the assigned user may update this system")
-
-        if (
-            flag_updates
-            and row.workflow_status not in ("draft", "rejected", "technical_pending")
-            and not technical_reopened
-        ):
-            raise HTTPException(
-                422,
-                "Risk flags can only be changed while the system is in draft, rejected, or technical_pending state",
-            )
 
         for field, value in updates.items():
             setattr(row, field, value)
         row.updated_at = datetime.now(UTC)
-
-        if flag_updates:
-            classification = classify(row)
-            row.tier = classification.tier
-            row.basis = classification.basis
-            row.annex_iii_area = classification.annex_iii_area
 
         await session.commit()
         await session.refresh(row)
@@ -317,58 +284,6 @@ async def delete_system(system_id: str, request: Request) -> dict:
         await session.commit()
     logger.info("system.deleted", extra={"system_id": system_id, "system_name": name})
     return {"status": "deleted", "id": system_id, "name": name}
-
-
-@router.post(
-    "/systems/{system_id}/reclassify",
-    response_model=IntakeResponse,
-    dependencies=[Depends(require_permission(SYSTEMS_WRITE))],
-)
-async def reclassify_system(system_id: str, request: Request) -> IntakeResponse:
-    current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
-    async with SessionLocal() as session:
-        result = await session.execute(select(AISystem).where(AISystem.id == system_id))
-        row = result.scalar_one_or_none()
-        if not row:
-            raise HTTPException(404, f"System {system_id} not found")
-
-        old_tier = row.tier
-        classification = classify(row)
-
-        row.tier = classification.tier
-        row.basis = classification.basis
-        row.annex_iii_area = classification.annex_iii_area
-        row.updated_at = datetime.now(UTC)
-
-        log_audit_event(
-            session,
-            actor=current_user,
-            action="system.reclassified",
-            resource_type="ai_system",
-            resource_id=system_id,
-            ai_system_id=system_id,
-            ai_system_name=row.name,
-            changes={"tier": {"before": old_tier, "after": classification.tier}}
-            if old_tier != classification.tier
-            else None,
-        )
-        await session.commit()
-        await session.refresh(row)
-
-    logger.info(
-        "system.reclassified",
-        extra={
-            "system_id": system_id,
-            "old_tier": old_tier,
-            "new_tier": classification.tier,
-            "basis": classification.basis,
-        },
-    )
-
-    return IntakeResponse(
-        system=AISystemResponse.model_validate(row),
-        classification=classification,
-    )
 
 
 @router.get(

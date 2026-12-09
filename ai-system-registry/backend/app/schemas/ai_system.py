@@ -206,29 +206,6 @@ class AISystemUpdate(BaseModel):
     git_repo_url: str | None = Field(default=None, max_length=500)
     planned_rollout_date: date | None = None
 
-    # Risk flags (editable in draft/rejected)
-    subliminal_manipulation: bool | None = None
-    exploits_vulnerability: bool | None = None
-    social_scoring_public: bool | None = None
-    real_time_biometric_public: bool | None = None
-    emotion_recognition_workplace: bool | None = None
-    untargeted_facial_scraping: bool | None = None
-    predictive_policing: bool | None = None
-    biometric_categorisation_sensitive: bool | None = None
-    is_biometric_identification: bool | None = None
-    is_critical_infrastructure: bool | None = None
-    is_education_related: bool | None = None
-    is_employment_related: bool | None = None
-    is_credit_scoring: bool | None = None
-    is_public_service: bool | None = None
-    is_law_enforcement: bool | None = None
-    is_migration: bool | None = None
-    is_judicial_admin: bool | None = None
-    is_gpai: bool | None = None
-    training_compute_flops: float | None = None
-    is_chatbot: bool | None = None
-    generates_synthetic_content: bool | None = None
-
     @field_validator("name")
     @classmethod
     def name_not_whitespace(cls, v: str | None) -> str | None:
@@ -458,38 +435,3 @@ class QuestionnaireAnswersPatch(BaseModel):
 
     answers: dict[str, str]
     section: Literal["business", "technical"] = "business"
-
-
-# ---------------------------------------------------------------------------
-# Side-effect-free classification evaluate (Test Bed)
-# ---------------------------------------------------------------------------
-
-
-class EvaluateAnswers(BaseModel):
-    """Business + technical free-text answers for the evaluate endpoint."""
-
-    business: dict[str, str] = Field(default_factory=dict)
-    technical: dict[str, str] = Field(default_factory=dict)
-
-
-class EvaluateRequest(BaseModel):
-    """Request body for POST /v1/classify/evaluate."""
-
-    answers: EvaluateAnswers
-    enabled_sources: dict[str, bool] = Field(default_factory=dict)
-    injected_context: str = ""
-    prompt_override: str | None = None
-    model: str | None = None
-    role: str | None = (
-        None  # "engineer" | "compliance_officer" — adds role-specific prompt framing
-    )
-
-
-class EvaluateResponse(BaseModel):
-    """Response from POST /v1/classify/evaluate."""
-
-    tier: str
-    basis: str
-    obligations: list[str]
-    confidence: float | None
-    rationale: dict
