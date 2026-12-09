@@ -237,7 +237,7 @@ expose no `data-testid`.
   environment-sensitive (fonts/rendering) and a common cross-runner flake source. Revisit once the
   interaction baseline is stable and a canonical rendering environment is pinned.
 - Additional browsers (firefox/webkit), the deep self-assessment / classification flows, and the
-  MVP-off MFEs (ai-test-bed, monitoring, alerts, dta).
+  MVP-off MFEs (monitoring, alerts, dta).
 
 ---
 

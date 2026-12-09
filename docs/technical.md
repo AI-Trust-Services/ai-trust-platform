@@ -36,7 +36,7 @@
 ┌──────────────────────────────────────────────────────────────────────────┐
 │  Reverse Proxy / Shell (nginx, port 8080)                                │
 │  Routes /registry/, /compliance/, /overview/, /users/, /audit/,          │
-│  /admin/, /monitoring/, /alerts/, /dta/, /ai-test-bed/ → MFE bundles    │
+│  /admin/, /monitoring/, /alerts/, /dta/ → MFE bundles                   │
 │  Routes /api/registry/, /api/compliance/, … → backend FastAPI services   │
 └──────────────────────────────────────────────────────────────────────────┘
          │
@@ -51,8 +51,7 @@
          ├─── decision-trace-analyzer (FastAPI, port 8006) [MVP-off]
          ├─── document-indexing (FastAPI, port 8011)
          ├─── embedding-service (FastAPI, port 8012)
-         ├─── cognee-eval (FastAPI, port 8014)
-         └─── ai-test-bed (FastAPI, port 8013) [MVP-off]
+         └─── cognee-eval (FastAPI, port 8014)
                      │
          ┌───────────┴────────────────────────────────┐
          ▼                                             ▼
@@ -617,13 +616,12 @@ The following services are implemented but disabled. No code deletion is require
 
 | Service | Toggle |
 |---|---|
-| AI test bed | `components[ai-test-bed].enabled` in `values.yaml` |
 | GenAI observability (monitoring, alerts, DTA) | `policyChecker.enabled`, component `enabled` flags |
 | OTLP pipeline + RabbitMQ | `otel.enabled`, `rabbitmq.enabled` |
 
 Re-enable checklist: `docker-bake.hcl`, `.ocm/component-constructor.yaml`, `build-and-load-images.sh`, `shell/nginx.conf`, `shell/public/luigi-config.js`, `values.yaml`.
 
-> `cognee-eval` is **enabled by default** (`cogneeEval.enabled: true`). The Compliance Advisor depends on it for EU AI Act Q&A grounding. Document-indexing is also always enabled — the ai-test-bed disables only its own MFE, not the indexing backend it uses.
+> `cognee-eval` is **enabled by default** (`cogneeEval.enabled: true`). The Compliance Advisor depends on it for EU AI Act Q&A grounding. Document-indexing is also always enabled.
 
 ### 7.6 Environment variables
 
