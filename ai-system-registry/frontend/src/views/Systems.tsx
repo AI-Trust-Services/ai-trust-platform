@@ -74,8 +74,8 @@ const RISK_OPTIONS: { label: string; value: string }[] = [
   { label: "Pending", value: "pending" },
   { label: "Prohibited practice", value: "prohibited" },
   { label: "High risk", value: "high" },
-  { label: "Transparency Obligations", value: "limited" },
-  { label: "Minimal or No Risk", value: "minimal" },
+  { label: "Transparency Obligations", value: "transparency" },
+  { label: "Minimal or No Risk", value: "minimal_no" },
 ];
 const ROLE_OPTIONS: { label: string; value: string }[] = [
   { label: "Pending", value: "pending" },
@@ -321,7 +321,7 @@ export default function Systems() {
                 return (
                   <TableRow key={s.id} onClick={() => navigate(`/systems/${s.id}`)} className="cursor-pointer">
                     <TableCell>
-                      <div className="font-medium underline underline-offset-2">{s.name}</div>
+                      <div className="max-w-[220px] truncate font-medium underline underline-offset-2" title={s.name}>{s.name}</div>
                       <div className="text-xs text-muted-foreground">{s.id} · v{s.version}</div>
                     </TableCell>
                     <TableCell>

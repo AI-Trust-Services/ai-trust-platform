@@ -352,6 +352,35 @@ def _needs_attention(
     return answer is None or (isinstance(answer, str) and not answer.strip())
 
 
+def _has_confirmable_answer(answer: str | None) -> bool:
+    """True when ``answer`` is a real, actionable answer the owner chose.
+
+    Sentinel values produced by the AI pipeline when it found no evidence
+    (``NOT_ENOUGH_INFORMATION``) or conflicting evidence (``CONFLICT``) are not
+    real answers. ``NOT_APPLICABLE`` is treated differently per question type:
+    - PREDEFINED scalar: hidden from the radio list, so it means "AI couldn't
+      determine an answer" — blocked as a sentinel.
+    - MULTISELECT array: a visible "none of the above" checkbox — allowed.
+    Covers both the PREDEFINED/DESCRIPTIVE scalar form and the MULTISELECT
+    JSON-array form."""
+    _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+    _ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+    if not answer or not answer.strip():
+        return False
+    s = answer.strip()
+    if s in _SCALAR_SENTINELS:
+        return False
+    # MULTISELECT JSON array: needs at least one trimmed, non-empty, non-sentinel entry.
+    # NOT_APPLICABLE is a valid "none of the above" selection in array context.
+    if s.startswith("["):
+        try:
+            items = [v for v in json.loads(s) if isinstance(v, str)]
+            return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
+        except (ValueError, TypeError):
+            return False  # unparseable array → no real answer
+    return True
+
+
 def _norm_answer(val: str | None) -> str:
     """Canonicalize an answer for change-detection. MULTISELECT answers are JSON
     arrays, so compare them as sets (order-insensitive) and collapse "[]"/blank
@@ -1275,6 +1304,8 @@ async def confirm_question(
             _read_answer(row, _answer_store(row), question_key) or ""
         )
         current = current.strip()
+        if not _has_confirmable_answer(current):
+            raise HTTPException(422, "A valid answer is required before confirming")
         changed = _changed_from_ai(state, current)
         # NOTE (binary vs multi-option): the gate only fires when the answer differs
         # from the AI original (`_changed_from_ai`). On a binary YES/NO question the
