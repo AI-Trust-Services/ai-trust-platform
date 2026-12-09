@@ -5,9 +5,7 @@
 1. [System overview](#1-system-overview)
 2. [Current architecture (as built)](#2-current-architecture-as-built)
 3. [Architecture audit](#3-architecture-audit)
-4. [Good practice from cognee and its ecosystem](#4-good-practice-from-cognee-and-its-ecosystem)
-5. [Accuracy: how to evaluate and test the brain](#5-accuracy-how-to-evaluate-and-test-the-brain)
-6. [Open-source reference catalogue](#6-open-source-reference-catalogue)
+4. [Accuracy: how to evaluate and test the brain](#4-accuracy-how-to-evaluate-and-test-the-brain)
 
 ---
 
@@ -22,13 +20,26 @@ Despite the "knowledge graph" name, a question is answered by **chunk retrieval 
 - **cognee**: open-source AI-memory engine. It ingests data into a knowledge graph, a vector index and a relational metadata store, and answers through several search types.
 - **Ladybug / Kuzu / LanceDB**: cognee's embedded graph database (Ladybug is cognee's fork of the archived Kuzu) and embedded vector database.
 
+### 1.2 Cognee Ecosystem References
+
+Maturity signals were read on 2026-12-07. Star counts are approximate snapshots. Licence notes are factual and not legal advice; confirm them with Legal before reuse.
+
+| Project | Signal | Use here |
+|---|---|---|
+| [cognee](https://github.com/topoteretes/cognee) ([docs](https://docs.cognee.ai)) | v1.6.12, 2026-12-04 | upstream; snapshot-reader pattern; release notes |
+| cognee eval framework / [`evals/`](https://github.com/topoteretes/cognee/blob/main/evals/README.md) | in core | stage design, score + reason per item; avoid its unseeded CI and silent drops |
+| [superlinked/sie `sie_cognee`](https://github.com/superlinked/sie/blob/main/integrations/sie_cognee/README.md) | ~3.6k★ | CHUNKS-only retrieval; refuse mismatched embedder → parity guard |
+| [cognee-mcp](https://github.com/topoteretes/cognee/tree/main/cognee-mcp) | in core | real-store recall tests |
+| [cognee-integrations](https://github.com/topoteretes/cognee-integrations) · [cognee-community](https://github.com/topoteretes/cognee-community) | ~113★ each | integration and adapter landscape; outside core release testing |
+| [traceAI `traceai-cognee`](https://github.com/future-agi/traceAI) | ~270★ | cognee native OTel spans |
+
 ---
 
 ## 2. Current architecture (as built)
 
 > **Key points.** The lab is the only writer; the platform is a read-only reader. The hand-off is an archive inside a busybox image, identified by a date tag and resolved to a digest at deploy time. Serving bypasses cognee's own retrieval and reads LanceDB directly. Nothing in the artifact describes how it was built.
 
-### 2.2 System context
+### 2.1 System context
 
 ```mermaid
 flowchart LR
@@ -57,7 +68,7 @@ flowchart LR
 - Single runtime consumer: the advisor's `search_eu_ai_act` tool (`ai-system-registry/backend/app/advisor/agent.py:8-9, 55-56, 294-300, 385-418` on `origin/main`). The AI test bed's "cognee" source is a Postgres JSONB stub that does not call cognee-eval (`ai-test-bed/CLAUDE.md`).
 - Browser and API access go through the shell nginx: `/api/cognee/` → `cognee-eval-backend:8014`, resolved per request, `proxy_read_timeout 600s` (`shell/nginx.conf:213-228`).
 
-### 2.3 Build side (ai-test-lab)
+### 2.2 Build side (ai-test-lab)
 
 **How the corpus becomes cognee data**
 - **One provision = one document**: an article, annex, recital or GPAI section (`lab: rag-service/app/ingest/ingest_from_files.py:386-548`).
@@ -84,7 +95,7 @@ flowchart LR
 | Corpus version | `02024R1689-20260727` with an Official Journal SHA-256 (deterministic SQLite layer with `provision_id`s such as `article_26_5`, no cognee calls) | `lab: rag-service/app/legal/corpus_parser.py:42-49` |
 | Platform dataset | `eu_ai_act_v1`, used only by the platform's own build/test mode | `cognee-eval/backend/app/cognee_client.py:17, 297-308` |
 
-### 2.5 Serving side (ai-trust-platform)
+### 2.3 Serving side (ai-trust-platform)
 
 ```mermaid
 flowchart TB
@@ -136,7 +147,7 @@ flowchart TB
 | `COGNEE_READONLY` in the Secret | `true` (`:205`) | not set | `false` (`:131`), overridden to `true` by the Deployment |
 | Resulting workload | Blank tag → StatefulSet **with** `COGNEE_READONLY=true` → empty graph, `/health` 503, ingest unmounted: neither serving nor writable | read-only Deployment | read-only Deployment |
 
-### 2.6 Runtime path: how a question is answered
+### 2.4 Runtime path: how a question is answered
 
 **Advisor level** (two LLM hops per Act question)
 
@@ -192,19 +203,7 @@ sequenceDiagram
 - The advisor's own LLM is resolved **per turn**, and since #442 may be a tenant-configured provider (`agent.py:176-193`). The #442 commit states "cognee-eval stays on the default", so the inner answer always comes from Thalamus.
 - The evidence payload is `{text, node_id (LanceDB row id), score (_distance)}`, with no provision identifier.
 
-**Which cognee APIs each repo actually calls**
-
-| API | ai-trust-platform (cognee-eval) | ai-test-lab |
-|---|---|---|
-| `remember` | library `cognee.remember()` (build mode and feedback only, `cognee_client.py:103, 308`) | HTTP `POST /api/v1/remember` |
-| `add`, `cognify`, `memify`, `prune` | not called | not called |
-| `recall` | **not used** | HTTP `/api/v1/recall` with `onlyContext` |
-| `search` | `GRAPH_COMPLETION`, only for `/graph/stats` and `/graph/entities` (`cognee_client.py:228-252`) | HTTP `/api/v1/search` with `CHUNKS` (returns `document_name`, `chunk_index`) |
-| `datasets` | `cognee.datasets().list_datasets()` | `GET /api/v1/datasets` |
-| Configuration | `set_llm_config`, `set_embedding_config`, litellm globals (`cognee_client.py:44-90`) | server environment |
-| Ontology, `DataPoint` models, custom tasks, chunker | none | none |
-
-### 2.7 Data stores and graph shape
+### 2.5 Data stores and graph shape
 
 ```mermaid
 flowchart LR
@@ -224,7 +223,7 @@ flowchart LR
 
 - The Kuzu file is chosen by **largest size** among `*/*.pkl`, `*/*.lbug` and a legacy flat file (`routers/graph.py:20-35`; `cognee_client.py:203-212`). `cognee-eval/CLAUDE.md` says "most recently written".
 - `/graph/raw` and `/graph/viz` load **all** nodes and edges per request (`routers/graph.py:64-144`). `/graph/stats` returns an LLM summary, not counts (`cognee_client.py:228-238`).
-- Graph contents (node, edge and chunk counts) have not been measured (Appendix D4).
+- Graph contents (node, edge and chunk counts) have not been measured.
 
 **Illustrative graph shape.** These are cognee default labels and are **not verified** against the snapshot; confirm with `GET /api/cognee/v1/graph/raw`.
 
@@ -238,25 +237,7 @@ flowchart LR
   CH -. "dates" .-> TS["Timestamp<br/>since 1.6.3"]
 ```
 
-> **The graph's most valuable near-term role is provenance, not retrieval.** The viz groups show that `DocumentChunk` and `TextDocument` are graph nodes (`routers/graph.py:133-139`). In cognee's default model each chunk links to its document, and the lab names documents by file stem (e.g. `article-26`). If the LanceDB row id equals the chunk node id (Appendix D2), every retrieved passage can be mapped to its provision **without any lab change**. That would unlock provision-level retrieval metrics and per-citation grounding.
-
-### 2.9 Observability, tests and accuracy measurement today
-
-- **No Langfuse or OTel in cognee-eval.** It writes JSON request logs with `duration_ms` and a correlation id (`main.py:60-91`), captures no tokens or cost, and ignores the `LANGFUSE_*` variables it receives.
-- **Advisor tracing is opt-in** (`ADVISOR_TRACING`) and records a span for the tool call; there are no scores.
-- **19 e2e tests mock every `cognee_client` function** (`cognee-eval/backend/tests/e2e/conftest.py`). The real `recall()`, `answer_question()`, `consistency_check()`, `/v1/graph/*` and read-only startup never run in CI.
-- `docs/tests.md:244-246` still says AI output evaluation is "To be refined".
-
-| Mechanism | Measures | Touches the serving path? | Gate | Results kept | Known defects |
-|---|---|---|---|---|---|
-| 339-scenario benchmark (`tests/langfuse_benchmark/benchmark.py`) | risk-tier accuracy and per-tier P/R/F1 | **No**: `/classify/evaluate` gets name and purpose only | no | Langfuse | cannot detect any cognee regression |
-| Lab judge loop, 40 questions (17 dev / 23 held-out; 15 marked `gold_reviewed`) | LLM-judge dimensions, accept rate, citation validity | No: the lab stack answers with up to 12 passages and a different prompt and retrieval API | no | JSONL in `/tmp/eval_runs`, which is ephemeral (`lab: judge_loop.py:904-908`) | the judge sees the answer's own passages and is the same model family as the answer model |
-| Lab `retrieval_recall` | intended: share of expected provisions retrieved | — | no | — | **Bug 1:** it reads `pe.get("provisions")`, but the loop emits `named_provisions`/`normalized`, so the score is always 0.0. Even fixed, it scores provisions *named in the question* (`lab: eval_metrics.py:161-177`; `judge_loop.py:587-593`) |
-| Lab advanced benchmark (100 held-out, 327 propositions) | answer modes, propositions, required articles | No | `gate_required` is echoed, never enforced | — | **Bug 2:** `expected_articles` is built from `allowed_instruments` ("Regulation (EU) 2024/1689"), so `required_articles` is never used (`lab: main.py:1828-1831`). `gold_status` is 97 `DRAFT` and 3 `PENDING_SOURCE_BOUNDARY_REVIEW` |
-| Lab revised candidates | 25 items with mandatory/conditional provisions and forbidden claims | — | — | — | all `review_status: pending` |
-| `cognee-eval` `evaluations` table | nothing; it is a Q&A log | Yes | no | ephemeral SQLite in read-only mode | no graph tag, model or latency |
-
-- No lab workflow runs pytest or evals; lab CI only builds and deploys.
+> **The graph's most valuable near-term role is provenance, not retrieval.** The viz groups show that `DocumentChunk` and `TextDocument` are graph nodes (`routers/graph.py:133-139`). In cognee's default model each chunk links to its document, and the lab names documents by file stem (e.g. `article-26`). If the LanceDB row id equals the chunk node id (unverified), every retrieved passage can be mapped to its provision **without any lab change**. That would unlock provision-level retrieval metrics and per-citation grounding.
 
 ---
 
@@ -347,74 +328,13 @@ flowchart LR
 
 ---
 
-## 4. Good practice from cognee and its ecosystem
-
-> **Key points.** cognee documents the snapshot-reader pattern used here, so keep it. Its eval framework is a good design reference but has no regression gate. Few credible third-party projects run cognee in production. The most transferable lessons are **refuse mismatched embedders** and **pin, then contract-test**. Independent studies put cognee's graph completion below plain RAG, which supports chunk retrieval as the measured baseline.
-
-### 4.1 cognee's own guidance versus this setup (analysis)
-
-| Practice (cognee docs, read 2026-12-07) | This setup | Verdict | Ref |
-|---|---|---|---|
-| One writer runs `remember()` and publishes a snapshot; many read-only readers pull it at startup; benchmark snapshot size because it drives cold start ([deployment options](https://docs.cognee.ai/how-to-guides/cognee-sdk/deployment/deployment-options.md)) | Lab writer, platform read-only Deployment | **Aligned** (no cold-start benchmark) | — |
-| Embedded Ladybug is rated "Production use: No": one writer, one machine, no replication, "not suitable for concurrent use" ([graph stores](https://docs.cognee.ai/setup-configuration/graph-stores)) | Read-only reader; the writer is offline | **Acceptable** under snapshots | — |
-| "Typical production shape": Postgres/RDS; pgvector, Qdrant, Pinecone or Chroma; Neo4j or the FalkorDB adapter | Not used | Not needed for a read-only static corpus | — |
-| The `postgres_demo` graph adapter is "Demo in core" | Lab Compose and the lab Helm branch use a Postgres graph | **Misaligned** for lab builds | — |
-| Pin cognee per environment, run migrations before deploying the writer, test restore on every release | Four versions in play, no restore test | **Misaligned** | — |
-| Rebuild collections when the embedding dimension, distance metric or metadata schema changes; set `EMBEDDING_DIMENSIONS` explicitly (a mismatch is fatal in the embedding worker since 1.6.8) | Three embedders; lab Helm sets no dimension | **Misaligned** | — |
-| `TELEMETRY_DISABLED`: any non-empty value disables telemetry (code-confirmed, also dlt telemetry since 1.6.8) | Unset | **Open** | — |
-| `COGNEE_READ_ONLY` appears only in a docs YAML example; no code reads it | The platform uses its own `COGNEE_READONLY` | **Do not rely on it** | — |
-| Native tracing (`COGNEE_TRACING_ENABLED`) and `LLM_CALL_CAPTURE_ENABLED` (model, stage, tokens, timing as JSONL) | None | **Candidate**: record build cost in the manifest; trace the writer | — |
-| Edge evidence / `include_references=True` (document title and URL since 1.6.8); `/api/v1/provenance` | Bypassed by direct LanceDB recall | Not currently used | — |
-| Eval framework: retrieval-context metrics separate from answer metrics; a score and a reason per item | None | **Borrow the design**, not the tooling | 5, 4.3 |
-
-### 4.3 How others use cognee — and what transfers
-
-[GitHub dependents](https://github.com/topoteretes/cognee/network/dependents) lists about 193 repositories, but only a handful of third-party ones are popular. Most integrations are maintained by the cognee team.
-
-| Project | Signal | Pattern | Lesson for us | Ref |
-|---|---|---|---|---|
-| [superlinked/sie `sie_cognee`](https://github.com/superlinked/sie/blob/main/integrations/sie_cognee/README.md) | ~3.6k★, active | Pins cognee 1.6.7; `SearchType.CHUNKS` **only** (rejects graph completion); SQLite + LanceDB + Ladybug; **refuses to reuse an index with a different embedding model/dimension pair** | The closest analogue to our serving path. Copy the refusal as our parity guard | — |
-| [cognee-mcp](https://github.com/topoteretes/cognee/tree/main/cognee-mcp) | in core repo | `remember`/`recall`/`forget`; direct, API and cloud modes; client/server test suite covering recall | Test recall end to end against a real store, not mocks | T2 |
-| [cognee-integrations](https://github.com/topoteretes/cognee-integrations) | ~113★ | LangGraph, CrewAI, Google ADK, Strands, n8n, Dify ("tested with cognee 1.6.1"), Mastra and others; "CI currently only runs import smoke tests" | Integrations are not a quality signal; we must test our own path | — |
-| [cognee-community](https://github.com/topoteretes/cognee-community) | ~113★ | Graph and vector adapters (Qdrant, Milvus, Memgraph, FalkorDB, …) "outside core's release testing" | Prefer core-tested adapters if we ever graduate | — |
-| [LlamaIndex `llama-index-graph-rag-cognee`](https://github.com/run-llama/llama_index) | inside a ~53k★ repo | add → cognify → search; uses `INSIGHTS`, which no longer exists in `SearchType` | Integration drift is real: **pin, then contract-test** | — |
-| [future-agi/traceAI `traceai-cognee`](https://github.com/future-agi/traceAI) | ~270★ | Exports cognee's native OTel spans (`COGNEE_TRACING_ENABLED=true`) | An option for tracing the writer and cognee-library paths | — |
-| [NousResearch/hermes-agent cognee plugin](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/cognee.yaml) | large repo; community-tier plugin | Pins cognee 1.6.6; states "cognee sends anonymous telemetry unless TELEMETRY_DISABLED=1" | Disclose and disable telemetry | — |
-
-**cognee's own eval framework** ([docs](https://docs.cognee.ai/integrations/eval-framework.md); code in `cognee/eval_framework`; results in [`evals/`](https://github.com/topoteretes/cognee/blob/main/evals/README.md))
-
-- **Design worth borrowing:**
-  - four stages: corpus builder → answer generation → evaluation → dashboard;
-  - "build once, answer many";
-  - correctness/EM/F1 kept separate from context metrics (`contextual_relevancy`, `context_coverage`);
-  - a score and a reason per item;
-  - mean plus a 95 % bootstrap CI over 10,000 resamples.
-- **Pitfalls not to copy:**
-  - The bootstrap is **unseeded**, so CI bounds differ between runs.
-  - A metric that still fails after 5 retries becomes `None` and is **silently dropped**.
-  - The configured judge (`gpt-4o-mini`) reaches only the correctness metric; the context metrics fall back to DeepEval's own default model.
-  - The LoCoMo workflow states "This is an output check, not an accuracy threshold" and "There is no accuracy gate" ([workflow](https://github.com/topoteretes/cognee/blob/v1.6.12/.github/workflows/locomo_eval.yml)).
-  - Vendor numbers (LoCoMo about 91 %, BEAM 0.79) concern conversational memory and are not baselines for legal text.
-
-### 4.4 Independent evidence on cognee retrieval quality (analysis)
-
-| Study | Setting | Result | Caveat |
-|---|---|---|---|
-| [Wolff & Bennati, arXiv 2601.07978](https://arxiv.org/abs/2601.07978) (COMPSAC 2026) | LoCoMo, cognee on Qdrant + Neo4j | cognee 55.3 % ± 3.6 vs 77–81 % for mem0, plain RAG and full context; the gap is attributed to "retrieval incompleteness" | turn-by-turn ingestion may disadvantage cognee; version not stated |
-| [Owolabi, SocialMemBench, arXiv 2605.17789](https://arxiv.org/abs/2605.17789) (EACL 2027) | social memory | Mem0, LangMem, Graphiti and cognee all 0.12–0.18 vs 0.35 for uncompressed retrieval | different domain |
-| [Sheverev et al., arXiv 2607.16848](https://arxiv.org/abs/2607.16848) | cognee `GRAPH_COMPLETION` | Simple RAG beats cognee by +1.97 (95 % CI +1.29 to +2.65) | the authors propose a competing system |
-
-None of these studies uses legal text, and none is decisive for this corpus. Together they argue that **chunk retrieval should remain the measured baseline**, and that any graph-based mode must **win a paired A/B through our own harness** before it reaches production (stage S8). No independent comparison of cognee with LightRAG, HippoRAG or Microsoft GraphRAG was found.
-
----
-
-## 5. Accuracy: how to evaluate and test the brain
+## 4. Accuracy: how to evaluate and test the brain
 
 > **Key points.** Measure **what users hit**: the platform's serving path, per graph digest. Score retrieval deterministically wherever possible (provision ids recovered through the graph, ranx), judge answers with a calibrated model from a different family, compare candidates *paired* against the deployed baseline, and keep humans (Legal/Compliance) as the only source of legal truth.
 
-### 5.1 What accuracy means here
+### 4.1 What accuracy means here
 
-Decision of 2026-11-23: **retrieval plus grounded answers**. Graph-structure quality is out of scope while serving does not traverse the graph (Appendix E). Layer L0 is added in v2 because an artifact that breaks the contract makes every other number meaningless.
+Decision of 2026-11-23: **retrieval plus grounded answers**. Graph-structure quality is out of scope while serving does not traverse the graph. Layer L0 is added in v2 because an artifact that breaks the contract makes every other number meaningless.
 
 ```mermaid
 flowchart LR
@@ -435,7 +355,7 @@ flowchart LR
   M4 --> SC
 ```
 
-### 5.2 Test strategy: a test pyramid for the brain
+### 4.2 Test strategy: a test pyramid for the brain
 
 ```mermaid
 flowchart TB
@@ -463,7 +383,7 @@ Higher levels are fewer, slower, costlier and noisier; lower levels are more num
 
 **Cached query vectors (opinion)** make T4 free and offline: CI needs no Thalamus credentials, and the result is exactly reproducible. Re-embedding one canary question nightly and comparing it with its cached vector (cosine below 0.999 → alert) also detects a **silent embedder change behind the gateway**.
 
-### 5.4 Gold set
+### 4.3 Gold set
 
 **Item schema** (JSONL, versioned in this repo)
 
@@ -498,7 +418,7 @@ Higher levels are fewer, slower, costlier and noisier; lower levels are more num
 | `lab: rag-service/app/eval/questions.json` | 40 (17 dev / 23 held-out) | 15 `gold_reviewed`; no review lifecycle | expected articles, keywords, gold summary |
 | `lab: …/questions_revised.json` | 25 (17 / 8) | all `review_status: pending` | best structured seed: mandatory/conditional provisions, forbidden claims |
 | `lab: …/benchmarks/eu_ai_act_advanced_v1` | 100, all held-out; 327 propositions | `gold_status` 97 `DRAFT` / 3 `PENDING_SOURCE_BOUNDARY_REVIEW` | `required_articles`, propositions, forbidden conclusions; suites A/B/C |
-| *External candidate:* [EU AI Act benchmark 2026](https://arxiv.org/abs/2611.04546) ([repo](https://github.com/regenold-GmbH/eu-ai-act-benchmark-2026)) | 110 expert-curated | code and annotations Apache-2.0 per the repo; scope as of 2026-05-01; **no unanswerable items** | an external held-out set after a licence check with Legal (D16) |
+| *External candidate:* [EU AI Act benchmark 2026](https://arxiv.org/abs/2611.04546) ([repo](https://github.com/regenold-GmbH/eu-ai-act-benchmark-2026)) | 110 expert-curated | code and annotations Apache-2.0 per the repo; scope as of 2026-05-01; **no unanswerable items** | an external held-out set after a licence check with Legal |
 
 **Rules (opinion)**
 - **At least 15 % out-of-scope, near-miss and false-premise items.** Without them neither abstention nor `knowledge_gap` can be evaluated; Magesh et al. used 22 false-premise queries out of 202.
@@ -509,7 +429,7 @@ Higher levels are fewer, slower, costlier and noisier; lower levels are more num
 - **Verification** (`DRAFT → IN_REVIEW → HUMAN_VERIFIED`) is done by Legal or Compliance and recorded with role and date.
 - **Resolution (analysis):** a proportion near 0.8 has a 95 % half-width of about ±7.8 pp at N = 100, ±6.6 pp at N = 140 and ±3.9 pp at N = 400. With about 165 seed items, absolute numbers detect only coarse changes; paired comparison on the same items is tighter, and that is what the relative gate uses.
 
-### 5.5 LLM judge: design and calibration
+### 4.4 LLM judge: design and calibration
 
 - **A different model family** from the answer model (self-preference bias: [Panickssery et al.](https://arxiv.org/abs/2404.13076)). It must be available through Thalamus; choosing it is an open decision.
 - **Reference-guided and pointwise:** judge against the gold propositions with a **binary verdict per criterion**, as in the EU AI Act benchmark 2026 (3 runs at low temperature; a human agreed with 50 of 50 sampled verdicts). Reference guidance sharply reduces grading failures ([Zheng et al.](https://arxiv.org/abs/2306.05685)).
@@ -518,7 +438,7 @@ Higher levels are fewer, slower, costlier and noisier; lower levels are more num
 - **Calibration:** collect at least 50, ideally several hundred, Legal-verified verdicts. Report the agreement (Cohen's κ) and correct the judge's bias with prediction-powered inference, as in [ARES](https://github.com/stanford-futuredata/ARES). Until then judge metrics are **advisory**.
 - **Pin and record** the judge model id, prompt SHA-256 and number of repeats in every scorecard.
 
-### 5.8 Where things live and which tools
+### 4.5 Where things live and which tools
 
 ```text
 tests/cognee_benchmark/
@@ -545,66 +465,3 @@ cognee-eval/backend/tests/fixtures/mini_snapshot/   # T2
   - A thin **stats module** (scipy/statsmodels) for McNemar, the seeded bootstrap, clustered standard errors and the A/A floor.
   - **Avoid** SaaS-bound baselines (DeepEval with Confident AI) and source-available licences (Arize Phoenix, Elastic License 2.0) unless Legal clears them.
 - Langfuse naming (opinion): dataset `cognee-gold-v<N>`, experiment `cognee-<graph-tag>-<timestamp>`, one score per item per metric, and `LANGFUSE_TRACING_ENVIRONMENT` = the namespace.
-
----
-
-## 6. Open-source reference catalogue
-
-Maturity signals were read on 2026-12-07. Star counts are approximate snapshots. Licence notes are factual and not legal advice; confirm them with Legal before reuse.
-
-### 6.1 cognee ecosystem
-
-| Project | Signal | Use here | Ref |
-|---|---|---|---|
-| [cognee](https://github.com/topoteretes/cognee) ([docs](https://docs.cognee.ai)) | v1.6.12, 2026-12-04 | upstream; snapshot-reader pattern; release notes | 4.1, 4.2 |
-| cognee eval framework / [`evals/`](https://github.com/topoteretes/cognee/blob/main/evals/README.md) | in core | stage design, score + reason per item; avoid its unseeded CI and silent drops | 4.3, 6 |
-| [superlinked/sie `sie_cognee`](https://github.com/superlinked/sie/blob/main/integrations/sie_cognee/README.md) | ~3.6k★ | CHUNKS-only retrieval; refuse mismatched embedder → parity guard | 4.3, H9 |
-| [cognee-mcp](https://github.com/topoteretes/cognee/tree/main/cognee-mcp) | in core | real-store recall tests | 4.3 |
-| [cognee-integrations](https://github.com/topoteretes/cognee-integrations) · [cognee-community](https://github.com/topoteretes/cognee-community) | ~113★ each | integration and adapter landscape; outside core release testing | 4.3, 7.5 |
-| [traceAI `traceai-cognee`](https://github.com/future-agi/traceAI) | ~270★ | cognee native OTel spans | 4.3 |
-
-### 6.2 RAG and LLM evaluation frameworks
-
-| Project | Licence · signal | Borrow for us | Ref |
-|---|---|---|---|
-| [Langfuse](https://github.com/langfuse/langfuse) + [experiment-action](https://github.com/langfuse/experiment-action) | MIT (except `ee`) · ~38k★ | versioned datasets, `RegressionError` CI gate, PR comment, approved baseline | 6.8 |
-| [RAGAS](https://github.com/explodinggradients/ragas) | Apache-2.0 · ~16.6k★ · EACL 2024 demo | faithfulness, noise sensitivity, ID-based context precision once provision ids exist | 6.3 |
-| [RAGChecker](https://github.com/amazon-science/RAGChecker) | Apache-2.0 · NeurIPS 2024 D&B | claim recall, retriever claim recall, self-knowledge; matches our propositions | 6.3 |
-| [ARES](https://github.com/stanford-futuredata/ARES) | Apache-2.0 · NAACL 2024 | prediction-powered inference to correct judge bias with ≥ 50 human labels | 6.5 |
-| [DeepEval](https://github.com/confident-ai/deepeval) | Apache-2.0 · ~19.9k★ | GEval-style rubric for forbidden conclusions; flaky-marking idea; avoid the SaaS baseline | 6.8 |
-| [TruLens](https://github.com/truera/trulens) | MIT · ~3.7k★ | RAG triad for gold-free monitoring | 6.9 |
-| [MLflow GenAI scorers](https://mlflow.org/docs/latest/genai/eval-monitor/scorers/llm-judge/predefined/) | Apache-2.0 · ~29k★ | `expected_facts` ↔ propositions; retrieval sufficiency separates retrieval from generation errors | 6.3 |
-| [promptfoo](https://github.com/promptfoo/promptfoo) + [action](https://github.com/promptfoo/promptfoo-action) | MIT · ~28k★ | `repeat` / min-pass for nondeterminism; pass-rate gate | 6.7 |
-| [Giskard](https://github.com/Giskard-AI/giskard-oss) | Apache-2.0 · ~6k★ (RAGET v2 unmaintained) | question-type taxonomy for growing the gold set | 6.4 |
-| [Arize Phoenix](https://github.com/Arize-ai/phoenix) | **Elastic License 2.0** · ~12.6k★ | little; licence review needed | — |
-
-### 6.4 Legal and EU AI Act benchmarks and projects
-
-| Project | Signal | Borrow for us |
-|---|---|---|
-| [EU AI Act benchmark 2026](https://github.com/regenold-GmbH/eu-ai-act-benchmark-2026) ([paper](https://arxiv.org/abs/2611.04546)) | Apache-2.0 code and annotations · new, 0★ | Article/Annex reference normaliser (loose and strict); binary per-criterion judge × 3; possible external held-out set (licence check first) |
-| [LegalBench-RAG](https://github.com/ZeroEntropy-AI/legalbenchrag) ([paper](https://arxiv.org/abs/2408.10343)) | MIT | **character-span ground truth**, chunking-independent retrieval scoring |
-| [Magesh et al., legal research tool hallucinations](https://arxiv.org/abs/2405.20362) | Stanford RegLab; J. Empirical Legal Studies 2025 | correctness × groundedness labels; report *misgrounded* and *incomplete* separately; false-premise items |
-| [Legal RAG Bench](https://arxiv.org/abs/2603.01710) | CC BY 4.0 | "retrieval sets the ceiling"; attribute each error to retrieval or generation; build × LLM factorial design |
-| [RTR `aia-rag`](https://github.com/rtr-ai/aia-rag) ([method](https://www.rtr.at/rtr/service/ki-servicestelle/chat/technical-documentation.en.html)) | Austrian regulator · Apache-2.0 | hidden half of the question pool; four-class contradiction scheme |
-| [LegalBench](https://github.com/HazyResearch/legalbench) · [LexGLUE](https://github.com/coastalcph/lex-glue) · [CUAD](https://arxiv.org/abs/2103.06268) | established | low direct relevance (classification and contract tasks) |
-
-### 6.5 GraphRAG systems and their evaluation
-
-| Project | Signal | Borrow for us |
-|---|---|---|
-| [Microsoft GraphRAG](https://github.com/microsoft/graphrag) + [BenchmarkQED](https://github.com/microsoft/benchmark-qed) | MIT · ~37k★ (maintenance mode) | local, multi-hop and global query tags reported separately; assertion-based scoring |
-| [GraphRAG-Bench (Xiang et al.)](https://github.com/GraphRAG-Bench/GraphRAG-Benchmark) ([paper](https://arxiv.org/abs/2506.05690)) | MIT | GraphRAG "frequently underperforms vanilla RAG", so keep a chunk-RAG control in every scorecard |
-| [GraphRAG-Bench (Xiao et al.)](https://github.com/jeremycp3/GraphRAG-Bench) | research | flag answers that are right but rest on the wrong provision chain |
-| [LightRAG](https://github.com/HKUDS/LightRAG) · [HippoRAG](https://github.com/OSU-NLP-Group/HippoRAG) | MIT · ~41k★ / ~4.2k★ | separate retrieval and QA evaluation scripts; beware pairwise win rates |
-| [Zeng et al., unbiased GraphRAG evaluation](https://arxiv.org/abs/2506.06331) | research | order-swapped judging, length alignment, repeated trials |
-
-### 6.6 Statistics and judge reliability
-
-| Source | Borrow for us |
-|---|---|
-| [Miller, "Adding Error Bars to Evals" (2024)](https://arxiv.org/abs/2411.00640) | clustered standard errors, paired differences, power analysis |
-| [Zheng et al., "Judging LLM-as-a-Judge" (NeurIPS 2023 D&B)](https://arxiv.org/abs/2306.05685) | position, verbosity and self-enhancement bias; reference-guided judging |
-| [Panickssery et al. (2024)](https://arxiv.org/abs/2404.13076) | self-preference, so use a judge from a different family |
-| [Dietterich (1998)](https://mlanthology.org/neco/1998/dietterich1998neco-approximate/) · [Dror et al. (ACL 2018)](https://aclanthology.org/P18-1128/) | McNemar for single-run comparisons; choosing significance tests |
-| [SQuAD 2.0](https://arxiv.org/abs/1806.03822) · [Kamath et al. (ACL 2020)](https://aclanthology.org/2020.acl-main.503/) · [Geifman & El-Yaniv](https://arxiv.org/abs/1705.08500) · [Wen et al. (TACL 2025)](https://aclanthology.org/2025.tacl-1.26/) · [AbstentionBench](https://github.com/facebookresearch/AbstentionBench) | unanswerable items, coverage-risk trade-off, abstention metrics |
