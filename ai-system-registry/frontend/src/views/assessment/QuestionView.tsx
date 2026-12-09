@@ -475,7 +475,7 @@ export default function QuestionView() {
     ? new Set(def.allowedAnswers.filter((opt) => opt !== "NOT_APPLICABLE"))
     : new Set();
   const _multiOptions: Set<string> = isMultiselect(def)
-    ? new Set(def.allowedAnswers.map((o) => o.value))
+    ? new Set(def.allowedAnswers.filter((o) => o.value !== "NOT_APPLICABLE").map((o) => o.value))
     : new Set();
   const _isRealVal = (v: string | undefined | null): boolean =>
     !!v && v !== "NOT_ENOUGH_INFORMATION" && v !== "CONFLICT";
