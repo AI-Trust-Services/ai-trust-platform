@@ -46,4 +46,3 @@ class ResolveResponse(BaseModel):
     risk: ResolvedLabel | None
     transparency: ResolvedLabel | None = None
     roles: list[ResolvedLabel] | None
-    hasIncompleteAnswers: bool

@@ -120,6 +120,12 @@ def test_answer_override_revives_skipped_high_risk_supported_operator():
         # so the re-eval loop never evaluates an IN-operator rule.
         "classifications": [
             {
+                "labelId": "PROHIBITED",
+                "result": False,
+                "confidence": 90.0,
+                "explanation": "",
+            },
+            {
                 "labelId": "PROVIDER",
                 "result": True,
                 "confidence": 90.0,
@@ -136,7 +142,17 @@ def test_answer_override_revives_skipped_high_risk_supported_operator():
     }
     overrides = LabelOverrides(answers={"High_Risk_1": ["MACHINERY"]})
 
-    resp = hierarchy_solver.solve(pipeline_result, overrides, None)
+    # Real questionnaire answers for the labels the pipeline already classified,
+    # so their re-eval stays definite (PROHIBITED→False, PROVIDER→True) instead of
+    # collapsing to "unknown". HIGH_RISK is revived purely by the override above.
+    questionnaire_result = {
+        "results": [
+            {"questionId": "Prohibited_1", "answer": [{"value": "NONE"}]},
+            {"questionId": "Role_4", "answer": [{"value": "YES"}]},
+        ]
+    }
+
+    resp = hierarchy_solver.solve(pipeline_result, overrides, questionnaire_result)
 
     assert resp.risk.label_id == "HIGH_RISK"
     assert resp.risk.result is True
@@ -257,6 +273,12 @@ def test_transparency_separate_from_risk_winner():
         "prompt_id": "risk_role_classification",
         "classifications": [
             {
+                "labelId": "PROHIBITED",
+                "result": False,
+                "confidence": 90.0,
+                "explanation": "",
+            },
+            {
                 "labelId": "HIGH_RISK",
                 "result": True,
                 "confidence": 85.0,
@@ -293,10 +315,9 @@ def test_transparency_separate_from_risk_winner():
 # Black-box contract: a risk label the pipeline could not evaluate — because a
 # question its rules reference had no answer — is ABSENT from ``classifications``
 # and listed under ``skipped_labels``. There is no "result: None" entry; the
-# label is simply not classified. With no overrides, solve() must then report
-# ``hasIncompleteAnswers=True`` and no risk winner — UNLESS PROHIBITED is
-# answered True, in which case the prohibited hit dominates the hierarchy
-# regardless of HIGH_RISK's state.
+# label is simply not classified. With no overrides, solve() must then return
+# ``risk=None`` — UNLESS PROHIBITED is answered True, in which case the
+# prohibited hit dominates the hierarchy regardless of HIGH_RISK's state.
 #
 # Fixtures carry only what solve() reads (classifications + skipped_labels);
 # role/transparency labels are irrelevant to these assertions and omitted.
@@ -323,7 +344,6 @@ def test_incomplete_when_no_risk_label_answered():
 
     resp = hierarchy_solver.solve(pipeline_result, None, None)
 
-    assert resp.hasIncompleteAnswers is True
     assert resp.risk is None
 
 
@@ -350,7 +370,6 @@ def test_incomplete_when_prohibited_unanswered():
 
     resp = hierarchy_solver.solve(pipeline_result, None, None)
 
-    assert resp.hasIncompleteAnswers is True
     assert resp.risk is None
 
 
@@ -377,7 +396,6 @@ def test_incomplete_when_prohibited_false_and_high_risk_unanswered():
 
     resp = hierarchy_solver.solve(pipeline_result, None, None)
 
-    assert resp.hasIncompleteAnswers is True
     assert resp.risk is None
 
 
@@ -405,7 +423,6 @@ def test_prohibited_wins_over_conflicting_high_risk():
 
     assert resp.risk.label_id == "PROHIBITED"
     assert resp.risk.result is True
-    assert resp.hasIncompleteAnswers is False
 
 
 def test_prohibited_wins_despite_unanswered_high_risk():
@@ -433,4 +450,3 @@ def test_prohibited_wins_despite_unanswered_high_risk():
 
     assert resp.risk.label_id == "PROHIBITED"
     assert resp.risk.result is True
-    assert resp.hasIncompleteAnswers is False

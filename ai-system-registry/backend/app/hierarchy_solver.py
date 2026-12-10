@@ -101,7 +101,7 @@ def _pipeline_label(c: dict) -> ResolvedLabel:
 def _user_label(
     label_id: str, result: bool | None, explanation: str | None = None
 ) -> ResolvedLabel | None:
-    if result is None: # Edge Case. If all rules are None, return None
+    if result is None:  # Edge Case. If all rules are None, return None
         return None
     else:
         return ResolvedLabel(
@@ -198,7 +198,9 @@ def solve(
             combined[lid] = _user_label(
                 lid, overrides.labels[lid], c.get("explanation")
             )
-        elif has_overrides and lid in answer_results: # in case overides changed the label
+        elif (
+            has_overrides and lid in answer_results
+        ):  # in case overides changed the label
             combined[lid] = _user_label(lid, answer_results[lid], c.get("explanation"))
         else:  # pipeline result unchanged
             combined[lid] = _pipeline_label(c)
@@ -211,9 +213,26 @@ def solve(
             overrides and lid in overrides.labels
         ):  # direct label override revives skipped
             combined[lid] = _user_label(lid, overrides.labels[lid])
-        elif has_overrides and answer_results.get(lid):  # answer override revives skipped
+        elif has_overrides and answer_results.get(
+            lid
+        ):  # answer override revives skipped
             combined[lid] = _user_label(lid, answer_results[lid])
         # else: stays out of combined — skipped and not revived
+
+    # this is a special case: pipeline doesnt give any answers
+    prohibited = combined.get("PROHIBITED")
+    high_risk = combined.get("HIGH_RISK")
+    is_indeterminate = (
+        # PROHIBITED unknown
+        prohibited is None
+        # PROHIBITED=False …
+        or (
+            prohibited is not None
+            and not prohibited.result
+            # … but HIGH_RISK unknown
+            and high_risk is None
+        )
+    )
 
     # Resolve risk winner.
     if overrides and overrides.risk_winner:
@@ -221,26 +240,9 @@ def solve(
         risk = _user_label(
             overrides.risk_winner, True, prior.explanation if prior else None
         )
+    elif is_indeterminate:
+        risk = None
     else:
-
-        # this is a special case: pipeline doesnt give any answers
-        prohibited = combined.get("PROHIBITED")
-        high_risk  = combined.get("HIGH_RISK")
-        is_indeterminate = (
-            # PROHIBITED unknown
-            prohibited is None
-            # PROHIBITED=False …                                       
-            or (prohibited is not None and not prohibited.result 
-            # … but HIGH_RISK unknown
-                and high_risk is None)                              
-        )
-        if is_indeterminate:
-            return ResolveResponse(
-                risk=None, 
-                roles=None, 
-                hasIncompleteAnswers=True
-            )
-
         winner_id = "MINIMAL"
         for label_id in _RISK_HIERARCHY[:-1]:
             if label_id in combined and combined[label_id].result:
@@ -255,13 +257,17 @@ def solve(
         if lbl.get("activate", False) and lbl["id"] in combined
     ]
 
+    # if pipeline does not have any answers for roles
+    if all(role is None for role in roles):
+        roles = None
+
     # Transparency: resolved independently of risk hierarchy, except PROHIBITED — suppressed there.
-    if risk.label_id == "PROHIBITED":
+    if risk is not None and risk.label_id == "PROHIBITED":
         transparency = None
     else:
         transparency = combined.get(_TRANSPARENCY_LABEL_ID)
 
-    return ResolveResponse(risk=risk, transparency=transparency, roles=roles, hasIncompleteAnswers=False)
+    return ResolveResponse(risk=risk, transparency=transparency, roles=roles)
 
 
 # ---------------------------------------------------------------------------
