@@ -10,7 +10,7 @@ experiment run, scored per risk tier).
    the same real-login flow `tests/e2e_system/` uses, no `X-Forwarded-*` bypass).
 2. **Batch-imports** `scenarios_import.json` (339 ground-truth scenarios) via
    `POST /api/registry/v1/intake/batch` — one multipart call. Requires
-   `ENABLE_BATCH_IMPORT=true` on the namespace (wired into `k8s/env/ai-trust-test/.env`;
+   `ENABLE_BATCH_IMPORT=true` on the namespace (wired into `k8s/env/ai-trust-dev/.env`;
    see the root `CLAUDE.md`). If the flag is off the endpoint 404s and the script aborts
    with a clear message.
 3. **Classifies** every scenario through `POST /api/registry/v1/classify/evaluate`
@@ -42,7 +42,7 @@ rather than crashing the ordinal/sklearn evaluators.
 
 Add the **`langfuse-test`** label to a PR (after `garden-deploy` has deployed the PR
 author's namespace). `.github/workflows/langfuse-benchmark.yml` runs this script against
-`https://<github-username>.ai-trust-test…` and comments the result on the PR.
+`https://<github-username>.ai-trust-dev…` and comments the result on the PR.
 
 ### Locally against kind (`:8080`)
 

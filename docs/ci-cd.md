@@ -5,7 +5,7 @@
 
 Every deploy is **namespace-scoped**: one workflow run builds and deploys exactly one namespace, and
 the cluster keeps one independent OCM + Flux CR set per namespace. In the diagram below, **`NS`** is
-that namespace — `ai-trust` on `ai-trust-main`, the developer/PR-author name on `ai-trust-test`.
+that namespace — `ai-trust` on `ai-trust-main`, the developer/PR-author name on `ai-trust-dev`.
 
 ```mermaid
 flowchart LR
@@ -136,10 +136,10 @@ flowchart TB
     linkStyle default stroke:#777982,stroke-width:1px
 ```
 
-**`ai-trust-test` — development.** One namespace per developer, named after the lowercased GitHub
+**`ai-trust-dev` — development.** One namespace per developer, named after the lowercased GitHub
 actor (or the explicit `namespace` workflow input). Deploys are on demand: adding the `garden-deploy`
 label to a PR builds that PR's branch and rolls it into the author's own namespace
-(`.github/workflows/pr-deployment-test.yml` pins `gardener_cluster: ai-trust-test`). Several
+(`.github/workflows/pr-deployment-test.yml` pins `gardener_cluster: ai-trust-dev`). Several
 developers therefore hold independent full-stack environments on the same shoot at the same time.
 
 ```mermaid
@@ -149,7 +149,7 @@ flowchart TB
         t_bob["garden-deploy label on PR 102<br/>namespace: bob"]
     end
 
-    subgraph cluster["🟪 Gardener shoot: ai-trust-test — development"]
+    subgraph cluster["🟪 Gardener shoot: ai-trust-dev — development"]
         subgraph ocmsys["namespace: ocm-system — shared OCM controller + Flux, one CR set per namespace"]
             crs_alice["ComponentVersion ai-trust-platform-alice<br/>Resource ai-trust-platform-chart-alice<br/>FluxDeployer + HelmRelease ai-trust-alice<br/>Secret ai-trust-flux-values-alice"]
             crs_bob["ComponentVersion ai-trust-platform-bob<br/>Resource ai-trust-platform-chart-bob<br/>FluxDeployer + HelmRelease ai-trust-bob<br/>Secret ai-trust-flux-values-bob"]
@@ -195,7 +195,7 @@ are prefixed per namespace, concurrent deployments can never resolve each other'
 A namespace must be provisioned once before its first deploy (cert, DNS, namespace-scoped CI RBAC):
 
 ```bash
-bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-test --namespace=<github-username>
+bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>
 ```
 
 Without it the deploy fails — the CI identity holds no rights in an unprovisioned namespace.
@@ -209,9 +209,9 @@ Without it the deploy fails — the CI identity holds no rights in an unprovisio
 | Event | Namespace | Images built | OCM published | Deploys to |
 |---|---|---|---|---|
 | Push to `main` | `ai-trust` | ✓ `ai-trust-main-<sha>` | ✓ `0.0.0-ai-trust-main-<sha>` | `ai-trust-main` / `ai-trust` (automatic) |
-| `garden-deploy` label on a PR | `<pr-author>` | ✓ `<pr-author>-<sha>` | ✓ `0.0.0-<pr-author>-<sha>` | `ai-trust-test` / `<pr-author>` |
-| `garden-reinstall` label on a PR | `<pr-author>` | ✓ `<pr-author>-<sha>` | ✓ `0.0.0-<pr-author>-<sha>` | `ai-trust-test` / `<pr-author>` — after a forced namespace wipe |
-| `workflow_dispatch` → `ai-trust-test` | input, else `github.actor` | ✓ `<ns>-<sha>` | ✓ `0.0.0-<ns>-<sha>` | `ai-trust-test` / `<ns>` |
+| `garden-deploy` label on a PR | `<pr-author>` | ✓ `<pr-author>-<sha>` | ✓ `0.0.0-<pr-author>-<sha>` | `ai-trust-dev` / `<pr-author>` |
+| `garden-reinstall` label on a PR | `<pr-author>` | ✓ `<pr-author>-<sha>` | ✓ `0.0.0-<pr-author>-<sha>` | `ai-trust-dev` / `<pr-author>` — after a forced namespace wipe |
+| `workflow_dispatch` → `ai-trust-dev` | input, else `github.actor` | ✓ `<ns>-<sha>` | ✓ `0.0.0-<ns>-<sha>` | `ai-trust-dev` / `<ns>` |
 | `workflow_dispatch` → `ai-trust-main` | `ai-trust` (forced) | ✓ `ai-trust-main-<sha>` | ✓ `0.0.0-ai-trust-main-<sha>` | `ai-trust-main` / `ai-trust` |
 
 The tag prefix for `ai-trust-main` is the **cluster** name, not its namespace (`ai-trust-main-<sha>`,
@@ -222,7 +222,7 @@ not `ai-trust-<sha>`) — otherwise it would collide with an `ai-trust` namespac
 ## PR deployment test — `garden-deploy` label
 
 `.github/workflows/pr-deployment-test.yml` builds a PR branch and deploys it to the PR author's
-namespace on `ai-trust-test`, so several PRs can be validated on the cluster concurrently. Adding the
+namespace on `ai-trust-dev`, so several PRs can be validated on the cluster concurrently. Adding the
 `garden-deploy` label triggers it (`on: pull_request [labeled]`).
 
 The entire pipeline runs as **one job** (`namespace-deployment-test`) whose steps chain the composite
@@ -281,10 +281,10 @@ yet is a no-op (first deploy).
 
 **RBAC prerequisite.** The CI service account cannot delete Pods/StatefulSets/ReplicaSets with the base
 `rbac.yaml`. `k8s/gardener_init/rbac-reinstall.yaml` grants exactly that per namespace, and
-`shoot-cluster-init.sh` applies it **only for the `ai-trust-test` cluster** (`ai-trust-main` keeps its
+`shoot-cluster-init.sh` applies it **only for the `ai-trust-dev` cluster** (`ai-trust-main` keeps its
 least-privilege RBAC). Namespaces initialised before this feature need a **one-time re-run**:
 ```bash
-bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-test --namespace=<github-username>
+bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>
 ```
 Otherwise the cleanup's `kubectl auth can-i` preflight fails the job immediately with that exact hint.
 
@@ -312,13 +312,13 @@ while each `ai-trust-env` is already isolated by its own namespace. Both are (re
 # Deploy main to ai-trust-main / namespace ai-trust (same as push to main)
 gh workflow run build-push-deploy.yml --repo AI-Trust-Services/ai-trust-platform --ref main
 
-# Deploy a feature branch to your own namespace on ai-trust-test
+# Deploy a feature branch to your own namespace on ai-trust-dev
 gh workflow run build-push-deploy.yml --repo AI-Trust-Services/ai-trust-platform \
-  --ref <branch> -f branch=<branch> -f gardener_cluster=ai-trust-test -f namespace=<github-username>
+  --ref <branch> -f branch=<branch> -f gardener_cluster=ai-trust-dev -f namespace=<github-username>
 
 # Same, letting the namespace default to the triggering user (github.actor, lowercased)
 gh workflow run build-push-deploy.yml --repo AI-Trust-Services/ai-trust-platform \
-  --ref <branch> -f branch=<branch> -f gardener_cluster=ai-trust-test
+  --ref <branch> -f branch=<branch> -f gardener_cluster=ai-trust-dev
 
 # Deploy a feature branch to ai-trust-main (namespace is always ai-trust there)
 gh workflow run build-push-deploy.yml --repo AI-Trust-Services/ai-trust-platform \
@@ -349,7 +349,7 @@ kubectl patch secret ai-trust-flux-values-<ns> -n ocm-system \
 
 ## Checking deploy status
 
-`<ns>` is `ai-trust` on `ai-trust-main`, the developer/PR-author name on `ai-trust-test`.
+`<ns>` is `ai-trust` on `ai-trust-main`, the developer/PR-author name on `ai-trust-dev`.
 
 ```bash
 # Every namespaced deployment on the cluster at a glance

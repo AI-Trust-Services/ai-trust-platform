@@ -16,9 +16,9 @@
 #   deployed on ai-trust-main) — the default when no --namespace flag is given.
 #   All 5 steps run identically for every namespace, ai-trust included — nothing
 #   is special-cased. Pass --namespace=<name> to additionally provision a
-#   developer/PR namespace on a shared cluster (e.g. ai-trust-test), derived
+#   developer/PR namespace on a shared cluster (e.g. ai-trust-dev), derived
 #   from the PR author, so it can coexist with others:
-#     bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-test --namespace=alice
+#     bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=alice
 #   Steps are idempotent — safe to re-run for a namespace that's already set up.
 #
 # Hostnames are read from k8s/gardener_init/env/<cluster-name>/.env. For any
@@ -171,7 +171,7 @@ fi
 
 # Merge this namespace's hostnames into whatever is already annotated instead of
 # overwriting, so multiple namespaces sharing this Traefik LB Service (e.g. the
-# ai-trust namespace plus several developer namespaces on ai-trust-test) keep
+# ai-trust namespace plus several developer namespaces on ai-trust-dev) keep
 # resolving after shoot-cluster-init.sh is (re-)run for any one of them.
 EXISTING_DNSNAMES=$(kubectl get svc traefik -n default \
   -o jsonpath='{.metadata.annotations.dns\.gardener\.cloud/dnsnames}' 2>/dev/null || true)
@@ -248,12 +248,12 @@ echo "==> [5/5] Applying RBAC (creates ${NAMESPACE} and ocm-system roles for CI)
 sed "s/\${NAMESPACE}/${NAMESPACE}/g" "$SCRIPT_DIR/rbac.yaml" | kubectl apply -f -
 
 # The `garden-reinstall` PR label force-deletes StatefulSets/ReplicaSets/Pods in the PR author's
-# namespace. Those extra rights are only granted on the ai-trust-test cluster - never ai-trust-main.
-if [[ "$CLUSTER_NAME" == "ai-trust-test" ]]; then
+# namespace. Those extra rights are only granted on the ai-trust-dev cluster - never ai-trust-main.
+if [[ "$CLUSTER_NAME" == "ai-trust-dev" ]]; then
   echo "    Applying reinstall RBAC (garden-reinstall label) for namespace ${NAMESPACE}"
   sed "s/\${NAMESPACE}/${NAMESPACE}/g" "$SCRIPT_DIR/rbac-reinstall.yaml" | kubectl apply -f -
 else
-  echo "    Skipping reinstall RBAC (only applied on ai-trust-test, this is '${CLUSTER_NAME}')"
+  echo "    Skipping reinstall RBAC (only applied on ai-trust-dev, this is '${CLUSTER_NAME}')"
 fi
 
 echo ""

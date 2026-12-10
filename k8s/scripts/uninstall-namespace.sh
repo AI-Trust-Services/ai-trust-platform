@@ -2,7 +2,7 @@
 # Forcefully empties a developer/PR namespace so a fresh deploy starts from a clean slate.
 #
 # Used by the `garden-reinstall` PR label (.github/workflows/pr-deployment-test.yml), which runs
-# this in the background while images build. Safe to run by hand against ai-trust-test too.
+# this in the background while images build. Safe to run by hand against ai-trust-dev too.
 #
 # usage: KUBECONFIG=<shoot kubeconfig> bash k8s/scripts/uninstall-namespace.sh <namespace>
 #        DRY_RUN=1 bash k8s/scripts/uninstall-namespace.sh <namespace>   # print commands only
@@ -85,7 +85,7 @@ if [[ "$DRY_RUN" != "1" ]]; then
   if ((${#missing[@]} > 0)); then
     printf '  missing permission: %s\n' "${missing[@]}" >&2
     die "CI service account lacks rights needed for a reinstall. Re-run
-       bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-test --namespace=${NS}
+       bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=${NS}
        (as a cluster admin) to pick up k8s/gardener_init/rbac-reinstall.yaml."
   fi
 fi

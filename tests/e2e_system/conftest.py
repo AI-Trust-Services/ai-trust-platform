@@ -1,6 +1,6 @@
 """E2E System test infrastructure.
 
-Runs black-box against a live platform (kind, ai-trust-test, or ai-trust-main) through the
+Runs black-box against a live platform (kind, ai-trust-dev, or ai-trust-main) through the
 single entry point (oauth2-proxy on APP_URL). Unlike tests/integration, this suite:
 
 - goes through the shell proxy on :8080 (``/api/<svc>/v1/...``), never backend ports;

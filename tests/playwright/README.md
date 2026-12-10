@@ -56,7 +56,7 @@ npx playwright test
 ### Against a deployed Gardener namespace
 
 ```bash
-APP_URL=https://<namespace>.ai-trust-test.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu \
+APP_URL=https://<namespace>.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu \
 APP_ADMIN_USERNAME=admin \
 APP_ADMIN_PASSWORD=<secret> \
 npx playwright test
@@ -85,8 +85,8 @@ npx playwright show-report        # open the HTML report after a run
 [`.github/workflows/playwright-frontend-tests.yml`](../../.github/workflows/playwright-frontend-tests.yml)
 runs this suite against the just-deployed namespace, triggered (like `integration-tests.yml` and
 `e2e-system-tests.yml`) by `workflow_run` after a successful `PR Deployment Test` (the PR author's
-namespace on `ai-trust-test`) or `Deployment Workflow` (push to main → `ai-trust-main`), or manually via
+namespace on `ai-trust-dev`) or `Deployment Workflow` (push to main → `ai-trust-main`), or manually via
 **Run workflow** (`workflow_dispatch`). The result is the `playwright-tests` commit status on the PR /
 main commit. For PRs, add the `garden-deploy` label and initialise the namespace once with
-`shoot-cluster-init.sh ai-trust-test --namespace=<github-username>`.
+`shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>`.
 The HTML report and `test-results/` (traces, failure screenshots, videos) are uploaded as artifacts.
