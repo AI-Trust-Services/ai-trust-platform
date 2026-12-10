@@ -197,7 +197,8 @@ def classify(client: httpx.Client, name: str, intended_purpose: str) -> str:
         "classify() previously called /classify/evaluate which was removed in issue #492 "
         "(dead-code cleanup). The benchmark needs to be rewritten to use the new "
         "assessment pipeline flow (open → prefill → resolve). "
-        "Until then the langfuse-test workflow will not produce valid results."
+        "Tracked in issue #557. Until then the langfuse-test workflow will not produce "
+        "valid results."
     )
 
 

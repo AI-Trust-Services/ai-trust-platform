@@ -87,7 +87,7 @@ See [docs/architecture.md](docs/architecture.md) for the full component map, Gen
 | Platform administration (SMTP, branding, BYO-LLM) | ✅ Enabled |
 | GenAI observability (monitoring, alerts, Decision Trace Analyzer) | 🔧 Implemented, config-toggle to enable |
 | OTLP ingestion pipeline (otel-collector, RabbitMQ) | 🔧 Implemented, config-toggle to enable |
-| AI test bed (EU AI Act classification test harness) | 🔧 Implemented, config-toggle to enable |
+| AI test bed (EU AI Act classification test harness) | ❌ Removed (issue #492) |
 
 ---
 

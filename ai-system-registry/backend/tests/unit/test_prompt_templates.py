@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.llm.templates import (  # noqa: E402  (import after sys.path patch above)
+from app.llm.templates import (
     PromptTemplateError,
     load_template,
     render_template,
