@@ -7,14 +7,10 @@ in-process fastembed (local ONNX, no network).
 """
 
 import os
-from pathlib import Path
 
 import httpx
 import litellm
 import cognee
-from cognee.modules.search.types.SearchType import SearchType
-
-_DATASET = "eu_ai_act_v1"
 
 _THALAMUS_BASE_URL = os.environ.get("THALAMUS_BASE_URL", "")
 _THALAMUS_MODEL = os.environ.get(
@@ -88,39 +84,6 @@ def setup_cognee() -> None:
             "embedding_api_key": _THALAMUS_BEARER_TOKEN,
         }
     cognee.config.set_embedding_config(embedding_cfg)
-
-
-async def ingest_pdf(pdf_path: str) -> dict:
-    """Ingest the EU AI Act PDF into Cognee.
-
-    Runs the full pipeline: text extraction → chunking → embedding →
-    entity extraction → Kuzu graph build.
-    """
-    path = Path(pdf_path)
-    if not path.exists():
-        raise FileNotFoundError(f"PDF not found: {pdf_path}")
-
-    await cognee.remember(str(path), dataset_name=_DATASET)
-    return {"dataset": _DATASET, "source": str(path)}
-
-
-async def get_ingest_status() -> dict:
-    """Return ingestion status from Cognee's internal dataset registry."""
-    try:
-        # cognee.datasets() returns a lazy object; call .list_datasets() to get ORM rows
-        dataset_list = await cognee.datasets().list_datasets()
-        dataset_list = dataset_list if dataset_list else []
-        match = next(
-            (d for d in dataset_list if getattr(d, "name", None) == _DATASET),
-            None,
-        )
-        return {
-            "dataset": _DATASET,
-            "ingested": match is not None,
-            "all_datasets": [getattr(d, "name", str(d)) for d in dataset_list],
-        }
-    except Exception as e:  # noqa: BLE001
-        return {"dataset": _DATASET, "ingested": False, "error": str(e)}
 
 
 async def recall(query: str, top_k: int = 10) -> list[dict]:
@@ -225,33 +188,6 @@ def consistency_check() -> tuple[bool, str]:
     return True, f"graph ok ({count} nodes)"
 
 
-async def get_graph_stats() -> dict:
-    """Return a high-level summary of the knowledge graph."""
-    results = await cognee.search(
-        "List all entity types and relationship types in the knowledge graph",
-        SearchType.GRAPH_COMPLETION,
-    )
-    summaries = []
-    for r in results or []:
-        text = getattr(r, "answer", None) or getattr(r, "text", None) or str(r)
-        summaries.append(text)
-    return {"summary": summaries}
-
-
-async def search_entities(
-    entity_type: str | None = None, limit: int = 50
-) -> list[dict]:
-    """Return entities from the graph, optionally filtered by type."""
-    query = f"List {entity_type} entities" if entity_type else "List all entities"
-    results = await cognee.search(query, SearchType.GRAPH_COMPLETION)
-    out = []
-    for r in (results or [])[:limit]:
-        text = getattr(r, "answer", None) or getattr(r, "text", None) or str(r)
-        node_id = str(getattr(r, "id", getattr(r, "node_id", "")))
-        out.append({"text": text, "node_id": node_id})
-    return out
-
-
 async def answer_question(question: str, passages: list[dict]) -> str:
     """Generate a grounded answer via the AI gateway."""
     if _STUB_MODE:
@@ -292,17 +228,3 @@ async def answer_question(question: str, passages: list[dict]) -> str:
         choices[0].get("message", {}).get("content")
         or "The model returned an empty answer."
     )
-
-
-async def ingest_feedback(feedback_id: str, text: str, node_ids: list[str]) -> None:
-    """Merge approved feedback into the main knowledge graph.
-
-    Ingested into the same dataset as the source document so cognify() links
-    the feedback's entities into the existing graph (true enrichment), keeping
-    a single graph/.pkl for read-only snapshots. The [FEEDBACK:id] prefix
-    preserves provenance within the one graph.
-    """
-    tagged = (
-        f"[FEEDBACK:{feedback_id}] {text}\nLinked provisions: {', '.join(node_ids)}"
-    )
-    await cognee.remember(tagged, dataset_name=_DATASET)
