@@ -1,5 +1,5 @@
-"""External read API — a bearer-token-guarded, read-only surface for an
-off-platform consumer (e.g. an extracted AI Test Bed repo).
+"""External read API — a bearer-token-guarded, read-only surface for
+off-platform consumers.
 
 Mounted at ``/v1/external``. Three capabilities:
   - GET  /external/systems[/{id}]          — AI system registration info
@@ -79,8 +79,7 @@ class ExternalSystemResponse(BaseModel):
 
     Published: the descriptive registration fields, the questionnaire answers,
     the EU AI Act classifier flags + headline ``tier``, and ``git_repo_url`` —
-    i.e. the data an off-platform consumer (the AI Test Bed) needs to read or
-    re-run a classification.
+    i.e. the data an off-platform consumer needs to read or inspect a classification.
 
     Deliberately withheld (internal operator state, not part of the data
     contract): assignee/owner usernames and ``git`` *owners* (PII),

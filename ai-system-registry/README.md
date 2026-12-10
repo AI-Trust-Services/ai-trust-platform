@@ -37,13 +37,11 @@ make test         # all tests
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/v1/intake` | Register a new AI system (runs classifier, returns tier) |
+| `POST` | `/api/v1/intake` | Register a new AI system (returns pending stub) |
 | `GET` | `/api/v1/systems` | List all systems (paginated) |
 | `GET` | `/api/v1/systems/{id}` | Get a system |
 | `PUT` | `/api/v1/systems/{id}` | Update mutable fields |
 | `DELETE` | `/api/v1/systems/{id}` | Delete a system |
-| `POST` | `/api/v1/systems/{id}/reclassify` | Re-run classifier on existing system |
-| `GET` | `/api/v1/systems/{id}/models` | List linked model cards |
 | `POST` | `/api/v1/systems/{id}/models` | Link a model card (with optional `role`) |
 | `DELETE` | `/api/v1/systems/{id}/models/{model_id}` | Unlink a model card |
 | `GET` | `/api/v1/model-cards` | List all model cards |

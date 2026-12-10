@@ -16,7 +16,7 @@ Not a PR gate. Runs locally on demand, and in CI automatically after each succes
 | Deep | register a new AI system end-to-end (name + description → toast → list row) | `engineer` |
 
 Two personas cover all six MVP MFEs because the shell nav is permission-gated
-(`libs/authorization/ai_trust_authorization/constants.py`). MVP-off MFEs (ai-test-bed, monitoring,
+(`libs/authorization/ai_trust_authorization/constants.py`). MVP-off MFEs (monitoring,
 alerts, dta) and visual-regression snapshots are out of scope — see [docs/tests.md](../../docs/tests.md).
 
 ## How it works
