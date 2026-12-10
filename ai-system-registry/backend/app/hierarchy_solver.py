@@ -141,6 +141,15 @@ def solve(
 ) -> ResolveResponse:
     """Resolve pipeline_result into a ResolveResponse.
 
+    Args:
+        pipeline_result: Pipeline-2 output dict — ``{classifications: [{labelId, result, confidence,
+            explanation}], skipped_labels: [{labelId, ...}], questionnaire_run_key: str}``.
+        overrides: Optional user overrides. ``labels`` force a per-label bool; ``riskWinner`` forces
+            the winning risk label (beats ``labels``); ``answers`` re-evaluate rules against merged
+            answers (requires ``questionnaire_result``).
+        questionnaire_result: Pipeline-1 output dict — ``{results: [{questionId, answer: [{value}],
+            ...}]}``. Required when ``overrides.answers`` is non-empty; ignored otherwise.
+
     Override precedence (highest first): riskWinner > labels > answers re-eval > pipeline.
     """
     classifications: list[dict] = pipeline_result.get("classifications", [])
@@ -218,9 +227,12 @@ def solve(
         prohibited = combined.get("PROHIBITED")
         high_risk  = combined.get("HIGH_RISK")
         is_indeterminate = (
-            prohibited is None                                        # PROHIBITED unknown
-            or (prohibited is not None and not prohibited.result     # PROHIBITED=False …
-                and high_risk is None)                               # … but HIGH_RISK unknown
+            # PROHIBITED unknown
+            prohibited is None
+            # PROHIBITED=False …                                       
+            or (prohibited is not None and not prohibited.result 
+            # … but HIGH_RISK unknown
+                and high_risk is None)                              
         )
         if is_indeterminate:
             return ResolveResponse(
@@ -228,7 +240,6 @@ def solve(
                 roles=None, 
                 hasIncompleteAnswers=True
             )
-
 
         winner_id = "MINIMAL"
         for label_id in _RISK_HIERARCHY[:-1]:

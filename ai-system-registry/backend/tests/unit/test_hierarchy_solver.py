@@ -285,3 +285,152 @@ def test_transparency_separate_from_risk_winner():
     assert resp.transparency is not None
     assert resp.transparency.label_id == "TRANSPARENCY"
     assert resp.transparency.result is True
+
+
+# ---------------------------------------------------------------------------
+# Indeterminate resolution (hasIncompleteAnswers).
+#
+# Black-box contract: a risk label the pipeline could not evaluate — because a
+# question its rules reference had no answer — is ABSENT from ``classifications``
+# and listed under ``skipped_labels``. There is no "result: None" entry; the
+# label is simply not classified. With no overrides, solve() must then report
+# ``hasIncompleteAnswers=True`` and no risk winner — UNLESS PROHIBITED is
+# answered True, in which case the prohibited hit dominates the hierarchy
+# regardless of HIGH_RISK's state.
+#
+# Fixtures carry only what solve() reads (classifications + skipped_labels);
+# role/transparency labels are irrelevant to these assertions and omitted.
+# ---------------------------------------------------------------------------
+
+
+def test_incomplete_when_no_risk_label_answered():
+    """Case 1 — neither PROHIBITED nor HIGH_RISK could be evaluated."""
+    pipeline_result = {
+        "classifications": [],
+        "skipped_labels": [
+            {
+                "labelId": "PROHIBITED",
+                "reason": "insufficient_data",
+                "missingQuestionIds": ["Prohibited_1"],
+            },
+            {
+                "labelId": "HIGH_RISK",
+                "reason": "insufficient_data",
+                "missingQuestionIds": ["High_Risk_1"],
+            },
+        ],
+    }
+
+    resp = hierarchy_solver.solve(pipeline_result, None, None)
+
+    assert resp.hasIncompleteAnswers is True
+    assert resp.risk is None
+
+
+def test_incomplete_when_prohibited_unanswered():
+    """Case 2 — PROHIBITED skipped: a clear HIGH_RISK=True still cannot win,
+    because prohibited must be ruled out before any lower tier applies."""
+    pipeline_result = {
+        "classifications": [
+            {
+                "labelId": "HIGH_RISK",
+                "result": True,
+                "confidence": 85.0,
+                "explanation": "",
+            },
+        ],
+        "skipped_labels": [
+            {
+                "labelId": "PROHIBITED",
+                "reason": "insufficient_data",
+                "missingQuestionIds": ["Prohibited_1"],
+            },
+        ],
+    }
+
+    resp = hierarchy_solver.solve(pipeline_result, None, None)
+
+    assert resp.hasIncompleteAnswers is True
+    assert resp.risk is None
+
+
+def test_incomplete_when_prohibited_false_and_high_risk_unanswered():
+    """Case 3 — PROHIBITED=False but HIGH_RISK skipped: the tier below prohibited
+    is undecidable while HIGH_RISK is unknown."""
+    pipeline_result = {
+        "classifications": [
+            {
+                "labelId": "PROHIBITED",
+                "result": False,
+                "confidence": 80.0,
+                "explanation": "",
+            },
+        ],
+        "skipped_labels": [
+            {
+                "labelId": "HIGH_RISK",
+                "reason": "insufficient_data",
+                "missingQuestionIds": ["High_Risk_1"],
+            },
+        ],
+    }
+
+    resp = hierarchy_solver.solve(pipeline_result, None, None)
+
+    assert resp.hasIncompleteAnswers is True
+    assert resp.risk is None
+
+
+def test_prohibited_wins_over_conflicting_high_risk():
+    """Case 4a — PROHIBITED=True dominates even when HIGH_RISK also claims True."""
+    pipeline_result = {
+        "classifications": [
+            {
+                "labelId": "PROHIBITED",
+                "result": True,
+                "confidence": 90.0,
+                "explanation": "",
+            },
+            {
+                "labelId": "HIGH_RISK",
+                "result": True,
+                "confidence": 85.0,
+                "explanation": "",
+            },
+        ],
+        "skipped_labels": [],
+    }
+
+    resp = hierarchy_solver.solve(pipeline_result, None, None)
+
+    assert resp.risk.label_id == "PROHIBITED"
+    assert resp.risk.result is True
+    assert resp.hasIncompleteAnswers is False
+
+
+def test_prohibited_wins_despite_unanswered_high_risk():
+    """Case 4b — PROHIBITED=True wins and is NOT flagged incomplete even though
+    HIGH_RISK could not be evaluated: the prohibited hit ends the resolution."""
+    pipeline_result = {
+        "classifications": [
+            {
+                "labelId": "PROHIBITED",
+                "result": True,
+                "confidence": 90.0,
+                "explanation": "",
+            },
+        ],
+        "skipped_labels": [
+            {
+                "labelId": "HIGH_RISK",
+                "reason": "insufficient_data",
+                "missingQuestionIds": ["High_Risk_1"],
+            },
+        ],
+    }
+
+    resp = hierarchy_solver.solve(pipeline_result, None, None)
+
+    assert resp.risk.label_id == "PROHIBITED"
+    assert resp.risk.result is True
+    assert resp.hasIncompleteAnswers is False
