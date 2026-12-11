@@ -61,10 +61,10 @@ COGNEE_GRAPH_IMAGE = $(if $(COGNEE_GRAPH_TAG),$(shell \
   fi; \
   echo "$$_result"))
 
-# When COGNEE_GRAPH_IMAGE resolves to a digest-pinned ref, enable cognee-eval and pass
-# the image. When it is empty (COGNEE_GRAPH_TAG unset or imagetools failed), cognee-eval
-# stays disabled (default in values.yaml) — the rest of the platform deploys normally.
-_COGNEE_HELM_ARGS = $(if $(COGNEE_GRAPH_IMAGE),--set cogneeEval.enabled=true --set cogneeEval.graphImage=$(COGNEE_GRAPH_IMAGE))
+# When COGNEE_GRAPH_IMAGE resolves to a digest-pinned ref, pass the image.
+# When it is empty (COGNEE_GRAPH_TAG unset or imagetools failed), disable cognee-eval
+# so the {{- fail }} guard in the template doesn't abort the whole helm render.
+_COGNEE_HELM_ARGS = $(if $(COGNEE_GRAPH_IMAGE),--set cogneeEval.graphImage=$(COGNEE_GRAPH_IMAGE),--set cogneeEval.enabled=false)
 
 install:
 	@if helm status $(RELEASE) -n $(NAMESPACE) >/dev/null 2>&1; then \

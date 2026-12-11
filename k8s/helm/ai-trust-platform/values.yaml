@@ -121,12 +121,13 @@ indexing:
     serviceType: ClusterIP
 
 # Cognee eval — graph-based grounded Q&A over the EU AI Act.
-# Disabled here (default). Enabled automatically when the Makefile resolves COGNEE_GRAPH_TAG
-# to a digest-pinned image (kind), or when COGNEE_GRAPH_IMAGE is set via Flux valuesFrom
-# (Gardener). graphImage is required whenever enabled: true — Helm fails if unset or not
-# digest-pinned. See cognee-eval/CLAUDE.md.
+# Always enabled (read-only). graphImage is required — Helm fails if unset or not
+# digest-pinned. On Gardener: injected at deploy time via COGNEE_GRAPH_IMAGE in the
+# ai-trust-flux-values-<namespace> Secret (Flux valuesFrom, see k8s/ocm/manifests.yaml).
+# On kind: set via --set cogneeEval.graphImage=... by the Makefile when COGNEE_GRAPH_TAG
+# resolves. See cognee-eval/CLAUDE.md.
 cogneeEval:
-  enabled: false
+  enabled: true
   backendPort: 8014
   dataStorageSize: 5Gi # emptyDir sizeLimit for the hydrated graph snapshot
   # graphImage must be a digest-pinned @sha256 ref to the frozen graph snapshot image.
