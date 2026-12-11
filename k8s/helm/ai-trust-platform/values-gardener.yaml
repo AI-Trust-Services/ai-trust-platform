@@ -16,6 +16,11 @@
 image:
   pullPolicy: IfNotPresent
 
+# cognee-eval is always deployed on Gardener — the mirror-cognee-graph CI action
+# sets graphImage via the ai-trust-flux-values-<namespace> Secret before deploy.
+cogneeEval:
+  enabled: true
+
 oauthProxy:
   cookieSecure: true
 
