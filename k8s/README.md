@@ -332,6 +332,52 @@ All other config lives in `k8s/env/<cluster>/.env` (committed). No per-cluster G
 5. Add `<cluster-name>` to the `options` list in the `build-push-deploy.yml` `workflow_dispatch` input for `gardener_cluster`, and add the matching `k8s/env/<cluster-name>/.env` entry for `integration-tests.yml`
 6. Trigger `build-push-deploy.yml` with `gardener_cluster=<cluster-name>`
 
+### Deploy to Gardener from a local machine (shoot admin kubeconfig)
+
+Use this when the CI `pr-deployment-test` workflow cannot authenticate to the shoot — for example, when the Gardener cluster provider owns `StructuredAuthentication` and the project-level shoot admin can no longer patch `shoot.spec.kubernetes.kubeAPIServer.structuredAuthentication.configMapName`.
+
+**What it does:** mirrors `.github/actions/apply-to-cluster/action.yml` exactly — bootstrap → OCM apply → HelmRelease wait — but authenticates using an existing shoot kubeconfig instead of the GitHub OIDC token exchange. All cluster config (URLs, hostnames, feature flags) comes from `k8s/env/<cluster>/.env`. Credentials come from `secrets.env` at the repo root (gitignored).
+
+**Prerequisites:**
+- `kubectl`, `jq`, `envsubst` on your PATH
+- Shoot admin kubeconfig (via `gardenctl` or downloaded from the Gardener dashboard)
+- An existing OCM version tag: find one from a prior CI run with `gh run list --workflow=pr-deployment-test.yml --limit=5`, then check the "Build and push OCM component" step for the version string (format: `<namespace>-<12-char-sha>`)
+- `secrets.env` at the repo root filled in with credentials (copy from `secrets.env.example`)
+
+**Steps:**
+
+```bash
+# 1. Fill in credentials (one-time)
+cp secrets.env.example secrets.env
+chmod 600 secrets.env
+# Edit secrets.env — same values as the GitHub Actions secrets
+
+# 2. Authenticate to the shoot
+gardenctl target --garden <landscape> --project dev --shoot <cluster-name>
+eval $(gardenctl kubectl-env bash)
+# or: export KUBECONFIG=/path/to/shoot-kubeconfig.yaml
+
+# 3. Find an already-published OCM version
+gh run list --workflow=pr-deployment-test.yml \
+  --repo AI-Trust-Services/ai-trust-platform --limit=5
+gh run view <run-id> --repo AI-Trust-Services/ai-trust-platform --log \
+  | grep "component version\|0\.0\.0-"
+# Version format: <namespace>-<sha12>  (e.g. sebastianr-abc123def456)
+
+# 4. Deploy
+bash k8s/scripts/deploy-to-gardener.sh \
+  --cluster=ai-trust-dev \
+  --namespace=<github-username> \
+  --ocm-version=<namespace>-<sha12>
+
+# 5. Verify
+kubectl get pods -n <github-username>
+```
+
+Pass `--secrets-file=<path>` to use a credentials file at a different location.
+
+> **Note:** this script is a manual runbook, not a replacement for fixing the OIDC auth issue. Once StructuredAuthentication can be configured again (or an alternative auth mechanism is wired up), the normal `garden-deploy` label flow should be used.
+
 ## Known limitations / gaps (local kind scope)
 
 - Single-node only for kind: `postgres-data`, `clickhouse-data`, and `minio-data`

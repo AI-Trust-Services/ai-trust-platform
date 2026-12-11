@@ -134,6 +134,7 @@ celerybeat.pid
 .env
 !k8s/env/**/.env
 !k8s/gardener_init/env/**/.env
+secrets.env
 .venv
 /env/
 venv/
