@@ -46,18 +46,26 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /app/.cognee_system
+          # startupProbe covers the lifespan window (consistency_check + uvicorn bind).
+          # Allows up to 90s (9 × 10s) before marking the pod failed on startup —
+          # sized above the default COGNEE_CONSISTENCY_TIMEOUT (30s). Readiness and
+          # liveness probes only begin after startupProbe succeeds.
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: {{ .Values.cogneeEval.backendPort }}
+            failureThreshold: 9
+            periodSeconds: 10
           readinessProbe:
             httpGet:
               path: /health
               port: {{ .Values.cogneeEval.backendPort }}
-            initialDelaySeconds: 10
             periodSeconds: 10
             timeoutSeconds: 5
           livenessProbe:
             httpGet:
               path: /livez
               port: {{ .Values.cogneeEval.backendPort }}
-            initialDelaySeconds: 20
             periodSeconds: 30
             timeoutSeconds: 10
             failureThreshold: 10

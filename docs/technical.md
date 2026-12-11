@@ -87,7 +87,7 @@
 | Keycloak 25 | Deployment | Authentication — session management, OIDC tokens |
 | OpenFGA v1.18 | Deployment | Authorization — RBAC enforcement |
 | oauth2-proxy v7.6 | Deployment | OIDC proxy — authenticates browser sessions |
-| cognee-eval | Deployment/StatefulSet | Graph-based grounded Q&A over EU AI Act text |
+| cognee-eval | Deployment | Graph-based grounded Q&A over EU AI Act text |
 
 ### 1.4 Key data flows
 
@@ -263,18 +263,15 @@ Both tools are best-effort: if unavailable they return an "unavailable" string t
 **Purpose:** Graph-based grounded Q&A over the EU AI Act full text, used as a retrieval backend for the Compliance Advisor.
 
 **How it works:**
-1. The EU AI Act PDF is ingested into a **Kuzu graph database** (`POST /v1/ingest`) — entities and relationships extracted, vectors stored in LanceDB (768-dim Snowflake model).
-2. At query time (`POST /v1/evaluate`), the graph is traversed + retrieved to answer EU AI Act questions with cited passages.
-3. In production the graph is **frozen** (a pre-built image snapshot hydrated by an init container at startup). `COGNEE_READONLY=true` disables ingest and feedback routes.
+1. The EU AI Act graph is built and exported in **ai-test-lab**, packaged as a digest-pinned Docker image, and hydrated into an `emptyDir` by an init container at pod startup.
+2. At query time (`POST /v1/evaluate`), LanceDB is searched for relevant passages, then Thalamus generates a grounded answer.
+3. The service is **always read-only** — no ingest or feedback routes exist. A startup `consistency_check()` gates readiness; a bad snapshot keeps the pod NotReady without restarting it (liveness uses `/livez`, readiness uses `/health`).
 
-**Deployment modes:**
+**Deployment:**
 
-| Mode | Kubernetes workload | Use case |
-|---|---|---|
-| Frozen-graph (production) | `Deployment` + init container | Pre-built EU AI Act graph, read-only |
-| StatefulSet (ingest) | `StatefulSet` + PVC | Full ingest + feedback loop for graph updates |
+cognee-eval renders as a `Deployment` + `emptyDir` only when `cogneeEval.graphImage` is set to a digest-pinned `@sha256` ref. When unset (e.g. kind without `COGNEE_GRAPH_TAG`), the template is skipped and the platform runs without it — the Compliance Advisor degrades gracefully (no Act grounding).
 
-cognee-eval is **enabled by default** (`cogneeEval.enabled: true` in `values.yaml`).
+cognee-eval is **conditional** (deployed only when `cogneeEval.graphImage` is set in `values.yaml`).
 
 ### 2.10 AI Test Bed [removed]
 
@@ -616,7 +613,7 @@ The following services are implemented but disabled. No code deletion is require
 
 Re-enable checklist: `docker-bake.hcl`, `.ocm/component-constructor.yaml`, `build-and-load-images.sh`, `shell/nginx.conf`, `shell/public/luigi-config.js`, `values.yaml`.
 
-> `cognee-eval` is **enabled by default** (`cogneeEval.enabled: true`). The Compliance Advisor depends on it for EU AI Act Q&A grounding. Document-indexing is also always enabled.
+> `cognee-eval` is **conditional** (deployed only when `cogneeEval.graphImage` is set). The Compliance Advisor depends on it for EU AI Act Q&A grounding but degrades gracefully when absent. Document-indexing is always enabled.
 
 ### 7.6 Environment variables
 
@@ -632,7 +629,7 @@ All credentials are stored in a Kubernetes Secret `ai-trust-env` created by `k8s
 | Document indexing | `EMBED_MODEL` (default `intfloat/multilingual-e5-small`, 384-dim), `EMBEDDING_DIM` |
 | Compliance Advisor | `ADVISOR_TRACING` (`false`), `ADVISOR_TOOL_CALLS_LIMIT` (`10`), `ADVISOR_REQUEST_LIMIT`, `ADVISOR_TOKEN_LIMIT`, `ADVISOR_TIMEOUT_SECONDS`, `COGNEE_BACKEND_URL`, `INDEXING_BACKEND_URL` |
 | Langfuse | `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` |
-| cognee-eval | `COGNEE_READONLY` (`true`), `COGNEE_GRAPH_TAG` (digest-pinned snapshot ref) |
+| cognee-eval | `COGNEE_GRAPH_TAG` (digest-pinned snapshot ref), `COGNEE_CONSISTENCY_TIMEOUT` (default `30`s) |
 | Tenancy | `TENANCY_MODE` (`single`, `jwt`, or `header`) |
 | External API | `EXTERNAL_API_TOKEN`, `EXTERNAL_API_SERVICE_PRINCIPAL` |
 | Batch import | `ENABLE_BATCH_IMPORT` (`false`) — enables the bulk AI system import endpoint (`POST /v1/intake/batch`); off by default |
