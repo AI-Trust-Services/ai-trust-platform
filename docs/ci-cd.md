@@ -1,11 +1,28 @@
 # CI/CD Pipeline
 
+## Clusters
+
+| Cluster (`gardener_cluster`) | Purpose | Namespaces | Gardener landscape · project · shoot | App URL |
+|---|---|---|---|---|
+| `ai-trust-main` | production | `ai-trust` only | `cc-one` (OpenStack) · `ai-trust` · `ai-trust-main` | `https://ai-trust-main.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu` |
+| `ai-trust-dev` | development | one per developer / PR author | IC · `dev` · `ai-trust` | `https://<ns>.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu` |
+
+The cluster name is the repo-side identifier (`k8s/env/<cluster>/`, workflow inputs). With
+`gardenctl` and the Gardener dashboard use the Gardener names — `ai-trust-dev` is shoot `ai-trust` in
+project `dev`.
+
+---
 
 ## Deploy flow
 
-Every deploy is **namespace-scoped**: one workflow run builds and deploys exactly one namespace, and
-the cluster keeps one independent OCM + Flux CR set per namespace. In the diagram below, **`NS`** is
-that namespace — `ai-trust` on `ai-trust-main`, the developer/PR-author name on `ai-trust-dev`.
+| Path | Actor | Cluster auth | Use |
+|---|---|---|---|
+| **GitHub Actions** — `build-push-deploy.yml`, `pr-deployment-test.yml` | CI | [Structured Authentication](#github-actions--structured-authentication) — GitHub OIDC token → 1 h ServiceAccount token | every deploy |
+| **Local machine** — `k8s/scripts/deploy-to-gardener.sh` | Gardener admin | personal shoot admin kubeconfig | [fallback](#local-machine--gardener-admin-fallback) when GitHub auth fails |
+
+Every deploy is **namespace-scoped**: one run deploys exactly one namespace, and the cluster keeps one
+independent OCM + Flux CR set per namespace. In the diagram below, **`NS`** is that namespace —
+`ai-trust` on `ai-trust-main`, the developer/PR-author name on `ai-trust-dev`.
 
 ```mermaid
 flowchart LR
@@ -34,6 +51,11 @@ flowchart LR
         build_component -. push .-> component_artifact
     end
 
+    subgraph local["💻 Local machine — fallback"]
+        direction TB
+        admin_deploy["Gardener admin<br/>deploy-to-gardener.sh<br/>existing OCM version<br/>bootstrap.sh +<br/>kubectl apply OCM CRs"]
+    end
+
     subgraph cluster["🟪 Gardener Shoot Cluster"]
         direction LR
 
@@ -60,14 +82,18 @@ flowchart LR
         helm_release -->|helm-controller| workloads
     end
 
-    deploy -->|"new component version<br/>triggers upgrade"| component_version
+    deploy -->|"GitHub OIDC → SA token<br/>new component version<br/>triggers upgrade"| component_version
+    admin_deploy -.->|"personal admin kubeconfig<br/>pins component version"| component_version
     component_artifact -. pulled by .-> component_version
     image_artifacts -. pulled by .-> workloads
     chart_artifact -. resolved by .-> resource
 
     classDef node fill:#f0edff,stroke:#8f8f99,stroke-width:1px,color:#202124
+    classDef fallback fill:#fdf3ef,stroke:#8f8f99,stroke-width:1px,stroke-dasharray:4 3,color:#202124
     class resolve_ns,build_images,build_chart,build_component,deploy,image_artifacts,chart_artifact,component_artifact,component_version,resource,flux_deployer,helm_release,workloads node
+    class admin_deploy fallback
     style github fill:#fffde7,stroke:#c9c5ae,stroke-width:1px,color:#202124
+    style local fill:#fffde7,stroke:#c9c5ae,stroke-width:1px,stroke-dasharray:4 3,color:#202124
     style cluster fill:#fffde7,stroke:#c9c5ae,stroke-width:1px,color:#202124
     style actions fill:#fffef2,stroke:#d8d3b8,stroke-width:1px,color:#202124
     style ghcr fill:#fffef2,stroke:#d8d3b8,stroke-width:1px,color:#202124
@@ -79,13 +105,15 @@ flowchart LR
 
 **Flow:** **GitHub Actions** resolves the target namespace first, then builds the Docker images, the
 Helm chart, and the OCM component — every artifact tagged `NS-<sha>` and pushed to **GHCR**. The
-deploy step (`.github/actions/apply-to-cluster`) runs `bootstrap.sh` (namespace, secrets, ConfigMaps,
-RBAC) and applies the OCM CRs to the **Gardener cluster** with `${NAMESPACE}` and `${OCM_VERSION}`
-substituted, where a new component version triggers the chain **OCM → Flux → Helm**: OCM resolves the
-pinned component, Flux creates/reconciles the `HelmRelease` `ai-trust-NS` (it lives in `ocm-system`,
-with `targetNamespace: NS`), and Helm runs `helm upgrade --install ai-trust-NS -n NS` to roll the
-pods. The deploy step then force-reconciles a `Stalled` HelmRelease and polls it every 60 s for up to
-15 min, failing fast on `InstallFailed`/`UpgradeFailed`.
+deploy step (`.github/actions/apply-to-cluster`) authenticates via Structured Authentication, runs
+`bootstrap.sh` (namespace, secrets, ConfigMaps) and applies the OCM CRs to the **Gardener cluster**
+with `${NAMESPACE}` and `${OCM_VERSION}` substituted, where a new component version triggers the chain
+**OCM → Flux → Helm**: OCM resolves the pinned component, Flux creates/reconciles the `HelmRelease`
+`ai-trust-NS` (it lives in `ocm-system`, with `targetNamespace: NS`), and Helm runs
+`helm upgrade --install ai-trust-NS -n NS` to roll the pods. The deploy step then force-reconciles a
+`Stalled` HelmRelease and polls it every 60 s for up to 15 min, failing fast on
+`InstallFailed`/`UpgradeFailed`. The **local fallback** enters at the same point with an
+already-published version — it builds nothing.
 
 **How `NS` is resolved** (`prepare` job in `build-push-deploy.yml`, or `compute-vars` for the
 `garden-deploy` label path, then `apply-to-cluster`):
@@ -213,6 +241,7 @@ Without it the deploy fails — the CI identity holds no rights in an unprovisio
 | `garden-reinstall` label on a PR | `<pr-author>` | ✓ `<pr-author>-<sha>` | ✓ `0.0.0-<pr-author>-<sha>` | `ai-trust-dev` / `<pr-author>` — after a forced namespace wipe |
 | `workflow_dispatch` → `ai-trust-dev` | input, else `github.actor` | ✓ `<ns>-<sha>` | ✓ `0.0.0-<ns>-<sha>` | `ai-trust-dev` / `<ns>` |
 | `workflow_dispatch` → `ai-trust-main` | `ai-trust` (forced) | ✓ `ai-trust-main-<sha>` | ✓ `0.0.0-ai-trust-main-<sha>` | `ai-trust-main` / `ai-trust` |
+| Local `deploy-to-gardener.sh` (Gardener admin) | `--namespace` | — reuses an existing tag | — reuses an existing version | `--cluster` / `--namespace` |
 
 The tag prefix for `ai-trust-main` is the **cluster** name, not its namespace (`ai-trust-main-<sha>`,
 not `ai-trust-<sha>`) — otherwise it would collide with an `ai-trust` namespace on another cluster.
@@ -290,6 +319,65 @@ Otherwise the cleanup's `kubectl auth can-i` preflight fails the job immediately
 
 ---
 
+## Authentication
+
+### GitHub Actions — Structured Authentication
+
+CI stores no kubeconfig and no cluster credential. Each shoot's kube-apiserver trusts GitHub's OIDC
+issuer through
+[Structured Authentication](https://gardener.cloud/docs/guides/applications/app-ci-cd/#configure-structured-authentication-in-the-garden-cluster)
+— the pattern Gardener documents for application CI/CD. The GitHub identity is used for exactly one
+call, minting the `ocm-system/github-actions` ServiceAccount token; every later step runs as that
+ServiceAccount.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant GHA as GitHub Actions job
+    participant GH as GitHub OIDC issuer
+    participant API as Shoot kube-apiserver
+    GHA->>GH: request ID token (aud = GARDENER_OIDC_AUDIENCE)
+    GH-->>GHA: signed JWT (short-lived)
+    GHA->>API: TokenRequest for SA ocm-system/github-actions (bearer = JWT)
+    Note over API: Structured Authentication (garden-side ConfigMap)<br/>checks issuer, audience, org ID, repo ID, lifetime ≤ 2h<br/>→ User "github.com:<org-id>:<repo-id>"
+    Note over API: RBAC (k8s/gardener_init/rbac.yaml, shoot-side)<br/>allows serviceaccounts/token create
+    API-->>GHA: ServiceAccount token (1h)
+    GHA->>API: bootstrap.sh, OCM CRs, helm — all as the ServiceAccount
+```
+
+- **Garden side** (Gardener project `admin`): ConfigMap `ai-trust-platform-github-actions-auth`
+  (`k8s/gardener_init/structured-auth-configmap.yaml`) in the project namespace — `garden-dev` for
+  `ai-trust-dev` — referenced by the Shoot's `spec.kubernetes.kubeAPIServer.structuredAuthentication`.
+- **Shoot side** (team, shoot admin): RBAC for the GitHub identity and the ServiceAccount, per
+  namespace, applied by `shoot-cluster-init.sh`.
+
+> **`ai-trust-dev` today:** the ConfigMap applied by the landscape admin carries an extra
+> `claimValidationRule` admitting only `build-push-deploy.yml` on `push` / `workflow_dispatch`. The
+> `garden-deploy` / `garden-reinstall` labels and `integration-tests.yml` are rejected there until it is
+> removed — use [`workflow_dispatch`](#manual-deploy-commands) or the local fallback below.
+
+### Local machine — Gardener admin (fallback)
+
+If GitHub cannot authenticate to a shoot, a Gardener admin upgrades the namespace from their own
+machine with `k8s/scripts/deploy-to-gardener.sh`. This is the safe fallback: it assumes an admin
+actor and uses that person's **personal shoot kubeconfig**, so no credential is created, shared or
+stored in GitHub, and every call is attributable to the admin's own identity. It deploys an OCM
+version CI has **already published** and runs the same steps as `apply-to-cluster` — it builds nothing.
+
+```bash
+gardenctl target --garden <landscape> --project dev --shoot ai-trust    # ai-trust-dev
+eval "$(gardenctl kubectl-env bash)"
+cp secrets.env.example secrets.env && chmod 600 secrets.env   # once — same keys as the GitHub secrets
+
+bash k8s/scripts/deploy-to-gardener.sh --cluster=ai-trust-dev \
+  --namespace=<github-username> --ocm-version=<tag-prefix>-<sha12>   # without "0.0.0-"
+```
+
+It overwrites the repo-root `.env` — back up your kind `.env` first. Full runbook →
+[k8s/README.md](../k8s/README.md#deploy-to-gardener-from-a-local-machine-shoot-admin-kubeconfig).
+
+---
+
 ## Two secrets, two namespaces
 
 Flux resolves `valuesFrom` secrets relative to the HelmRelease's own namespace (`ocm-system`). Flux v2
@@ -302,7 +390,8 @@ has no cross-namespace `valuesFrom` support, so two secrets are maintained **per
 
 Only the `ocm-system` copy carries the `-<ns>` suffix: all HelmReleases share that one namespace,
 while each `ai-trust-env` is already isolated by its own namespace. Both are (re)created by
-`k8s/scripts/bootstrap.sh` from the same `.env` on every deploy.
+`k8s/scripts/bootstrap.sh` on every deploy from one `.env`: `k8s/env/<cluster>/.env` plus credentials
+— GitHub Actions secrets in CI, `secrets.env` (same keys, gitignored) for a local deploy.
 
 ---
 
