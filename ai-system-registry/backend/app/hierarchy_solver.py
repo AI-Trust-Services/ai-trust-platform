@@ -326,8 +326,13 @@ def label_to_tier(label_id: str) -> str:
     return _LABEL_TO_TIER[label_id]
 
 
-def org_role_from_roles(roles: list[ResolvedLabel]) -> str | None:
+def org_role_from_roles(roles: list[ResolvedLabel] | None | list[None]) -> str | None:
     """Derive org_role from the solver's role labels."""
+    if roles is None:
+        return None
+    if all([role is None for role in roles]):
+        return None
+    roles = [role for role in roles if role is not None]
     has_provider = any(r.label_id == "PROVIDER" and r.result for r in roles)
     has_deployer = any(r.label_id == "DEPLOYER" and r.result for r in roles)
     if has_provider and has_deployer:
