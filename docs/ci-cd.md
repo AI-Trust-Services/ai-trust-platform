@@ -136,7 +136,7 @@ Every push to `main` deploys automatically; images, chart and OCM version are pr
 `ai-trust-main-<sha>` (not the namespace name).
 
 ```mermaid
-flowchart TB
+flowchart LR
     subgraph gha["⚙️ GitHub Actions — build-push-deploy.yml"]
         t_main["push to main<br/>cluster: ai-trust-main<br/>tag prefix: ai-trust-main-&lt;sha&gt;"]
     end
@@ -146,7 +146,7 @@ flowchart TB
             crs_main["ComponentVersion ai-trust-platform-ai-trust<br/>Resource ai-trust-platform-chart-ai-trust<br/>FluxDeployer + HelmRelease ai-trust-ai-trust<br/>Secret ai-trust-flux-values-ai-trust"]
         end
 
-        subgraph nss["Workload namespace — fixed, never derived"]
+        subgraph nss["workload namespace — fixed"]
             ns_main["namespace: ai-trust<br/>release ai-trust-ai-trust<br/>pods · PVCs · secret ai-trust-env<br/>host: shoot-domain"]
         end
 
@@ -171,23 +171,23 @@ label to a PR builds that PR's branch and rolls it into the author's own namespa
 developers therefore hold independent full-stack environments on the same shoot at the same time.
 
 ```mermaid
-flowchart TB
+flowchart LR
     subgraph gha["⚙️ GitHub Actions — one run per developer"]
         t_alice["garden-deploy label on PR 101<br/>namespace: alice"]
         t_bob["garden-deploy label on PR 102<br/>namespace: bob"]
     end
 
     subgraph cluster["🟪 Gardener shoot: ai-trust-dev — development"]
-        subgraph ocmsys["namespace: ocm-system — shared OCM controller + Flux, one CR set per namespace"]
+        subgraph ocmsys["namespace: ocm-system — shared OCM + Flux"]
             crs_alice["ComponentVersion ai-trust-platform-alice<br/>Resource ai-trust-platform-chart-alice<br/>FluxDeployer + HelmRelease ai-trust-alice<br/>Secret ai-trust-flux-values-alice"]
             crs_bob["ComponentVersion ai-trust-platform-bob<br/>Resource ai-trust-platform-chart-bob<br/>FluxDeployer + HelmRelease ai-trust-bob<br/>Secret ai-trust-flux-values-bob"]
         end
 
-        subgraph nsAlice["namespace: alice — own pods, DB, storage, URL"]
+        subgraph nsAlice["namespace: alice"]
             ns_alice["release ai-trust-alice<br/>pods · PVCs · secret ai-trust-env<br/>host: alice.shoot-domain"]
         end
 
-        subgraph nsBob["namespace: bob — own pods, DB, storage, URL"]
+        subgraph nsBob["namespace: bob"]
             ns_bob["release ai-trust-bob<br/>pods · PVCs · secret ai-trust-env<br/>host: bob.shoot-domain"]
         end
 
