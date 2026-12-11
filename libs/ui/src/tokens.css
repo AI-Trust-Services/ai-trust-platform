@@ -57,7 +57,7 @@
   --muted-foreground: #71717a; /* Figma fg-muted #5d6679 ⚠ */
   --accent: #eff6ff; /* Figma accent-subtle #eff1ff ⚠ */
   --accent-foreground: #1147e9; /* Figma accent-subtle-fg #3100ab ⚠ */
-  --destructive: #dc2626; /* Figma danger-text #9f000d ⚠ (shadcn danger red) */
+  --destructive: #9f000d; /* Figma danger-text #9f000d ✓ */
   --destructive-foreground: #ffffff;
   --border: #e4e4e7; /* Figma border #dbe1ed ⚠ */
   --input: #e4e4e7; /* Figma border #dbe1ed ⚠ */
