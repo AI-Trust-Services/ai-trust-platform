@@ -1,3 +1,4 @@
+import asyncio
 import os
 import time
 import uuid
@@ -27,7 +28,17 @@ async def lifespan(app: FastAPI):
     app.state.graph_ready = False
     cognee_client.setup_cognee()
     logger.info("startup.cognee_configured")
-    ok, detail = cognee_client.consistency_check()
+    # consistency_check() opens the Kuzu DB synchronously — run in a thread so
+    # the event loop stays responsive, and cap it so a locked/huge snapshot can't
+    # block lifespan indefinitely (readiness probe fires after initialDelaySeconds).
+    _CHECK_TIMEOUT = int(os.environ.get("COGNEE_CONSISTENCY_TIMEOUT", "30"))
+    try:
+        ok, detail = await asyncio.wait_for(
+            asyncio.to_thread(cognee_client.consistency_check),
+            timeout=_CHECK_TIMEOUT,
+        )
+    except TimeoutError:
+        ok, detail = False, f"consistency_check timed out after {_CHECK_TIMEOUT}s"
     app.state.graph_ready = ok
     if ok:
         logger.info("startup.graph_ready", extra={"detail": detail})

@@ -148,6 +148,8 @@ components:
       KEYCLOAK_URL: http://keycloak:8080
       # Compliance Advisor agent — grounding tools + guardrails.
       INDEXING_BACKEND_URL: http://document-indexing-backend:8011
+      # cognee-eval is conditionally deployed (graphImage required). The advisor
+      # tool that calls this URL is best-effort — DNS failure degrades gracefully.
       COGNEE_BACKEND_URL: http://cognee-eval-backend:8014
     dependsOnJobs: [db-migrate, openfga-provision]
     dependsOnServices:

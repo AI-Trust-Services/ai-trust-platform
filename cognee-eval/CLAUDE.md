@@ -4,7 +4,7 @@ Read-only graph-based grounded Q&A service for the EU AI Act.
 
 The graph is trained and exported in **ai-test-lab**, packaged as a Docker image, and hydrated into an `emptyDir` by an init container at pod startup. The service never ingests or mutates the graph — it only reads.
 
-**Port:** 8014 · **Helm flag:** `cogneeEval.enabled` · **API prefix:** `/api/cognee/`
+**Port:** 8014 · **Helm gate:** `cogneeEval.graphImage` (template skipped when unset) · **API prefix:** `/api/cognee/`
 
 ## Routes
 

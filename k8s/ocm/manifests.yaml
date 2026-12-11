@@ -88,8 +88,8 @@ spec:
         targetPath: cogneeEval.graphImage
         # Only present once a cognee-graph has been mirrored from ai-test-lab for this
         # cluster (see mirror-cognee-graph action + bootstrap.sh). When absent, Flux
-        # falls back to the chart's committed cogneeEval.graphImage default instead of
-        # failing the HelmRelease reconcile.
+        # reconciles without setting cogneeEval.graphImage — the template skips
+        # rendering cognee-eval entirely (no fallback, no default image).
         optional: true
     values:
       image:
