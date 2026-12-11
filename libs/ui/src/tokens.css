@@ -1,0 +1,210 @@
+/* Tailwind v4: force-scan the shared component sources. They live outside each
+ * MFE's own project root, so @tailwindcss/vite's auto-detection misses them and
+ * purges their utility classes. Every MFE imports this file, so one @source here
+ * covers all of them. Path is relative to this file (libs/ui/src/). */
+@source "./components";
+
+/*
+ * @ai-trust/ui — canonical design-token layer
+ * ==========================================================================
+ * Single source of truth for the platform's colors, radii and shadows.
+ * Every MFE's `src/index.css` imports THIS file instead of redefining tokens:
+ *
+ *     @import "tailwindcss";
+ *     @import "@ai-trust/ui/tokens.css";   // <- these tokens
+ *     // ...only this MFE's genuine specials remain (e.g. @media print)
+ *
+ * Provenance
+ * ----------
+ * - The 69 tokens below that are identical across all 10 MFEs today are kept
+ *   verbatim (zero visual change).
+ * - `--danger` was the ONE token that had drifted (#ef4444 / #b91c1c / #dc2626
+ *   across the MFEs). It is corrected here to the Figma ground truth.
+ * - Ground truth: Figma "EU AI Act MVP PoC", AI System Registry screen
+ *   (node 149:5825), design variables read 2026-12-08. Light mode only — the
+ *   `.dark` block is the existing code value set (Figma has no dark variant).
+ *
+ * Figma semantic token  -> value         (annotated per CSS var below)
+ *   brand               -> #1147e9        fg          -> #1f242f
+ *   brand-active        -> #00169c        fg-muted    -> #5d6679
+ *   brand-fg            -> #ebf2ff        fg-subtle   -> #778094
+ *   surface             -> #ffffff        bg          -> #f8fafe
+ *   border / bg-muted   -> #dbe1ed        bg-subtle   -> #eef2f9
+ *   accent-subtle       -> #eff1ff        accent-subtle-fg -> #3100ab
+ *   danger-text         -> #9f000d        danger-bg   -> #fff8f7
+ *   warning-text        -> #d97706        warning-bg  -> #fff9f1
+ *   success-text        -> #006a34        success-bg  -> #effff2
+ *   radius/lg 10px · radius/md 8px · spacing 4/8/16/24 · Instrument Sans + Geist
+ *
+ * ⚠ = current code value differs from the Figma ground truth. These are LEFT
+ * as-is for now (keeping this step a no-visual-change unification + the single
+ * danger fix). Adopting them is the optional "full Figma alignment" pass —
+ * see the delta list at the bottom of this file.
+ * ==========================================================================
+ */
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.625rem; /* 10px — Figma radius/lg = 10 ✓ */
+
+  /* ── shadcn/ui neutrals (identical across all MFEs) ── */
+  --background: #ffffff; /* Figma bg #f8fafe ⚠ */
+  --foreground: #18181b; /* Figma fg #1f242f ⚠ */
+  --card: #ffffff; /* Figma surface #ffffff ✓ */
+  --card-foreground: #18181b; /* Figma fg #1f242f ⚠ */
+  --popover: #ffffff; /* Figma surface #ffffff ✓ */
+  --popover-foreground: #18181b; /* Figma fg #1f242f ⚠ */
+  --primary: #1147e9; /* Figma brand #1147e9 ✓ */
+  --primary-foreground: #ffffff; /* Figma brand-fg #ebf2ff ⚠ */
+  --secondary: #f4f4f5; /* Figma bg-subtle #eef2f9 ⚠ */
+  --secondary-foreground: #18181b; /* Figma fg #1f242f ⚠ */
+  --muted: #f4f4f5; /* Figma bg-muted #dbe1ed ⚠ */
+  --muted-foreground: #71717a; /* Figma fg-muted #5d6679 ⚠ */
+  --accent: #eff6ff; /* Figma accent-subtle #eff1ff ⚠ */
+  --accent-foreground: #1147e9; /* Figma accent-subtle-fg #3100ab ⚠ */
+  --destructive: #9f000d; /* Figma danger-text #9f000d ✓ */
+  --destructive-foreground: #ffffff;
+  --border: #e4e4e7; /* Figma border #dbe1ed ⚠ */
+  --input: #e4e4e7; /* Figma border #dbe1ed ⚠ */
+  --ring: #1147e9; /* Figma brand #1147e9 ✓ */
+
+  /* ── Legacy design tokens (referenced by inline var(--brand)/var(--danger)…) ── */
+  --brand: #1147e9; /* Figma brand #1147e9 ✓ */
+  --brand-hover: #0d39c4; /* Figma brand-active #00169c ⚠ */
+  --bg: #fafafa; /* Figma bg #f8fafe ⚠ */
+  --surface: #ffffff; /* Figma surface #ffffff ✓ */
+  --text: #18181b; /* Figma fg #1f242f ⚠ */
+  --text-secondary: #71717a; /* Figma fg-muted #5d6679 ⚠ */
+
+  /* ── Elevation ── */
+  --shadow-xs: 0 1px 2px 0 rgba(16, 24, 40, 0.05); /* Figma shadow/xs */
+  --shadow-md: 0 4px 12px -2px rgba(16, 24, 40, 0.08), 0 2px 6px -2px rgba(16, 24, 40, 0.05);
+  --shadow: var(--shadow-xs);
+
+  /* ── Governed semantic ramp ── */
+  --success: #16a34a; /* Figma success-text #006a34 ⚠ */
+  --success-fg: #15803d; /* Figma success-text #006a34 ⚠ */
+  --success-bg: #f0fdf4; /* Figma success-bg #effff2 ⚠ */
+  --warning: #d97706; /* Figma warning-text #d97706 ✓ */
+  --warning-fg: #b45309; /* Figma warning-text #d97706 ⚠ */
+  --warning-bg: #fffbeb; /* Figma warning-bg #fff9f1 ⚠ */
+
+  /* --danger: the one token that had drifted. Corrected to Figma danger-text. */
+  --danger: #9f000d; /* ✓ Figma danger-text (was #ef4444 / #b91c1c / #dc2626) */
+  --danger-fg: #b91c1c; /* Figma danger-text #9f000d ⚠ */
+  --danger-bg: #fef2f2; /* Figma danger-bg #fff8f7 ⚠ */
+  --danger-border: #fecaca; /* (no Figma counterpart) */
+
+  /* ── Chart ── */
+  --grid: color-mix(in srgb, var(--foreground) 8%, transparent); /* recharts gridline (shared chart.tsx) */
+}
+
+.dark {
+  /* Dark mode is the existing code value set — Figma ground truth is light only.
+     Out of scope for the tokens-first step; align in a dedicated dark-mode pass. */
+  --background: #09090b;
+  --foreground: #fafafa;
+  --card: #18181b;
+  --card-foreground: #fafafa;
+  --popover: #18181b;
+  --popover-foreground: #fafafa;
+  --primary: #1147e9;
+  --primary-foreground: #ffffff;
+  --secondary: #27272a;
+  --secondary-foreground: #fafafa;
+  --muted: #27272a;
+  --muted-foreground: #a1a1aa;
+  --accent: #1e3a8a;
+  --accent-foreground: #93c5fd;
+  --destructive: #ef4444;
+  --destructive-foreground: #fafafa;
+  --border: #27272a;
+  --input: #27272a;
+  --ring: #3b82f6;
+  --brand: #1147e9;
+  --brand-hover: #0d39c4;
+  --bg: #09090b;
+  --surface: #18181b;
+  --text: #fafafa;
+  --text-secondary: #a1a1aa;
+  --danger: #ef4444;
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 12px -2px rgba(0, 0, 0, 0.5), 0 2px 6px -2px rgba(0, 0, 0, 0.3);
+  --success: #22c55e;
+  --success-fg: #4ade80;
+  --success-bg: #052e16;
+  --warning: #f59e0b;
+  --warning-fg: #fbbf24;
+  --warning-bg: #1c0f00;
+  --danger-fg: #f87171;
+  --danger-bg: #450a0a;
+  --danger-border: #7f1d1d;
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px); /* 6px */
+  --radius-md: calc(var(--radius) - 2px); /* 8px — Figma radius/md = 8 ✓ */
+  --radius-lg: var(--radius); /* 10px — Figma radius/lg = 10 ✓ */
+  --radius-xl: calc(var(--radius) + 4px); /* 14px */
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+/*
+ * ──────────────────────────────────────────────────────────────────────────
+ * OPTIONAL: full Figma alignment pass (NOT applied here — a deliberate restyle)
+ * ──────────────────────────────────────────────────────────────────────────
+ * The tokens below currently differ from the Figma ground truth. Adopting them
+ * makes every screen match the design by construction, but is a visible change
+ * across all MFEs, so it is staged separately (see docs/shared-ui-components.md
+ * §9 "full mapping is its own task"). To apply, replace the values above with:
+ *
+ *   --background        #f8fafe   (Figma bg)
+ *   --foreground        #1f242f   (Figma fg)
+ *   --card-foreground   #1f242f   (Figma fg)
+ *   --popover-foreground #1f242f  (Figma fg)
+ *   --primary-foreground #ebf2ff  (Figma brand-fg)
+ *   --secondary         #eef2f9   (Figma bg-subtle)
+ *   --secondary-foreground #1f242f (Figma fg)
+ *   --muted             #dbe1ed   (Figma bg-muted)
+ *   --muted-foreground  #5d6679   (Figma fg-muted)
+ *   --accent            #eff1ff   (Figma accent-subtle)
+ *   --accent-foreground #3100ab   (Figma accent-subtle-fg)
+ *   --destructive       #9f000d   (Figma danger-text)
+ *   --border            #dbe1ed   (Figma border)
+ *   --input             #dbe1ed   (Figma border)
+ *   --brand-hover       #00169c   (Figma brand-active)
+ *   --bg                #f8fafe   (Figma bg)
+ *   --text              #1f242f   (Figma fg)
+ *   --text-secondary    #5d6679   (Figma fg-muted)
+ *   --success / --success-fg  #006a34   (Figma success-text)
+ *   --success-bg        #effff2   (Figma success-bg)
+ *   --warning-fg        #d97706   (Figma warning-text)
+ *   --warning-bg        #fff9f1   (Figma warning-bg)
+ *   --danger-fg         #9f000d   (Figma danger-text)
+ *   --danger-bg         #fff8f7   (Figma danger-bg)
+ *
+ * Figma also exposes tokens the code has no slot for yet (add as needed):
+ *   fg-subtle #778094 · brand-fg #ebf2ff · bg-subtle #eef2f9 ·
+ *   Shell/Sidebar Background #0f172a
+ * ──────────────────────────────────────────────────────────────────────────
+ */

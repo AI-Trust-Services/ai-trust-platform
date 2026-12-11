@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Card } from "@/components/ui/card";
+import { Card } from "@ai-trust/ui";
 
 interface KpiCardProps {
   label: string;

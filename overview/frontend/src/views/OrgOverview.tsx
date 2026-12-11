@@ -3,7 +3,7 @@ import { Navigate } from "react-router";
 import { Download } from "lucide-react";
 import { api, type MeResponse } from "../api/client";
 import { usePermissions } from "../hooks/usePermissions";
-import { Button } from "@/components/ui/button";
+import { Button } from "@ai-trust/ui";
 import { COMPLIANCE_OFFICER_ROLE } from "./ComplianceLanding";
 import RiskClassificationBreakdown from "../components/org-overview/RiskClassificationBreakdown";
 import SystemsByStatus from "../components/org-overview/SystemsByStatus";

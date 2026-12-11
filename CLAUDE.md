@@ -85,8 +85,10 @@ Run these from the repo root before pushing to avoid CI failures:
 python3 -m ruff check .
 python3 -m ruff format --check .
 
-# TypeScript typecheck (run for each frontend you touched)
-cd <component>/frontend && npm ci && npm run typecheck
+# TypeScript typecheck — frontends are one npm workspace; install once at the repo root,
+# then typecheck any frontend by its workspace path (no per-frontend `npm ci`).
+npm ci                                   # repo root — installs + hoists all frontends
+npm -w <component>/frontend run typecheck
 ```
 All three checks run as PR gates (`.github/workflows/pr-lint.yml`, `pr-typecheck.yml`, `pr-unit-tests.yml`).
 
@@ -207,6 +209,11 @@ All backends are **FastAPI 0.115 + Python 3.12** on port 8001+:
 - **`libs/clickhouse`** — connection factory (`database.py`, reads `CLICKHOUSE_*`, fail-fast), `tables.py` (single source for table/column names), versioned SQL `migrations/` (tracked in `otel.schema_migrations`).
 - **`libs/logging`** — JSON formatter (UTC timestamp, level, logger, correlation ID, `extra={}` fields). `correlation_id_var` is a `contextvars.ContextVar` set per request in `logging_middleware`. Usage: `from ai_trust_logging import get_logger, correlation_id_var`.
 - **`libs/react-hooks`** — shared React hooks: `useBranding()` and `useTheme()`. Imported via `@ai-trust/react-hooks` path alias in each MFE's `tsconfig.json` + `vite.config.ts`.
+- **`libs/ui`** (`@ai-trust/ui`) — shared shadcn UI primitives (the ~22 `components/*`), the `cn` helper, and the single `tokens.css` (design tokens). Every MFE imports primitives from `@ai-trust/ui` and `@import "@ai-trust/ui/tokens.css"` in its `index.css`; there are **no per-MFE `components/ui/` copies** any more (issue #535). Each app keeps its own `@/lib/utils` `cn` and its top-level composites (`NoAccess`, `RequirePermission`, `Badges`, `Pagination`, `InitialsAvatar`) local. Resolved via the `@ai-trust/ui` path alias (source), same mechanism as `react-hooks`.
+
+### npm workspace (frontends + shared libs)
+The 10 frontends plus `libs/ui` / `libs/react-hooks` are one **npm workspace** — root `package.json` (`workspaces`) + a single root `package-lock.json`; there are no per-frontend lockfiles. Install once at the root (`npm ci`), which hoists deps to `/node_modules` (a single React instance; each `vite.config.ts` also sets `resolve.dedupe: ["react","react-dom"]`). Build/typecheck a frontend with `npm -w <component>/frontend run <script>`. Frontend Dockerfiles do a root-first install (preserving the repo tree under `/app` so the `@ai-trust/*` aliases resolve) and copy **every** workspace manifest before `npm ci`.
+- **Native-binary caveat (npm optional-deps bug [#4828]).** `npm install` on macOS writes only the host platform's native optional deps into the lock, so the Linux Docker/CI builds can't find them (`rollup`, `lightningcss`, `@tailwindcss/oxide`, `esbuild`). The root `package.json` pins the Linux x64+arm64 (gnu+musl) variants explicitly under `optionalDependencies` so the lock is cross-platform. **When a `vite`/`tailwindcss` bump changes the resolved `rollup`/`lightningcss`/`@tailwindcss/oxide`/`esbuild` version, bump these pins to match** (exact version, or `npm ci` fails with a binary/version mismatch).
 
 ### ClickHouse cold storage (tiered MergeTree → MinIO)
 `gen_ai_spans` and `alert_events` use two tiers: **hot** (local disk, default) and **cold** (MinIO S3, triggered by age > 7 days or hot disk > 90% full). Cold data stays queryable; no delete TTL. Swap to AWS S3 via three env vars, no code change. Storage policy in `otel-pipeline/clickhouse-config/config.d/storage.xml`.

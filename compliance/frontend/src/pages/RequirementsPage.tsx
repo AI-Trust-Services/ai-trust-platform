@@ -10,16 +10,16 @@ import Pagination from "../components/Pagination";
 import { REQUIREMENT_STATUS_META, OBLIGATION_STATUS_META, EVIDENCE_STATUS_META, fmtDate, humanize } from "../utils";
 import { usePermissions } from "../hooks/usePermissions";
 import type { AISystem, Requirement, RequirementDetail, Evidence, Obligation } from "../types";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
+} from "@ai-trust/ui";
 
 const STATUS_OPTIONS = [
   "open", "planned", "under_review", "fulfilled", "ineffective", "deactivated",

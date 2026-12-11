@@ -2,9 +2,9 @@ import type { AlertRule } from "../types";
 import { api } from "../api/client";
 import { useToast } from "../components/Toast";
 import { usePermissions } from "../hooks/usePermissions";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
+import { Card } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
+import { Switch } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 interface Props {

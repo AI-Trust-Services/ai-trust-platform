@@ -17,8 +17,9 @@
     "paths": {
       "@/*": ["./src/*"],
       "@ai-trust/react-hooks": ["../../libs/react-hooks/src/index.ts"],
+      "@ai-trust/ui": ["../../libs/ui/src/index.ts"],
       "@questionnaire": ["../../context/prompts/ai-questionnaire.json"],
-      "react": ["./node_modules/@types/react"]
+      "react": ["../../node_modules/@types/react"]
     }
   },
   "include": ["src"]

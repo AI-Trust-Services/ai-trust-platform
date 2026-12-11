@@ -1,4 +1,4 @@
-import { Card } from "@/components/ui/card";
+import { Card } from "@ai-trust/ui";
 import {
   BUSINESS_AREAS,
   MATRIX_COLUMNS,

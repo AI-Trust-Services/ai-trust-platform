@@ -2,13 +2,13 @@ import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { AlertEvent } from "../types";
 import { fmtDateTime, fmtValue } from "../utils";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Card } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 interface Props {

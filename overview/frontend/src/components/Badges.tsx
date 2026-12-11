@@ -1,6 +1,6 @@
 import type { TierKey, LifecycleKey } from "../types";
 import { TIER_LABELS, fmtDate, statusColor } from "../utils";
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 const TIER_CLASSES: Record<TierKey, string> = {

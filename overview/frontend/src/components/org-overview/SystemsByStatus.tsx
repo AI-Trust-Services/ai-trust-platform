@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { Card } from "@/components/ui/card";
+import { Card } from "@ai-trust/ui";
 import { STATUS_CARDS } from "./data";
 
 const MAX_COUNT = Math.max(...STATUS_CARDS.map((c) => c.count));

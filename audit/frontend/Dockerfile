@@ -1,15 +1,38 @@
+# Build context is the repo root. The repo tree is preserved under /app so the
+# Vite/TS "@ai-trust/*" aliases (../../libs/*) and hoisted node_modules resolve.
 FROM node:24-alpine AS build
 WORKDIR /app
-COPY libs/react-hooks /libs/react-hooks
-COPY audit/frontend/package*.json ./
+
+COPY package.json package-lock.json ./
+
+# All workspace manifests must be present so `npm ci` can validate the lockfile
+# against every workspace before installing (deps are hoisted to /app/node_modules).
+COPY libs/react-hooks/package.json libs/react-hooks/
+COPY libs/ui/package.json libs/ui/
+COPY admin/frontend/package.json admin/frontend/
+COPY ai-system-registry/frontend/package.json ai-system-registry/frontend/
+COPY alerts/frontend/package.json alerts/frontend/
+COPY audit/frontend/package.json audit/frontend/
+COPY compliance/frontend/package.json compliance/frontend/
+COPY decision-trace-analyzer/frontend/package.json decision-trace-analyzer/frontend/
+COPY monitoring/frontend/package.json monitoring/frontend/
+COPY overview/frontend/package.json overview/frontend/
+COPY users/frontend/package.json users/frontend/
 RUN npm ci
-COPY audit/frontend/ .
+
+# Shared library sources (resolved via the @ai-trust/* aliases)
+COPY libs/react-hooks libs/react-hooks
+COPY libs/ui libs/ui
+
+# This frontend's source
+COPY audit/frontend/ audit/frontend/
+
 ARG VITE_AUDIT_API_BASE
 ENV VITE_AUDIT_API_BASE=$VITE_AUDIT_API_BASE
 ARG VITE_USERS_API_BASE
 ENV VITE_USERS_API_BASE=$VITE_USERS_API_BASE
-RUN npm run build
+RUN npm -w audit/frontend run build
 
 FROM nginx:alpine
 COPY audit/frontend/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build /app/audit/frontend/dist /usr/share/nginx/html

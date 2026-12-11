@@ -7,9 +7,11 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   base: "/dta/",
   resolve: {
+    dedupe: ["react", "react-dom"],
     alias: {
       "@": path.resolve(__dirname, "src"),
       "@ai-trust/react-hooks": path.resolve(__dirname, "../../libs/react-hooks/src"),
+      "@ai-trust/ui": path.resolve(__dirname, "../../libs/ui/src"),
     },
   },
   server: {

@@ -6,7 +6,7 @@ import { useLuigiInit, useTopHistory } from "./hooks/useLuigi";
 import { useTheme, useBranding } from "@ai-trust/react-hooks";
 import { usePermissions } from "./hooks/usePermissions";
 import { HEALTH_URL } from "./api/client";
-import { Button } from "@/components/ui/button";
+import { Button } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 type ToastFn = (msg: string, isError?: boolean) => void;
