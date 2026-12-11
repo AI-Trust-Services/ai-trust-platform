@@ -6,7 +6,6 @@
     "libs/ui",
     "admin/frontend",
     "ai-system-registry/frontend",
-    "ai-test-bed/frontend",
     "alerts/frontend",
     "audit/frontend",
     "compliance/frontend",

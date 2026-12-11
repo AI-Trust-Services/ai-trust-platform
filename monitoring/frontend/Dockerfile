@@ -11,7 +11,6 @@ COPY libs/react-hooks/package.json libs/react-hooks/
 COPY libs/ui/package.json libs/ui/
 COPY admin/frontend/package.json admin/frontend/
 COPY ai-system-registry/frontend/package.json ai-system-registry/frontend/
-COPY ai-test-bed/frontend/package.json ai-test-bed/frontend/
 COPY alerts/frontend/package.json alerts/frontend/
 COPY audit/frontend/package.json audit/frontend/
 COPY compliance/frontend/package.json compliance/frontend/
