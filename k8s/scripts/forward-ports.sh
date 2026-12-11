@@ -37,7 +37,7 @@ _forward users-backend               8008
 _forward audit-backend               8009
 _forward admin-backend               8010
 
-# cognee-eval-backend is opt-in (cogneeEval.enabled); skip silently if not deployed.
+# cognee-eval-backend is conditional (deployed only when cogneeEval.graphImage is set); skip silently if not deployed.
 COGNEE_ENABLED=false
 if kubectl get svc cognee-eval-backend -n "${NAMESPACE}" > /dev/null 2>&1; then
     _forward cognee-eval-backend 8014

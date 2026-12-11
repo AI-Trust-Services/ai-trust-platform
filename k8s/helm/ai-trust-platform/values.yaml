@@ -121,19 +121,17 @@ indexing:
     serviceType: ClusterIP
 
 # Cognee eval — graph-based grounded Q&A over the EU AI Act.
-# Enabled by default in read-only mode; uses Thalamus for generation (THALAMUS_* in the Secret).
-# graphImage is NOT set here — on Gardener it is injected at deploy time via the
-# COGNEE_GRAPH_IMAGE key in the ai-trust-flux-values-<namespace> Secret (Flux valuesFrom,
-# see k8s/ocm/manifests.yaml). For kind it is set at deploy time via --set by the Makefile.
+# Rendered only when graphImage is set (digest-pinned @sha256 ref).
+# On Gardener: injected via COGNEE_GRAPH_IMAGE in ai-trust-flux-values-<namespace> Secret
+# (Flux valuesFrom, see k8s/ocm/manifests.yaml). On kind: set via --set by the Makefile
+# when COGNEE_GRAPH_TAG resolves. See cognee-eval/CLAUDE.md.
 cogneeEval:
-  enabled: true
   backendPort: 8014
-  dataStorageSize: 5Gi # cognee graph + vector + SQLite data
-  # When graphImage is set (digest-pinned @sha256 ref) the workload is a Deployment whose
-  # emptyDir is hydrated from a frozen graph snapshot image by an init container, and
-  # COGNEE_READONLY=true gates off the ingest/feedback routers. When graphImage is unset
-  # the workload is a StatefulSet with a PVC (ingest mode, full feedback loop).
-  # See cognee-eval/CLAUDE.md.
+  dataStorageSize: 5Gi # emptyDir sizeLimit for the hydrated graph snapshot
+  # graphImage: intentionally unset here — the template is skipped when absent.
+  # Set via --set (kind/Makefile) or Flux valuesFrom (Gardener). Must be a
+  # digest-pinned @sha256 ref; a mutable tag fails the {{- fail }} guard.
+  # graphImage: ghcr.io/ai-trust-services/ai-trust-platform/cognee-graph@sha256:<digest>
 
 # ── the 7 near-identical backend+frontend MFE pairs ──
 # dependsOnJobs: Job names that must Complete before this backend starts
@@ -152,6 +150,8 @@ components:
       KEYCLOAK_URL: http://keycloak:8080
       # Compliance Advisor agent — grounding tools + guardrails.
       INDEXING_BACKEND_URL: http://document-indexing-backend:8011
+      # cognee-eval is conditionally deployed (graphImage required). The advisor
+      # tool that calls this URL is best-effort — DNS failure degrades gracefully.
       COGNEE_BACKEND_URL: http://cognee-eval-backend:8014
     dependsOnJobs: [db-migrate, openfga-provision]
     dependsOnServices:

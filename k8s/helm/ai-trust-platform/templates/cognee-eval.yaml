@@ -1,14 +1,12 @@
-{{- if .Values.cogneeEval.enabled }}
-{{/* Cognee eval backend — graph-based grounded Q&A over the EU AI Act. */}}
-{{- if and .Values.cogneeEval.graphImage (not (regexMatch "@sha256:[a-fA-F0-9]{64}$" .Values.cogneeEval.graphImage)) }}
+{{/* Cognee eval backend — graph-based grounded Q&A over the EU AI Act.
+     graphImage is required: a digest-pinned frozen graph snapshot hydrated into
+     an emptyDir by an init container. The pod is stateless and reconstructs the
+     exact pinned graph on every start.
+     Skipped when graphImage is unset (e.g. kind without COGNEE_GRAPH_TAG). */}}
+{{- if .Values.cogneeEval.graphImage }}
+{{- if not (regexMatch "@sha256:[a-fA-F0-9]{64}$" .Values.cogneeEval.graphImage) }}
 {{- fail "cogneeEval.graphImage must be pinned by @sha256 digest when set" }}
 {{- end }}
-{{- if .Values.cogneeEval.graphImage }}
-{{/* Read-only mode: frozen graph snapshot hydrated into an emptyDir by an init
-     container; COGNEE_READONLY gates off ingest/feedback. No PVC — the pod is
-     stateless and reconstructs the exact pinned graph on every start.
-     When graphImage is unset (COGNEE_GRAPH_TAG blank or imagetools inspect failed)
-     falls through to the StatefulSet branch (ingest mode, local PVC). */}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -39,8 +37,6 @@ spec:
           envFrom:
             - secretRef: { name: {{ .Values.secretName }} }
           env:
-            - name: COGNEE_READONLY
-              value: "true"
             - name: ALLOWED_ORIGINS
               value: {{ .Values.appPublicUrl | quote }}
             # Thalamus (THALAMUS_BASE_URL / THALAMUS_MODEL / THALAMUS_BEARER_TOKEN)
@@ -50,18 +46,26 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /app/.cognee_system
+          # startupProbe covers the lifespan window (consistency_check + uvicorn bind).
+          # Allows up to 90s (9 × 10s) before marking the pod failed on startup —
+          # sized above the default COGNEE_CONSISTENCY_TIMEOUT (30s). Readiness and
+          # liveness probes only begin after startupProbe succeeds.
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: {{ .Values.cogneeEval.backendPort }}
+            failureThreshold: 9
+            periodSeconds: 10
           readinessProbe:
             httpGet:
               path: /health
               port: {{ .Values.cogneeEval.backendPort }}
-            initialDelaySeconds: 10
             periodSeconds: 10
             timeoutSeconds: 5
           livenessProbe:
             httpGet:
-              path: /health
+              path: /livez
               port: {{ .Values.cogneeEval.backendPort }}
-            initialDelaySeconds: 20
             periodSeconds: 30
             timeoutSeconds: 10
             failureThreshold: 10
@@ -69,71 +73,6 @@ spec:
         - name: data
           emptyDir:
             sizeLimit: {{ .Values.cogneeEval.dataStorageSize }}
-{{- else }}
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: cognee-eval-backend
-spec:
-  serviceName: cognee-eval-backend
-  replicas: 1
-  updateStrategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 1
-  selector:
-    matchLabels:
-      {{- include "ai-trust.labels" (dict "name" "cognee-eval-backend") | nindent 6 }}
-  template:
-    metadata:
-      labels:
-        {{- include "ai-trust.labels" (dict "name" "cognee-eval-backend") | nindent 8 }}
-    spec:
-      {{- include "ai-trust.imagePullSecrets" $ | nindent 6 }}
-      containers:
-        - name: cognee-eval-backend
-          image: {{ .Values.image.repository }}/cognee-eval-backend:{{ .Values.image.tag }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          envFrom:
-            - secretRef: { name: {{ .Values.secretName }} }
-          env:
-            - name: ALLOWED_ORIGINS
-              value: {{ .Values.appPublicUrl | quote }}
-            # Thalamus (THALAMUS_BASE_URL / THALAMUS_MODEL / THALAMUS_BEARER_TOKEN)
-            # is read directly from the ai-trust-env Secret via envFrom above.
-          ports:
-            - containerPort: {{ .Values.cogneeEval.backendPort }}
-          volumeMounts:
-            - name: data
-              mountPath: /app/.cognee_system
-          readinessProbe:
-            httpGet:
-              path: /health
-              port: {{ .Values.cogneeEval.backendPort }}
-            initialDelaySeconds: 10
-            periodSeconds: 10
-            timeoutSeconds: 5
-          # Ingestion is synchronous and blocks the asyncio event loop for minutes
-          # (entity extraction + node/edge merge for a full document), so /health
-          # cannot answer promptly during a large ingest. Keep the liveness probe
-          # tolerant enough that a long ingest is never mistaken for a hung pod.
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: {{ .Values.cogneeEval.backendPort }}
-            initialDelaySeconds: 20
-            periodSeconds: 30
-            timeoutSeconds: 10
-            failureThreshold: 10
-  volumeClaimTemplates:
-    - metadata:
-        name: data
-      spec:
-        accessModes: ["ReadWriteOnce"]
-        resources:
-          requests:
-            storage: {{ .Values.cogneeEval.dataStorageSize }}
-{{- end }}
 ---
 apiVersion: v1
 kind: Service

@@ -45,8 +45,5 @@ otel:
   rmqBridgeNodePort: 30802
 
 cogneeEval:
-  enabled: true
-  # graphImage is set at deploy time via COGNEE_GRAPH_IMAGE resolved from COGNEE_GRAPH_TAG in .env
-  # (passed as --set by the Makefile). When graphImage is set the pod runs as a read-only Deployment
-  # hydrated from the frozen GHCR snapshot. When unset (no tag or imagetools inspect failed) it falls
-  # back to a StatefulSet with a local PVC in ingest mode.
+  # graphImage is set at deploy time via --set cogneeEval.graphImage=<digest> by the
+  # Makefile when COGNEE_GRAPH_TAG resolves. When unset, the template is skipped.

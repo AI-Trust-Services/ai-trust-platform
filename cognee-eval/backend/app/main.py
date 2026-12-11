@@ -1,3 +1,4 @@
+import asyncio
 import os
 import time
 import uuid
@@ -8,13 +9,10 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.database import init_db
-from app.cognee_client import setup_cognee, consistency_check
-from app.routers import evaluate, feedback, graph, ingest, ui
+from app import cognee_client
+from app.routers import evaluate
 
 logger = get_logger(__name__)
-
-COGNEE_READONLY = os.environ.get("COGNEE_READONLY", "").lower() in ("1", "true", "yes")
 
 _raw_origins = os.environ.get("ALLOWED_ORIGINS", "")
 _allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
@@ -28,17 +26,30 @@ if not _allowed_origins:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.graph_ready = False
-    await init_db()
-    logger.info("startup.db_ready")
-    setup_cognee()
+    cognee_client.setup_cognee()
     logger.info("startup.cognee_configured")
-    if COGNEE_READONLY:
-        ok, detail = consistency_check()
-        app.state.graph_ready = ok
-        if ok:
-            logger.info("startup.graph_ready", extra={"detail": detail})
-        else:
-            logger.error("startup.graph_inconsistent", extra={"detail": detail})
+    # consistency_check() opens the Kuzu DB synchronously — run in a thread so
+    # the event loop stays responsive, and cap it so a locked/huge snapshot can't
+    # block lifespan indefinitely (readiness probe fires after initialDelaySeconds).
+    _raw_timeout = os.environ.get("COGNEE_CONSISTENCY_TIMEOUT", "30")
+    try:
+        _CHECK_TIMEOUT = int(_raw_timeout)
+    except ValueError:
+        raise RuntimeError(
+            f"COGNEE_CONSISTENCY_TIMEOUT must be a positive integer (got {_raw_timeout!r})"
+        )
+    try:
+        ok, detail = await asyncio.wait_for(
+            asyncio.to_thread(cognee_client.consistency_check),
+            timeout=_CHECK_TIMEOUT,
+        )
+    except TimeoutError:
+        ok, detail = False, f"consistency_check timed out after {_CHECK_TIMEOUT}s"
+    app.state.graph_ready = ok
+    if ok:
+        logger.info("startup.graph_ready", extra={"detail": detail})
+    else:
+        logger.error("startup.graph_inconsistent", extra={"detail": detail})
     yield
 
 
@@ -91,21 +102,23 @@ async def logging_middleware(request: Request, call_next) -> Response:
     return response
 
 
-app.include_router(graph.router, prefix="/v1")
 app.include_router(evaluate.router, prefix="/v1")
-app.include_router(ui.router)
 
-# Graph-mutating routes are not mounted in read-only prod: ingest calls
-# cognee.remember() and feedback-approve re-ingests into the graph. Unmounting
-# them means they 404, so the frozen snapshot can never be altered in prod.
-if not COGNEE_READONLY:
-    app.include_router(ingest.router, prefix="/v1")
-    app.include_router(feedback.router, prefix="/v1")
+
+@app.get("/livez")
+async def livez() -> Response:
+    """Liveness probe — always 200. The process is alive; Kubernetes should not restart it."""
+    return JSONResponse({"status": "ok"})
 
 
 @app.get("/health")
 async def health() -> Response:
-    if COGNEE_READONLY and not getattr(app.state, "graph_ready", False):
+    # graph_ready is set once at startup by consistency_check(). If the snapshot
+    # is missing or torn, this returns 503 permanently — the pod stays NotReady
+    # and Kubernetes won't route traffic to it. A bad graph image must be fixed
+    # by redeploying with a valid graphImage (no ingest path exists at runtime).
+    # Liveness uses /livez (always 200) so this stable 503 never triggers a restart.
+    if not getattr(app.state, "graph_ready", False):
         return JSONResponse(
             {"status": "not_ready", "reason": "graph snapshot missing or inconsistent"},
             status_code=503,
