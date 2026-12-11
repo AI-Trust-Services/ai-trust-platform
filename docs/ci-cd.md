@@ -209,11 +209,7 @@ namespace on `ai-trust-dev`, so several PRs can be validated on the cluster conc
 ### GitHub Actions — Structured Authentication
 
 CI stores no kubeconfig and no cluster credential. Each shoot's kube-apiserver trusts GitHub's OIDC
-issuer through
-[Structured Authentication](https://gardener.cloud/docs/guides/applications/app-ci-cd/#configure-structured-authentication-in-the-garden-cluster)
-— the pattern Gardener documents for application CI/CD. The GitHub identity is used for exactly one
-call, minting the `ocm-system/github-actions` ServiceAccount token; every later step runs as that
-ServiceAccount.
+issuer through [Structured Authentication](https://gardener.cloud/docs/guides/applications/app-ci-cd/#configure-structured-authentication-in-the-garden-cluster).
 
 ```mermaid
 sequenceDiagram
@@ -236,87 +232,20 @@ sequenceDiagram
 - **Shoot side** (team, shoot admin): RBAC for the GitHub identity and the ServiceAccount, per
   namespace, applied by `shoot-cluster-init.sh`.
 
-> **`ai-trust-dev` today:** the ConfigMap applied by the landscape admin carries an extra
-> `claimValidationRule` admitting only `build-push-deploy.yml` on `push` / `workflow_dispatch`. The
-> `garden-deploy` / `garden-reinstall` labels and `integration-tests.yml` are rejected there until it is
-> removed — use [`workflow_dispatch`](#manual-deploy-commands) or the local fallback below.
-
 ### Local machine — Gardener admin (fallback)
 
-If GitHub cannot authenticate to a shoot, a Gardener admin upgrades the namespace from their own
+Shoot admin upgrades the namespace from their own
 machine with `k8s/scripts/deploy-to-gardener.sh`. This is the safe fallback: it assumes an admin
 actor and uses that person's **personal shoot kubeconfig**, so no credential is created, shared or
 stored in GitHub, and every call is attributable to the admin's own identity. It deploys an OCM
 version CI has **already published** and runs the same steps as `apply-to-cluster` — it builds nothing.
 
 ```bash
-gardenctl target --garden <landscape> --project dev --shoot ai-trust    # ai-trust-dev
-eval "$(gardenctl kubectl-env bash)"
-cp secrets.env.example secrets.env && chmod 600 secrets.env   # once — same keys as the GitHub secrets
+
+cp secrets.env.example secrets.env && chmod 600 secrets.env
 
 bash k8s/scripts/deploy-to-gardener.sh --cluster=ai-trust-dev \
   --namespace=<github-username> --ocm-version=<tag-prefix>-<sha12>   # without "0.0.0-"
-```
-
-It overwrites the repo-root `.env` — back up your kind `.env` first. Full runbook →
-[k8s/README.md](../k8s/README.md#deploy-to-gardener-from-a-local-machine-shoot-admin-kubeconfig).
-
----
-
-## Two secrets, two namespaces
-
-Flux resolves `valuesFrom` secrets relative to the HelmRelease's own namespace (`ocm-system`). Flux v2
-has no cross-namespace `valuesFrom` support, so two secrets are maintained **per namespace**:
-
-| Secret | Namespace | Contents | Used by |
-|---|---|---|---|
-| `ai-trust-env` | `<ns>` | Full credential set from `.env` + computed URLs | Helm chart pods via `envFrom` |
-| `ai-trust-flux-values-<ns>` | `ocm-system` | `APP_PUBLIC_URL`, `KEYCLOAK_PUBLIC_URL`, `INGRESS_*`, `IMAGE_TAG` | FluxDeployer `valuesFrom` → HelmRelease |
-
-Only the `ocm-system` copy carries the `-<ns>` suffix: all HelmReleases share that one namespace,
-while each `ai-trust-env` is already isolated by its own namespace. Both are (re)created by
-`k8s/scripts/bootstrap.sh` on every deploy from one `.env`: `k8s/env/<cluster>/.env` plus credentials
-— GitHub Actions secrets in CI, `secrets.env` (same keys, gitignored) for a local deploy.
-
----
-
-## Manual deploy commands
-
-```bash
-# Deploy main to ai-trust-main / namespace ai-trust (same as push to main)
-gh workflow run build-push-deploy.yml --repo AI-Trust-Services/ai-trust-platform --ref main
-
-# Deploy a feature branch to your own namespace on ai-trust-dev
-gh workflow run build-push-deploy.yml --repo AI-Trust-Services/ai-trust-platform \
-  --ref <branch> -f branch=<branch> -f gardener_cluster=ai-trust-dev -f namespace=<github-username>
-
-# Same, letting the namespace default to the triggering user (github.actor, lowercased)
-gh workflow run build-push-deploy.yml --repo AI-Trust-Services/ai-trust-platform \
-  --ref <branch> -f branch=<branch> -f gardener_cluster=ai-trust-dev
-
-# Deploy a feature branch to ai-trust-main (namespace is always ai-trust there)
-gh workflow run build-push-deploy.yml --repo AI-Trust-Services/ai-trust-platform \
-  --ref <branch> -f branch=<branch> -f gardener_cluster=ai-trust-main
-```
-
----
-
-## Manual version changes
-
-`ComponentVersion.spec.version.semver` is set to an exact version string at apply time — the OCM
-controller never auto-upgrades. Every CR is namespace-suffixed, so patch the one belonging to the
-namespace you want to move:
-
-```bash
-# Pin to a different OCM component version
-kubectl patch componentversion ai-trust-platform-<ns> -n ocm-system \
-  --type=merge \
-  -p '{"spec":{"version":{"semver":"0.0.0-<ns>-abc123def456"}}}'
-
-# Update just the image tag (Flux picks it up within 1m)
-kubectl patch secret ai-trust-flux-values-<ns> -n ocm-system \
-  --type=merge \
-  -p '{"stringData":{"IMAGE_TAG":"<ns>-abc123def456"}}'
 ```
 
 ---
@@ -326,23 +255,7 @@ kubectl patch secret ai-trust-flux-values-<ns> -n ocm-system \
 `<ns>` is `ai-trust` on `ai-trust-main`, the developer/PR-author name on `ai-trust-dev`.
 
 ```bash
-# Every namespaced deployment on the cluster at a glance
 kubectl get componentversion,resource,fluxdeployer -n ocm-system
 kubectl get helmrelease -n ocm-system -o wide
-
-# Which OCM component version is reconciled for one namespace
-kubectl get componentversion ai-trust-platform-<ns> -n ocm-system \
-  -o jsonpath='{.spec.version.semver}{"  reconciled="}{.status.reconciledVersion}{"\n"}'
-
-# HelmRelease status
-kubectl get helmrelease ai-trust-<ns> -n ocm-system -o wide
-
-# Pod image tags
-kubectl get pods -n <ns> \
-  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[0].image}{"\n"}{end}'
-
-# OCM controller events
-kubectl describe componentversion ai-trust-platform-<ns> -n ocm-system | tail -20
+kubectl get certificate.cert.gardener.cloud -A
 ```
-
-> **Note:** the `Applied version:` column in `kubectl get componentversion` is blank due to a known display bug in ocm-controller v0.33. The correct value is in `.status.reconciledVersion`.
