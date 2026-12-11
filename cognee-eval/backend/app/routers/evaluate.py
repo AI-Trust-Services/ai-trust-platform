@@ -13,7 +13,7 @@ class EvaluateResponse(BaseModel):
     knowledge_gap: bool
 
 
-@router.post("", response_model=EvaluateResponse, status_code=201)
+@router.post("", response_model=EvaluateResponse)
 async def create_evaluation(body: EvaluateRequest) -> EvaluateResponse:
     """Run grounded Q&A: recall relevant passages, generate an answer, return."""
     passages = await cognee_client.recall(body.question)

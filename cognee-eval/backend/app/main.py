@@ -90,6 +90,11 @@ app.include_router(evaluate.router, prefix="/v1")
 
 @app.get("/health")
 async def health() -> Response:
+    # graph_ready is set once at startup by consistency_check(). If the snapshot
+    # is missing or torn, this returns 503 permanently — the pod never becomes
+    # Ready, Kubernetes won't route traffic to it, and a bad graph image is caught
+    # before it can serve wrong answers. Recovery requires redeploying with a valid
+    # graphImage (there is no ingest path to populate the graph at runtime).
     if not getattr(app.state, "graph_ready", False):
         return JSONResponse(
             {"status": "not_ready", "reason": "graph snapshot missing or inconsistent"},

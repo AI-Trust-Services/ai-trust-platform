@@ -12,11 +12,11 @@ import httpx
 # ── /v1/evaluate ──────────────────────────────────────────────────────────────
 
 
-async def test_create_evaluation_returns_201(client: httpx.AsyncClient):
+async def test_create_evaluation_returns_200(client: httpx.AsyncClient):
     r = await client.post(
         "/v1/evaluate", json={"question": "What is a high-risk AI system?"}
     )
-    assert r.status_code == 201
+    assert r.status_code == 200
     body = r.json()
     assert (
         body["answer"]
@@ -37,7 +37,7 @@ async def test_create_evaluation_knowledge_gap_when_no_passages(
     _cc.recall = AsyncMock(return_value=[])
     try:
         r = await client.post("/v1/evaluate", json={"question": "Unknown question?"})
-        assert r.status_code == 201
+        assert r.status_code == 200
         body = r.json()
         assert body["knowledge_gap"] is True
         assert body["source_evidence"] == []
@@ -52,3 +52,15 @@ async def test_health_returns_ok(client: httpx.AsyncClient):
     r = await client.get("/health")
     assert r.status_code == 200
     assert r.json() == {"status": "ok"}
+
+
+async def test_health_returns_503_when_graph_not_ready(client: httpx.AsyncClient):
+    from app.main import app
+
+    app.state.graph_ready = False
+    try:
+        r = await client.get("/health")
+        assert r.status_code == 503
+        assert r.json()["status"] == "not_ready"
+    finally:
+        app.state.graph_ready = True
