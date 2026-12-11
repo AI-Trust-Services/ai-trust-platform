@@ -410,12 +410,6 @@ export interface ModelSystemResponse {
   role: string | null;
 }
 
-export interface PreviewResult {
-  tier: TierKey;
-  basis: string;
-  obligations: string[];
-}
-
 // ── AI-assisted registration ──────────────────────────────────────────────
 export type ChatRole = "user" | "assistant" | "system";
 
@@ -469,57 +463,6 @@ export interface ClassificationResult {
   basis: string;
   obligations: string[];
   annex_iii_area: number | null;
-}
-
-export interface AssistTurnResponse {
-  message: string;
-  extracted_fields: Record<string, unknown>;
-  next_field: string | null;
-  complete: boolean;
-  degraded: boolean;
-  inferred_flags: RationaleItem[] | null;
-  classification: ClassificationResult | null;
-}
-
-export interface AssistExtractResponse {
-  extracted_fields: Record<string, unknown>;
-  notes: string | null;
-}
-
-export interface AISystemFormData {
-  name: string;
-  version: string;
-  provider: string;
-  org_name: string;
-  org_role: OrgRole;
-  provider_country: string;
-  deployment_country: string | null;
-  system_type: SystemType;
-  autonomy_level: AutonomyLevel;
-  lifecycle: LifecycleKey;
-  description: string;
-  intended_purpose: string;
-  is_gpai: boolean;
-  training_compute_flops: number;
-  is_chatbot: boolean;
-  generates_synthetic_content: boolean;
-  subliminal_manipulation: boolean;
-  exploits_vulnerability: boolean;
-  social_scoring_public: boolean;
-  real_time_biometric_public: boolean;
-  emotion_recognition_workplace: boolean;
-  untargeted_facial_scraping: boolean;
-  predictive_policing: boolean;
-  biometric_categorisation_sensitive: boolean;
-  is_biometric_identification: boolean;
-  is_critical_infrastructure: boolean;
-  is_education_related: boolean;
-  is_employment_related: boolean;
-  is_credit_scoring: boolean;
-  is_public_service: boolean;
-  is_law_enforcement: boolean;
-  is_migration: boolean;
-  is_judicial_admin: boolean;
 }
 
 // Payload for the redesigned registration form. The owner is set server-side to

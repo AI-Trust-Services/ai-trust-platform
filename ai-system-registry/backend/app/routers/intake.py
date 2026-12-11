@@ -13,14 +13,18 @@ from ai_trust_persistence.audit import log_audit_event
 from ai_trust_persistence.models.ai_system import AISystem
 from ai_trust_persistence.models.system_workflow_step import SystemWorkflowStep
 from app import email_sender
-from app.classifier import ClassificationResult
 from app.ids import new_id
 from app.routers.systems import (
     _assert_valid_contributors,
     _blocked_contributor_usernames,
 )
 from app.schemas import AISystemCreate, AISystemResponse, IntakeResponse
-from app.schemas.ai_system import AISystemImport, ImportFailure, ImportResult
+from app.schemas.ai_system import (
+    AISystemImport,
+    ClassificationResult,
+    ImportFailure,
+    ImportResult,
+)
 from fastapi import (
     APIRouter,
     BackgroundTasks,

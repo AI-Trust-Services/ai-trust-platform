@@ -10,7 +10,6 @@ name: "Pre-merge check: microservice E2E tests"
 # calls in their e2e conftests. ClickHouse tables are created by each conftest
 # with plain MergeTree() — no tiered storage policy, no MinIO dependency.
 #
-# ai-test-bed mocks the registry evaluate call and MinIO — only Postgres is required.
 # cognee-eval uses in-memory SQLite and mocks all cognee calls — no infra required.
 # document-indexing mocks MinIO — only Postgres is required.
 
@@ -64,7 +63,6 @@ jobs:
           COMPONENTS=(
             admin/backend
             ai-system-registry/backend
-            ai-test-bed/backend
             alerts/backend
             audit/backend
             cognee-eval/backend
