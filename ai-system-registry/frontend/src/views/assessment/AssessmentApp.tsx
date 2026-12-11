@@ -452,7 +452,7 @@ export default function AssessmentApp() {
   // flows keep state.tier (kept fresh server-side). isCoReview already implies the
   // cycle is locked (not approved), so no extra guard is needed here.
   const displayTier =
-    isCoReview && solverResult ? solverTier(solverResult.risk.labelId) : undefined;
+    isCoReview && solverResult?.risk ? solverTier(solverResult.risk.labelId) : undefined;
   const displayTransparency =
     isCoReview && solverResult ? (solverResult.transparency?.result ?? false) : undefined;
 
@@ -517,7 +517,7 @@ export default function AssessmentApp() {
             basePath={basePath}
             currentAnswers={currentAnswers}
             classificationPending={state.prefill_pending || !solverResult || !hasClassificationSignal(solverResult)}
-            solverTier={solverResult ? labelToTier(solverResult.risk.labelId) : undefined}
+            solverTier={solverResult?.risk ? labelToTier(solverResult.risk.labelId) : undefined}
             canIssue={can("systems:approve") && state.status_label === "locked" && isAssignedCo(state)}
             onIssue={() => navigate(`/systems/${id}/assessment/issue`)}
             coMode={isCoReview}
