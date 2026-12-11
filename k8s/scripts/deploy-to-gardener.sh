@@ -201,8 +201,8 @@ while true; do
     READY=$(echo "$HR" | jq -r '.status.conditions[]? | select(.type=="Ready") | .status' 2>/dev/null || echo "")
     REASON=$(echo "$HR" | jq -r '.status.conditions[]? | select(.type=="Ready") | .reason' 2>/dev/null || echo "")
     MSG=$(echo "$HR" | jq -r '.status.conditions[]? | select(.type=="Ready") | .message' 2>/dev/null || echo "")
-    LAST=$(echo "$HR" | jq -r '.status.lastAppliedRevision // ""' 2>/dev/null || echo "")
-    echo "    [${ELAPSED}s] Ready=${READY} reason=${REASON} lastApplied=${LAST}"
+    LAST=$(echo "$HR" | jq -r '.status.lastAttemptedRevision // ""' 2>/dev/null || echo "")
+    echo "    [${ELAPSED}s] Ready=${READY} reason=${REASON} lastAttempted=${LAST}"
     [[ -n "$MSG" ]] && echo "              message: ${MSG}"
 
     case "$REASON" in
