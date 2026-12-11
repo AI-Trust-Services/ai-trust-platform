@@ -1,11 +1,9 @@
-{{- if .Values.cogneeEval.enabled }}
 {{/* Cognee eval backend — graph-based grounded Q&A over the EU AI Act.
      graphImage is required: a digest-pinned frozen graph snapshot hydrated into
      an emptyDir by an init container. The pod is stateless and reconstructs the
-     exact pinned graph on every start. */}}
-{{- if not .Values.cogneeEval.graphImage }}
-{{- fail "cogneeEval.graphImage must be set (digest-pinned @sha256 ref)" }}
-{{- end }}
+     exact pinned graph on every start.
+     Skipped when graphImage is unset (e.g. kind without COGNEE_GRAPH_TAG). */}}
+{{- if .Values.cogneeEval.graphImage }}
 {{- if not (regexMatch "@sha256:[a-fA-F0-9]{64}$" .Values.cogneeEval.graphImage) }}
 {{- fail "cogneeEval.graphImage must be pinned by @sha256 digest when set" }}
 {{- end }}
