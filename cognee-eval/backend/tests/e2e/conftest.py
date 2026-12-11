@@ -24,15 +24,6 @@ os.environ.setdefault("COGNEE_DATA_PATH", "/tmp/cognee_test")
 def _stub_cognee_modules() -> None:
     cognee_stub = types.ModuleType("cognee")
     cognee_stub.config = MagicMock()
-
-    for name in [
-        "cognee",
-        "cognee.modules",
-        "cognee.modules.search",
-        "cognee.modules.search.types",
-        "cognee.modules.search.types.SearchType",
-    ]:
-        sys.modules.setdefault(name, types.ModuleType(name))
     sys.modules["cognee"] = cognee_stub
 
     litellm_stub = types.ModuleType("litellm")

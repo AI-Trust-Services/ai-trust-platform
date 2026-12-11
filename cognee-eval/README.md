@@ -3,8 +3,8 @@
 Graph ingestion **always happens in ai-test-lab** (Docker Compose, separate repo).
 ai-trust-platform always runs with a digest-pinned `cogneeEval.graphImage`, pulling a frozen snapshot from GHCR.
 
-- **ai-test-lab** (`graphImage` unset equivalent): Docker Compose, full ingest + feedback loop, owns the live graph.
-- **Frozen-graph mode** (`graphImage` set): Deployment + emptyDir hydrated from a digest-pinned GHCR image; ingest/feedback routes return 404.
+- **ai-test-lab** (separate repo): Docker Compose, full ingest + feedback loop, owns the live graph.
+- **ai-trust-platform** (this repo): always read-only. Only `POST /v1/evaluate` exists — no ingest, no feedback routes.
 
 ---
 
