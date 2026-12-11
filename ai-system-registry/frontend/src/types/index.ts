@@ -602,9 +602,9 @@ export interface ResolvedLabel {
 }
 
 export interface ResolveResponse {
-  risk: ResolvedLabel;
+  risk: ResolvedLabel | null;
   transparency: ResolvedLabel | null;
-  roles: ResolvedLabel[];
+  roles: ResolvedLabel[] | null;
 }
 
 export interface LabelOverrides {

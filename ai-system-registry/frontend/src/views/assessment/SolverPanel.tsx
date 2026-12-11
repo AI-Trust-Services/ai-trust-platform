@@ -35,7 +35,7 @@ function roleDisplay(role: string): string {
 
 /** Human-readable combined headline, e.g. "High-risk with transparency obligations". */
 function headingLabel(solverResult: ResolveResponse): string {
-  const tier = activeTab(solverResult.risk.labelId);
+  const tier = activeTab(solverResult.risk!.labelId);
   const base = CLASSIFICATION_TABS.find((t) => t.key === tier)?.label ?? "Minimal or no risk";
   // Transparency is orthogonal and never applies to a prohibited practice.
   if (tier !== "prohibited" && solverResult.transparency?.result) {
@@ -48,9 +48,9 @@ function labelDisplay(labelId: string): string {
   return labelId.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** No real answers yet: solver returns MINIMAL with confidenceBand=null as a fallback default. */
+/** No real answers yet: solver returns risk=null or MINIMAL(confidenceBand=null) as a fallback. */
 export function hasClassificationSignal(r: ResolveResponse): boolean {
-  return r.risk.confidenceBand !== null || r.risk.source === "user";
+  return r.risk != null && (r.risk.confidenceBand !== null || r.risk.source === "user");
 }
 
 /** Map a solver risk labelId to the CO-issuable tier string. Shared so the sidebar
@@ -83,7 +83,7 @@ export function SolverPanel({ solverResult, pending, heading, role }: SolverPane
   // itself stays and flips its label to "Pending" (#5d9c6ca8).
   const isPending =
     pending || !solverResult || !hasClassificationSignal(solverResult);
-  const tab = isPending ? null : activeTab(solverResult.risk.labelId);
+  const tab = isPending ? null : activeTab(solverResult.risk!.labelId);
   return (
     <div className="rounded-xl border border-border bg-card p-6">
       <div className="flex items-start justify-between gap-3">
@@ -107,7 +107,7 @@ export function SolverPanel({ solverResult, pending, heading, role }: SolverPane
               "text-2xl font-bold " +
               (isPending
                 ? "text-[#1147E9]"
-                : (TIER_HEADING_CLS[activeTab(solverResult!.risk.labelId)] ?? "text-foreground"))
+                : (TIER_HEADING_CLS[activeTab(solverResult!.risk!.labelId)] ?? "text-foreground"))
             }
           >
             {isPending ? "Pending" : headingLabel(solverResult!)}
@@ -117,7 +117,7 @@ export function SolverPanel({ solverResult, pending, heading, role }: SolverPane
         <h2 className="mt-4 text-lg font-bold">
           {"Preliminary Risk Classification: "}
           <span className="text-[#1147E9]">
-            {isPending ? "Pending" : labelDisplay(solverResult!.risk.labelId)}
+            {isPending ? "Pending" : labelDisplay(solverResult!.risk!.labelId)}
           </span>
         </h2>
       )}
@@ -169,23 +169,23 @@ export function SolverPanel({ solverResult, pending, heading, role }: SolverPane
       {!heading && !isPending && (
         <>
           <div className="mt-3 flex items-center gap-3">
-            {solverResult!.risk.confidenceBand && (
-              <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${BAND_CLS[solverResult!.risk.confidenceBand] ?? ""}`}>
-                {solverResult!.risk.confidenceBand} confidence
+            {solverResult!.risk!.confidenceBand && (
+              <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${BAND_CLS[solverResult!.risk!.confidenceBand] ?? ""}`}>
+                {solverResult!.risk!.confidenceBand} confidence
               </span>
             )}
-            {solverResult!.risk.source === "user" && (
+            {solverResult!.risk!.source === "user" && (
               <span className="rounded-full border border-[#c4b5fd] bg-[#f5f3ff] px-2.5 py-0.5 text-xs font-medium text-[#6d28d9]">
                 override
               </span>
             )}
           </div>
-          {solverResult!.risk.explanation && (
-            <p className="mt-3 text-sm text-muted-foreground">{solverResult!.risk.explanation}</p>
+          {solverResult!.risk!.explanation && (
+            <p className="mt-3 text-sm text-muted-foreground">{solverResult!.risk!.explanation}</p>
           )}
-          {solverResult!.roles.filter((r) => r.result).length > 0 && (
+          {(solverResult!.roles ?? []).filter((r) => r.result).length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
-              {solverResult!.roles.filter((r) => r.result).map((r) => (
+              {(solverResult!.roles ?? []).filter((r) => r.result).map((r) => (
                 <span
                   key={r.labelId}
                   className={`rounded-full border px-2.5 py-0.5 text-xs ${
