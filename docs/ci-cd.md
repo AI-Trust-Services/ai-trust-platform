@@ -15,10 +15,10 @@ project `dev`.
 
 ## Deploy flow
 
-| Path | Actor | Cluster auth | Use |
-|---|---|---|---|
-| **GitHub Actions** — `build-push-deploy.yml`, `pr-deployment-test.yml` | CI | [Structured Authentication](#github-actions--structured-authentication) — GitHub OIDC token → 1 h ServiceAccount token | every deploy |
-| **Local machine** — `k8s/scripts/deploy-to-gardener.sh` | Gardener admin | personal shoot admin kubeconfig | [fallback](#local-machine--gardener-admin-fallback) when GitHub auth fails |
+| Path | Actor | Cluster auth |
+|---|---|---|
+| **GitHub Actions** — `build-push-deploy.yml`, `pr-deployment-test.yml` | CI | [Structured Authentication](#github-actions--structured-authentication) |
+| **Local machine** — `k8s/scripts/deploy-to-gardener.sh` | Gardener admin [fallback](#local-machine--gardener-admin-fallback) | personal shoot admin kubeconfig |
 
 Every deploy is **namespace-scoped**: one run deploys exactly one namespace, and the cluster keeps one
 independent OCM + Flux CR set per namespace. In the diagram below, **`NS`** is that namespace —
@@ -103,33 +103,7 @@ flowchart LR
     linkStyle default stroke:#777982,stroke-width:1px
 ```
 
-**Flow:** **GitHub Actions** resolves the target namespace first, then builds the Docker images, the
-Helm chart, and the OCM component — every artifact tagged `NS-<sha>` and pushed to **GHCR**. The
-deploy step (`.github/actions/apply-to-cluster`) authenticates via Structured Authentication, runs
-`bootstrap.sh` (namespace, secrets, ConfigMaps) and applies the OCM CRs to the **Gardener cluster**
-with `${NAMESPACE}` and `${OCM_VERSION}` substituted, where a new component version triggers the chain
-**OCM → Flux → Helm**: OCM resolves the pinned component, Flux creates/reconciles the `HelmRelease`
-`ai-trust-NS` (it lives in `ocm-system`, with `targetNamespace: NS`), and Helm runs
-`helm upgrade --install ai-trust-NS -n NS` to roll the pods. The deploy step then force-reconciles a
-`Stalled` HelmRelease and polls it every 60 s for up to 15 min, failing fast on
-`InstallFailed`/`UpgradeFailed`. The **local fallback** enters at the same point with an
-already-published version — it builds nothing.
-
-**How `NS` is resolved** (`prepare` job in `build-push-deploy.yml`, or `compute-vars` for the
-`garden-deploy` label path, then `apply-to-cluster`):
-
-| Target | Namespace |
-|---|---|
-| `ai-trust-main` | always `ai-trust` — the platform's long-running namespace, never derived |
-| `garden-deploy` label on a PR | the PR author's GitHub username, lowercased |
-| any other cluster | the `namespace` workflow input, else `github.actor` lowercased |
-| fallback in `apply-to-cluster` | `K8S_NAMESPACE` from `k8s/env/<cluster>/.env`, else `ai-trust` |
-
 ### One cluster, many namespaces
-
-A single shoot cluster runs **one** OCM controller and **one** Flux, both of which manage an
-independent block of objects per namespace, so several deployments coexist on the same cluster
-without touching each other. The two clusters use that capability very differently.
 
 **`ai-trust-main` — production.** The namespace is always `ai-trust`, never derived from the actor.
 Every push to `main` deploys automatically; images, chart and OCM version are prefixed
@@ -210,112 +184,23 @@ flowchart LR
     linkStyle default stroke:#777982,stroke-width:1px
 ```
 
-| Scope | Objects |
-|---|---|
-| **Per namespace** | ComponentVersion `ai-trust-platform-<ns>`, Resource `ai-trust-platform-chart-<ns>`, FluxDeployer + HelmRelease `ai-trust-<ns>`, Secret `ai-trust-flux-values-<ns>` (all in `ocm-system`) · namespace `<ns>` with all pods, PVCs, Ingress, `ai-trust-env` secret, `ghcr-pull-secret` · TLS cert `<ns>/ai-trust-tls` + DNS name · image/chart/OCM version prefix `<ns>-<sha>` |
-| **Shared per cluster** | OCM controller, Flux controllers, Traefik ingress controller and its LB Service (each namespace's hostnames are *merged* into the `dns.gardener.cloud/dnsnames` annotation, not overwritten), the `ocm-system` namespace, `ghcr-credentials` secret |
-
-Hostnames follow the namespace: the `ai-trust` namespace uses the bare shoot domain, every other
-namespace gets `<ns>.<shoot-domain>`, `keycloak.<ns>.<shoot-domain>`, `minio.<ns>.<shoot-domain>`
-(`k8s/env/<cluster>/.env` templates these with `${NAMESPACE}`). Because image tags and OCM versions
-are prefixed per namespace, concurrent deployments can never resolve each other's artifacts.
-
 A namespace must be provisioned once before its first deploy (cert, DNS, namespace-scoped CI RBAC):
 
 ```bash
 bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>
 ```
-
-Without it the deploy fails — the CI identity holds no rights in an unprovisioned namespace.
-
----
-
-## Trigger rules
-
-`<sha>` is the 12-character short SHA; `<ns>` the resolved namespace.
-
-| Event | Namespace | Images built | OCM published | Deploys to |
-|---|---|---|---|---|
-| Push to `main` | `ai-trust` | ✓ `ai-trust-main-<sha>` | ✓ `0.0.0-ai-trust-main-<sha>` | `ai-trust-main` / `ai-trust` (automatic) |
-| `garden-deploy` label on a PR | `<pr-author>` | ✓ `<pr-author>-<sha>` | ✓ `0.0.0-<pr-author>-<sha>` | `ai-trust-dev` / `<pr-author>` |
-| `garden-reinstall` label on a PR | `<pr-author>` | ✓ `<pr-author>-<sha>` | ✓ `0.0.0-<pr-author>-<sha>` | `ai-trust-dev` / `<pr-author>` — after a forced namespace wipe |
-| `workflow_dispatch` → `ai-trust-dev` | input, else `github.actor` | ✓ `<ns>-<sha>` | ✓ `0.0.0-<ns>-<sha>` | `ai-trust-dev` / `<ns>` |
-| `workflow_dispatch` → `ai-trust-main` | `ai-trust` (forced) | ✓ `ai-trust-main-<sha>` | ✓ `0.0.0-ai-trust-main-<sha>` | `ai-trust-main` / `ai-trust` |
-| Local `deploy-to-gardener.sh` (Gardener admin) | `--namespace` | — reuses an existing tag | — reuses an existing version | `--cluster` / `--namespace` |
-
-The tag prefix for `ai-trust-main` is the **cluster** name, not its namespace (`ai-trust-main-<sha>`,
-not `ai-trust-<sha>`) — otherwise it would collide with an `ai-trust` namespace on another cluster.
-
----
-
-## PR deployment test — `garden-deploy` label
-
-`.github/workflows/pr-deployment-test.yml` builds a PR branch and deploys it to the PR author's
-namespace on `ai-trust-dev`, so several PRs can be validated on the cluster concurrently. Adding the
-`garden-deploy` label triggers it (`on: pull_request [labeled]`).
-
-The entire pipeline runs as **one job** (`namespace-deployment-test`) whose steps chain the composite
-actions `compute-vars` → `build-images` → `package-chart` → `publish-ocm` → `apply-to-cluster`. That
-single job's success/failure **is** the PR check — there is no separate `deploy-test` commit status.
-
-1. **authorize** — only an org member (repo `admin`/`write`/`maintain`) may trigger it; anyone else
-   gets a rejection comment and the step exits non-zero (failing the job/check).
-2. **build** — `compute-vars` resolves the namespace (PR author, lowercased) and the `<ns>-<sha>`
-   tag; `build-images` checks out the PR head SHA and builds every image in parallel with
-   `docker buildx bake` (`docker-bake.hcl`).
-3. **publish + deploy** — `package-chart` and `publish-ocm` push the chart and OCM component, then
-   `apply-to-cluster` deploys into the author's namespace — a full build + OCM publish + namespaced
-   deploy, all inline (no `workflow_call` into `build-push-deploy.yml`).
-4. **report** — success/failure PR comments (and app-URL comments on linked issues) via `if: success()`
-   / `if: failure()` steps that never mask the job's own conclusion.
-
-### `garden-reinstall` — deploy from a clean namespace
-
-The `garden-reinstall` label runs the **same workflow and the same job** as `garden-deploy` (the job
-`if:` accepts either label; a job-level `REINSTALL` flag gates two extra steps). Use it when an in-place
-upgrade is not enough — stale PVC data (postgres, clickhouse, minio, document-indexing, cognee-eval
-StatefulSets keep their PVCs across `helm uninstall`), leftover pods/jobs, or a wedged HelmRelease.
-Like `garden-deploy` the label stays on the PR; remove and re-add it to run again.
-
-The wipe overlaps the image build instead of adding to it:
-
-1. **Start (right after `compute-vars`)** — composite action `reinstall-cleanup-start` authenticates to
-   the shoot cluster early (same pattern as `integration-tests.yml`) and launches
-   `k8s/scripts/uninstall-namespace.sh <ns>` **detached** (`setsid nohup`), writing a log, PID and
-   exit-code file under `$RUNNER_TEMP`. It uses its own copy of the kubeconfig, because
-   `apply-to-cluster` re-authenticates later and rewrites the workspace one.
-2. **Build / package / publish** run as usual while the cleanup works.
-3. **Wait (right before `Deploy to cluster`)** — the step *Wait for namespace cleanup* blocks until the
-   exit-code file appears (timeout 15 min), prints the cleanup log, and **fails the job** if the cleanup
-   failed, timed out, or its process died. The deploy therefore never starts on a half-cleaned namespace.
-   The existing failure steps resolve the seeded commit statuses to `error` as for any failed deploy.
-
-`uninstall-namespace.sh` order (all deletes `--ignore-not-found`, idempotent):
-
-| # | Action | Why |
-|---|---|---|
-| 1 | delete FluxDeployer `ai-trust-<ns>` (`ocm-system`) | first — otherwise it recreates the HelmRelease |
-| 2 | delete HelmRelease `ai-trust-<ns>`, wait ≤120 s | Flux runs `helm uninstall`; if it hangs, **finalizers are stripped** |
-| 3 | delete StatefulSets, Deployments, Jobs (`--all`) in `<ns>` | controllers go before pods, so pods are not respawned |
-| 4 | delete ReplicaSets, Pods `--all --force --grace-period=0` | |
-| 5 | delete PVCs `--all --force --grace-period=0` | after pods, so PVC protection can release |
-| 6 | verify pods/StatefulSets/PVCs are gone | PVCs still `Terminating` after ≤120 s get their finalizers stripped; exit non-zero if anything remains |
-
-**Deliberately kept:** the namespace itself, all Secrets/ConfigMaps (incl. the TLS cert secret), the
-Gardener `Certificate`, the Traefik ServersTransport, the RBAC Roles (all provisioned once by
-`shoot-cluster-init.sh`, not recreatable by CI), and the OCM `Resource`/`ComponentVersion` (re-applied
-by `apply-to-cluster`). Guards: the script refuses an invalid name and the protected namespaces
-(`default`, `kube-*`, `ocm-system`, `flux-system`, `ai-trust`, `traefik`); a namespace that does not exist
-yet is a no-op (first deploy).
-
 **RBAC prerequisite.** The CI service account cannot delete Pods/StatefulSets/ReplicaSets with the base
 `rbac.yaml`. `k8s/gardener_init/rbac-reinstall.yaml` grants exactly that per namespace, and
 `shoot-cluster-init.sh` applies it **only for the `ai-trust-dev` cluster** (`ai-trust-main` keeps its
 least-privilege RBAC). Namespaces initialised before this feature need a **one-time re-run**:
-```bash
-bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>
-```
-Otherwise the cleanup's `kubectl auth can-i` preflight fails the job immediately with that exact hint.
+
+
+`.github/workflows/pr-deployment-test.yml` builds a PR branch and deploys it to the PR author's
+namespace on `ai-trust-dev`, so several PRs can be validated on the cluster concurrently. Adding the
+`garden-deploy` or `garden-reinstall` label triggers it (`on: pull_request [labeled]`).
+
+* `garden-deploy` — upgrades the helm 
+* `garden-reinstall` — fresh install by delete of previous deploy
 
 ---
 
