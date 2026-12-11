@@ -1,3 +1,9 @@
+/* Tailwind v4: force-scan the shared component sources. They live outside each
+ * MFE's own project root, so @tailwindcss/vite's auto-detection misses them and
+ * purges their utility classes. Every MFE imports this file, so one @source here
+ * covers all of them. Path is relative to this file (libs/ui/src/). */
+@source "./components";
+
 /*
  * @ai-trust/ui — canonical design-token layer
  * ==========================================================================
