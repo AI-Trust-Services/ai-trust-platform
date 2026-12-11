@@ -42,6 +42,7 @@ The graph snapshot is hydrated at startup from `cogneeEval.graphImage` (a digest
 | `THALAMUS_BEARER_TOKEN` | _(empty)_ | Bearer token; required when `THALAMUS_BASE_URL` is a real gateway |
 | `THALAMUS_EMBEDDING_MODEL` | `Snowflake/snowflake-arctic-embed-m` | Embedding model for recall query vectorisation — must match the model used during ingest in ai-test-lab |
 | `COGNEE_DATA_PATH` | `/app/.cognee_system` | Where Cognee stores its databases (hydrated from `graphImage`) |
+| `COGNEE_CONSISTENCY_TIMEOUT` | `30` | Seconds before the startup `consistency_check()` is abandoned and the pod stays NotReady |
 | `COGNEE_LLM_RATE_LIMIT_REQUESTS` | `60` | Per-minute LLM call cap passed to `litellm.rpm_limit` |
 | `COGNEE_SKIP_CONNECTION_TEST` | `true` (set in code) | Suppresses cognee's first-use probe; override with `false` to re-enable |
 | `ALLOWED_ORIGINS` | — | Required — comma-separated CORS origins |
@@ -55,7 +56,7 @@ The graph snapshot is hydrated at startup from `cogneeEval.graphImage` (a digest
 
 ## Helm
 
-`cogneeEval.graphImage` is **required** when `cogneeEval.enabled: true` and must be a digest-pinned `@sha256` ref. The template fails with `{{- fail }}` if unset or not digest-pinned.
+The template renders only when `cogneeEval.graphImage` is set to a digest-pinned `@sha256` ref — skipped entirely when unset (e.g. kind without `COGNEE_GRAPH_TAG`). A non-digest value fails with `{{- fail }}`.
 
 On Gardener the image digest is injected at deploy time via the `COGNEE_GRAPH_IMAGE` key in the Flux `valuesFrom` Secret. On kind it is set via `--set` in the Makefile.
 
@@ -70,7 +71,7 @@ The graph image is built only by the `promote-graph.yml` workflow in ai-test-lab
 ```bash
 cd cognee-eval/backend
 make setup      # first time — creates .venv, installs requirements-test.txt
-make test-e2e   # 3 tests, no Docker or gateway needed
+make test-e2e   # 4 tests, no Docker or gateway needed
 ```
 
 The e2e suite (`tests/e2e/`) uses `httpx.AsyncClient` + `ASGITransport` — no running server needed.

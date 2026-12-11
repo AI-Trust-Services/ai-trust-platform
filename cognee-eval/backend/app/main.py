@@ -99,13 +99,19 @@ async def logging_middleware(request: Request, call_next) -> Response:
 app.include_router(evaluate.router, prefix="/v1")
 
 
+@app.get("/livez")
+async def livez() -> Response:
+    """Liveness probe — always 200. The process is alive; Kubernetes should not restart it."""
+    return JSONResponse({"status": "ok"})
+
+
 @app.get("/health")
 async def health() -> Response:
     # graph_ready is set once at startup by consistency_check(). If the snapshot
-    # is missing or torn, this returns 503 permanently — the pod never becomes
-    # Ready, Kubernetes won't route traffic to it, and a bad graph image is caught
-    # before it can serve wrong answers. Recovery requires redeploying with a valid
-    # graphImage (there is no ingest path to populate the graph at runtime).
+    # is missing or torn, this returns 503 permanently — the pod stays NotReady
+    # and Kubernetes won't route traffic to it. A bad graph image must be fixed
+    # by redeploying with a valid graphImage (no ingest path exists at runtime).
+    # Liveness uses /livez (always 200) so this stable 503 never triggers a restart.
     if not getattr(app.state, "graph_ready", False):
         return JSONResponse(
             {"status": "not_ready", "reason": "graph snapshot missing or inconsistent"},
