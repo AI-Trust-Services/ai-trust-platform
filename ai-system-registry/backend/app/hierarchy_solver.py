@@ -99,16 +99,19 @@ def _pipeline_label(c: dict) -> ResolvedLabel:
 
 
 def _user_label(
-    label_id: str, result: bool, explanation: str | None = None
-) -> ResolvedLabel:
-    return ResolvedLabel(
-        labelId=label_id,
-        result=result,
-        source="user",
-        confidence=100,
-        confidenceBand="High",
-        explanation=explanation,
-    )
+    label_id: str, result: bool | None, explanation: str | None = None
+) -> ResolvedLabel | None:
+    if result is None:  # Edge Case. If all rules are None, return None
+        return None
+    else:
+        return ResolvedLabel(
+            labelId=label_id,
+            result=result,
+            source="user",
+            confidence=100,
+            confidenceBand="High",
+            explanation=explanation,
+        )
 
 
 def _minimal_label(combined: dict[str, ResolvedLabel]) -> ResolvedLabel:
@@ -138,6 +141,15 @@ def solve(
 ) -> ResolveResponse:
     """Resolve pipeline_result into a ResolveResponse.
 
+    Args:
+        pipeline_result: Pipeline-2 output dict — ``{classifications: [{labelId, result, confidence,
+            explanation}], skipped_labels: [{labelId, ...}], questionnaire_run_key: str}``.
+        overrides: Optional user overrides. ``labels`` force a per-label bool; ``riskWinner`` forces
+            the winning risk label (beats ``labels``); ``answers`` re-evaluate rules against merged
+            answers (requires ``questionnaire_result``).
+        questionnaire_result: Pipeline-1 output dict — ``{results: [{questionId, answer: [{value}],
+            ...}]}``. Required when ``overrides.answers`` is non-empty; ignored otherwise.
+
     Override precedence (highest first): riskWinner > labels > answers re-eval > pipeline.
     """
     classifications: list[dict] = pipeline_result.get("classifications", [])
@@ -155,21 +167,27 @@ def solve(
         _validate_overrides(overrides, classifications, all_question_ids)
 
     # Pre-compute answer-override results before the loop so the loop is pure lookup.
-    answer_results: dict[str, bool] = {}
-    if overrides and overrides.answers:
-        base_answers = (
-            _build_answers_map(questionnaire_result) if questionnaire_result else {}
-        )
+    answer_results: dict[str, bool | None] = {}
 
+    base_answers = (
+        _build_answers_map(questionnaire_result) if questionnaire_result else {}
+    )
+
+    has_overrides = overrides and overrides.answers
+
+    if has_overrides:
         effective_answers = (
             base_answers | overrides.answers
         )  # overrides win on conflict
+    else:
+        effective_answers = base_answers
 
-        # Re-evaluate all labels with merged answers;
-        # if new answer trigger a change of risk label or label, below it will be handeled
-        # with answer_results
-        for lbl in all_labels:
-            answer_results[lbl["id"]] = eval_label(lbl, effective_answers)
+    # (Re)evaluate all labels
+    # if new answer trigger a change of risk label or label, below it will be handeled
+    # with answer_results
+    # Also needed if we find an non answered label
+    for lbl in all_labels:
+        answer_results[lbl["id"]] = eval_label(lbl, effective_answers)
 
     # Build combined: iterate pipeline classifications, then skipped labels revived by overrides.
     combined: dict[str, ResolvedLabel] = {}
@@ -180,7 +198,9 @@ def solve(
             combined[lid] = _user_label(
                 lid, overrides.labels[lid], c.get("explanation")
             )
-        elif lid in answer_results:
+        elif (
+            has_overrides and lid in answer_results
+        ):  # in case overides changed the label
             combined[lid] = _user_label(lid, answer_results[lid], c.get("explanation"))
         else:  # pipeline result unchanged
             combined[lid] = _pipeline_label(c)
@@ -193,9 +213,26 @@ def solve(
             overrides and lid in overrides.labels
         ):  # direct label override revives skipped
             combined[lid] = _user_label(lid, overrides.labels[lid])
-        elif answer_results.get(lid):  # answer override revives skipped
+        elif has_overrides and answer_results.get(
+            lid
+        ):  # answer override revives skipped
             combined[lid] = _user_label(lid, answer_results[lid])
         # else: stays out of combined — skipped and not revived
+
+    # this is a special case: pipeline doesnt give any answers
+    prohibited = combined.get("PROHIBITED")
+    high_risk = combined.get("HIGH_RISK")
+    is_indeterminate = (
+        # PROHIBITED unknown
+        prohibited is None
+        # PROHIBITED=False …
+        or (
+            prohibited is not None
+            and not prohibited.result
+            # … but HIGH_RISK unknown
+            and high_risk is None
+        )
+    )
 
     # Resolve risk winner.
     if overrides and overrides.risk_winner:
@@ -203,6 +240,8 @@ def solve(
         risk = _user_label(
             overrides.risk_winner, True, prior.explanation if prior else None
         )
+    elif is_indeterminate:
+        risk = None
     else:
         winner_id = "MINIMAL"
         for label_id in _RISK_HIERARCHY[:-1]:
@@ -218,8 +257,12 @@ def solve(
         if lbl.get("activate", False) and lbl["id"] in combined
     ]
 
+    # if pipeline does not have any answers for roles
+    if all(role is None for role in roles):
+        roles = None
+
     # Transparency: resolved independently of risk hierarchy, except PROHIBITED — suppressed there.
-    if risk.label_id == "PROHIBITED":
+    if risk is not None and risk.label_id == "PROHIBITED":
         transparency = None
     else:
         transparency = combined.get(_TRANSPARENCY_LABEL_ID)
@@ -278,13 +321,20 @@ _LABEL_TO_TIER: dict[str, str] = {
 }
 
 
-def label_to_tier(label_id: str) -> str:
-    """Map a solver risk-winner labelId to a DB tier string."""
-    return _LABEL_TO_TIER[label_id]
+def risk_label_to_db_tier(risk: ResolvedLabel | None) -> str:
+    """Map a solver risk-winner to a DB tier string. risk=None → pending."""
+    if risk is None:
+        return "pending"
+    return _LABEL_TO_TIER[risk.label_id]
 
 
-def org_role_from_roles(roles: list[ResolvedLabel]) -> str | None:
+def role_label_to_db_role(roles: list[ResolvedLabel] | None | list[None]) -> str | None:
     """Derive org_role from the solver's role labels."""
+    if roles is None:
+        return "has_no_answers"
+    if all([role is None for role in roles]):
+        return "has_no_answers"
+    roles = [role for role in roles if role is not None]
     has_provider = any(r.label_id == "PROVIDER" and r.result for r in roles)
     has_deployer = any(r.label_id == "DEPLOYER" and r.result for r in roles)
     if has_provider and has_deployer:

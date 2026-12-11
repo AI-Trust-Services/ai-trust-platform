@@ -88,7 +88,7 @@ export default function CoIssueView() {
   // solverResult is usually null at mount (async fetch hasn't landed yet).
   useEffect(() => {
     if (coTouched || !solverResult) return;
-    const derived = mapLabelToTier(solverResult.risk.labelId);
+    const derived = solverResult.risk ? mapLabelToTier(solverResult.risk.labelId) : undefined;
     if (derived) setTier(derived);
   }, [solverResult, coTouched]);
 

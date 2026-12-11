@@ -4,18 +4,24 @@ Pure functions, no I/O, no LLM coupling. Mirrors the operator semantics defined
 in the LLM-2 system prompt (§4, §7.1, §7.2) so that answer overrides can be
 re-evaluated deterministically in Python without a pipeline re-run.
 
-Operator semantics (§7.1/§7.2):
+Three-valued result — eval_tree returns True / False / None, where None means
+"unknown" (no usable answer). This is NOT full Kleene logic: None surfaces only
+when a whole group is unknown. A None mixed with any known value counts as
+falsy, exactly as Python's ``all()``/``any()`` treat it.
+
+Operator semantics (§7.1/§7.2) — evaluated only once the atom has ≥1 eligible value:
 - EQUALS       — true when at least one eligible answer value equals the configured value.
 - CONTAINS     — true when the configured value is present among eligible answer values.
 - NOT_CONTAINS — true when the configured value is NOT present among eligible answer values.
-  (Includes the empty-answer case: no eligible values → value is absent → true.)
-- all — true when ALL remaining eligible children are true; empty group → false.
-- any — true when AT LEAST ONE eligible child is true; empty group → false.
+- IN           — true when any eligible value is in the configured values list.
+- all — None iff EVERY child is None; otherwise all(children) (None is falsy); empty group → False.
+- any — None iff EVERY child is None; otherwise any(children) (None is falsy); empty group → False.
 
 Special answers (§4) — filtered out before atom evaluation:
   NOT_ENOUGH_INFORMATION, CONFLICT, NOT_APPLICABLE.
-If no eligible values remain for an atom condition, it evaluates to false
-(not excluded from the parent group — the atom itself resolves false).
+An atom with no eligible values (only special answers, or unanswered) resolves
+to None (unknown) — NOT False — so a fully-unanswered label stays distinguishable
+from a genuine negative, and NOT_CONTAINS no longer fires on an empty answer.
 
 """
 
@@ -67,34 +73,38 @@ def get_question_ids_from_label(label: dict) -> set[str]:
     return ids
 
 
-def eval_tree(when: dict, answers_by_qid: dict[str, list[str]]) -> bool:
+def eval_tree(when: dict, answers_by_qid: dict[str, list[str]]) -> bool | None:
     """Evaluate a ``when`` tree against a map of {questionId: [answer values]}.
+
+    Returns True / False / None, where None = "unknown" (no usable answer to all conditions).
 
     Input Example:
       when: {"any": [{"questionId": "High_Risk_1", "operator": "CONTAINS", "value": "MACHINERY"}, ...]}
       answers_by_qid: {"High_Risk_1": ["MACHINERY", "NOT_ENOUGH_INFORMATION"], "Prohibited_1": ["YES"]}
 
-    Special answers are filtered internally at atom evaluation time (§7.1).
     Raises ``ValueError`` on an unknown operator so mis-configured rule trees
     fail loudly rather than silently classifying wrong.
     """
     if "all" in when:
-        children = when["all"]
-        results = [eval_tree(child, answers_by_qid) for child in children]
-        return all(results) if results else False
+        results = [eval_tree(child, answers_by_qid) for child in when["all"]]
+        if set(results) == {None}:  # every child unknown → unknown
+            return None
+        return all(results) if results else False  # a None child counts as falsy
 
     if "any" in when:
-        children = when["any"]
-        results = [eval_tree(child, answers_by_qid) for child in children]
-        return any(results) if results else False
+        results = [eval_tree(child, answers_by_qid) for child in when["any"]]
+        if set(results) == {None}:  # every child unknown → unknown
+            return None
+        return any(results) if results else False  # a None child counts as falsy
 
     # Atom condition: {questionId, operator, value}
     qid = when.get("questionId")
     operator = when.get("operator")
     configured_value = when.get("value")
 
-    raw_values = answers_by_qid.get(qid, [])
-    eligible = [v for v in raw_values if v not in _SPECIAL_ANSWERS]
+    eligible = [v for v in answers_by_qid.get(qid, []) if v not in _SPECIAL_ANSWERS]
+    if not eligible:
+        return None  # only special answers, or unanswered → unknown
 
     if operator in ("EQUALS", "CONTAINS"):
         return configured_value in eligible
@@ -111,9 +121,17 @@ def eval_tree(when: dict, answers_by_qid: dict[str, list[str]]) -> bool:
     )
 
 
-def eval_label(label: dict, answers_by_qid: dict[str, list[str]]) -> bool:
-    """Return true when at least one rule in the label evaluates to true."""
+def eval_label(label: dict, answers_by_qid: dict[str, list[str]]) -> bool | None:
+    """OR over the label's rules: True if any rule is true, None if EVERY rule is
+    unknown (no rule could be evaluated), else False. No rules → False."""
+    evals = list()
     for rule in label.get("rules", []):
-        if eval_tree(rule.get("when", {}), answers_by_qid):
+        evaluation_rule = eval_tree(rule.get("when", {}), answers_by_qid)
+        if evaluation_rule is True:
             return True
+        else:
+            evals.append(evaluation_rule)
+    # edge case: if all rules applies to None
+    if set(evals) == {None}:
+        return None
     return False
