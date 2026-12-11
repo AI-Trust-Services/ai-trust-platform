@@ -321,17 +321,19 @@ _LABEL_TO_TIER: dict[str, str] = {
 }
 
 
-def label_to_tier(label_id: str) -> str:
-    """Map a solver risk-winner labelId to a DB tier string."""
-    return _LABEL_TO_TIER[label_id]
+def risk_label_to_db_tier(risk: ResolvedLabel | None) -> str:
+    """Map a solver risk-winner to a DB tier string. risk=None → pending."""
+    if risk is None:
+        return "pending"
+    return _LABEL_TO_TIER[risk.label_id]
 
 
-def org_role_from_roles(roles: list[ResolvedLabel] | None | list[None]) -> str | None:
+def role_label_to_db_role(roles: list[ResolvedLabel] | None | list[None]) -> str | None:
     """Derive org_role from the solver's role labels."""
     if roles is None:
-        return None
+        return "has_no_answers"
     if all([role is None for role in roles]):
-        return None
+        return "has_no_answers"
     roles = [role for role in roles if role is not None]
     has_provider = any(r.label_id == "PROVIDER" and r.result for r in roles)
     has_deployer = any(r.label_id == "DEPLOYER" and r.result for r in roles)

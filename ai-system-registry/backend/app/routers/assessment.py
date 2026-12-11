@@ -49,8 +49,8 @@ from app.dossier import (
     write_output_layer_in_session,
 )
 from app.hierarchy_solver import (
-    label_to_tier,
-    org_role_from_roles,
+    risk_label_to_db_tier,
+    role_label_to_db_role,
     resolve_latest_for_system,
     solve,
 )
@@ -644,9 +644,9 @@ async def _run_prefill_background(
     async def _on_classification_done(classification_output: dict) -> None:
         """Tier step: solve the classification result, persist tier/org_role."""
         result = solve(classification_output["result"], overrides=None)
-        tier = label_to_tier(result.risk.label_id)
-        org_role = org_role_from_roles(result.roles)
-        basis = result.risk.explanation or tier
+        tier = risk_label_to_db_tier(result.risk)
+        org_role = role_label_to_db_role(result.roles)
+        basis = (result.risk and result.risk.explanation) or tier
         async with SessionLocal() as session:
             row = await _get_system(session, system_id)
             row.tier = tier
@@ -1368,14 +1368,14 @@ async def confirm_question(
         except LookupError:
             pass  # no pipeline run yet — skip re-solve, tier stays as-is
         else:
-            tier = label_to_tier(result.risk.label_id)
-            org_role = org_role_from_roles(result.roles)
+            tier = risk_label_to_db_tier(result.risk)
+            org_role = role_label_to_db_role(result.roles)
             async with SessionLocal() as session:
                 row = await _get_system(session, system_id)
                 row.tier = tier
                 if org_role is not None:
                     row.org_role = org_role
-                row.basis = result.risk.explanation or tier
+                row.basis = (result.risk and result.risk.explanation) or tier
                 await session.commit()
 
     return ConfirmResponse(question_key=question_key, confirmed=True)

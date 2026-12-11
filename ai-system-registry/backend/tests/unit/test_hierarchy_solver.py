@@ -164,16 +164,22 @@ def test_answer_override_revives_skipped_high_risk_supported_operator():
 
 
 def test_label_to_tier_all_cases():
-    assert hierarchy_solver.label_to_tier("PROHIBITED") == "prohibited"
-    assert hierarchy_solver.label_to_tier("HIGH_RISK") == "high"
-    assert hierarchy_solver.label_to_tier("MINIMAL") == "minimal_no"
+    from app.schemas.hierarchy_solver import ResolvedLabel
+
+    def _r(label_id):
+        return ResolvedLabel(label_id=label_id, result=True, source="pipeline", confidence=80.0, confidence_band="High", explanation=None)
+
+    assert hierarchy_solver.risk_label_to_db_tier(_r("PROHIBITED")) == "prohibited"
+    assert hierarchy_solver.risk_label_to_db_tier(_r("HIGH_RISK")) == "high"
+    assert hierarchy_solver.risk_label_to_db_tier(_r("MINIMAL")) == "minimal_no"
 
 
 def test_label_to_tier_unknown_raises():
     import pytest
+    from app.schemas.hierarchy_solver import ResolvedLabel
 
     with pytest.raises(KeyError):
-        hierarchy_solver.label_to_tier("GPAI")
+        hierarchy_solver.risk_label_to_db_tier(ResolvedLabel(label_id="GPAI", result=True, source="pipeline", confidence=80.0, confidence_band="High", explanation=None))
 
 
 def test_org_role_both():
@@ -197,7 +203,7 @@ def test_org_role_both():
             explanation=None,
         ),
     ]
-    assert hierarchy_solver.org_role_from_roles(roles) == "both"
+    assert hierarchy_solver.role_label_to_db_role(roles) == "both"
 
 
 def test_org_role_provider_only():
@@ -221,7 +227,7 @@ def test_org_role_provider_only():
             explanation=None,
         ),
     ]
-    assert hierarchy_solver.org_role_from_roles(roles) == "provider"
+    assert hierarchy_solver.role_label_to_db_role(roles) == "provider"
 
 
 def test_org_role_deployer_only():
@@ -237,7 +243,7 @@ def test_org_role_deployer_only():
             explanation=None,
         ),
     ]
-    assert hierarchy_solver.org_role_from_roles(roles) == "deployer"
+    assert hierarchy_solver.role_label_to_db_role(roles) == "deployer"
 
 
 def test_org_role_none():
@@ -253,11 +259,11 @@ def test_org_role_none():
             explanation=None,
         ),
     ]
-    assert hierarchy_solver.org_role_from_roles(roles) is None
+    assert hierarchy_solver.role_label_to_db_role(roles) is None
 
 
 def test_org_role_empty():
-    assert hierarchy_solver.org_role_from_roles([]) is None
+    assert hierarchy_solver.role_label_to_db_role([]) == "has_no_answers"
 
 
 # ---------------------------------------------------------------------------
