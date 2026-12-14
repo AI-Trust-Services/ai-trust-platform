@@ -3,7 +3,7 @@ name: Playwright Frontend Tests
 # Three ways in:
 #   1. workflow_run — automatic, after a successful deployment (the main path)
 #        PR   — "PR Deployment Test" (garden-deploy label) → ai-trust-dev / <pr-author>
-#        main — "Deployment Workflow" (push to main)       → ai-trust-main  / ai-trust
+#        main — "Deployment Workflow" (push to main)       → ai-trust-prod  / ai-trust
 #   2. workflow_dispatch — optional manual run / re-run against a live namespace,
 #      no redeploy. Both inputs are defaulted, so it is one click.
 #   3. pull_request [labeled] with "playwright-test" — re-run tests from the feature
@@ -52,9 +52,10 @@ on:
         type: choice
         options:
           - ai-trust-dev
+          - ai-trust-prod
           - ai-trust-main
       namespace:
-        description: "Namespace to test (blank = ai-trust on ai-trust-main, else your username)"
+        description: "Namespace to test (blank = ai-trust on ai-trust-prod/ai-trust-main, else your username)"
         required: false
         type: string
   # Label-triggered re-run from the feature branch — add "playwright-test" to a PR that
@@ -105,7 +106,7 @@ jobs:
             cluster="${cluster:-ai-trust-dev}"
             namespace="${{ inputs.namespace }}"
             if [[ -z "${namespace}" ]]; then
-              if [[ "${cluster}" == "ai-trust-main" ]]; then
+              if [[ "${cluster}" == "ai-trust-prod" || "${cluster}" == "ai-trust-main" ]]; then
                 namespace="ai-trust"
               else
                 namespace="${GITHUB_ACTOR,,}"
@@ -124,7 +125,7 @@ jobs:
               # Read cluster/namespace/head_sha from the artifact uploaded by build-push-deploy.yml.
               # head_sha identifies the deployed commit — use it for checkout and commit status,
               # not workflow_run.head_sha which points to the workflow file's commit.
-              cluster=$(cat /tmp/deployment-context/cluster 2>/dev/null | tr -d '[:space:]' || echo "ai-trust-main")
+              cluster=$(cat /tmp/deployment-context/cluster 2>/dev/null | tr -d '[:space:]' || echo "ai-trust-prod")
               namespace=$(cat /tmp/deployment-context/namespace 2>/dev/null | tr -d '[:space:]' || echo "ai-trust")
               head_sha=$(cat /tmp/deployment-context/head_sha 2>/dev/null | tr -d '[:space:]' || echo "${{ github.event.workflow_run.head_sha }}")
             else
@@ -145,7 +146,9 @@ jobs:
           fi
           namespace="${namespace,,}"
 
-          if [[ "${cluster}" == "ai-trust-main" ]]; then
+          if [[ "${cluster}" == "ai-trust-prod" ]]; then
+            app_url="https://ai-trust.prod.shoot.gardener.ic.showroom.apeirora.eu"
+          elif [[ "${cluster}" == "ai-trust-main" ]]; then
             app_url="https://ai-trust-main.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu"
           else
             app_url="https://${namespace}.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu"
