@@ -120,6 +120,8 @@ export default function QuestionView() {
       : null;
 
   const changedFromAi = qState?.answer_source === "manual";
+  // #554 — true when the answer was changed after a prior confirmed state.
+  const needsFreshComment = qState?.needs_fresh_comment ?? false;
   // #498 — on an approved cycle the backend overlays the compliance officer's FINAL
   // per-question answer onto `answer`, flagged here. The owner's read-only "View
   // results" then shows the issued answer (consistent with the issued classification),
@@ -308,7 +310,11 @@ export default function QuestionView() {
       markSaved();
       const s = await reload();
       fetchSolverResult(s);
-      if (nextKey) navigate(`${basePath}/q/${nextKey}`);
+      if (nextKey) {
+        navigate(`${basePath}/q/${nextKey}`);
+      } else {
+        navigate(`${basePath}/submit`);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Confirm failed");
     } finally {
@@ -328,7 +334,11 @@ export default function QuestionView() {
   const coConfirm = () => {
     if (!questionKey) return;
     toggleCoConfirm(questionKey, true);
-    if (nextKey) navigate(`${basePath}/q/${nextKey}`);
+    if (nextKey) {
+      navigate(`${basePath}/q/${nextKey}`);
+    } else {
+      navigate(`${basePath}/issue`);
+    }
   };
   const coConfirmedThis = !!questionKey && coConfirmed.includes(questionKey);
 
@@ -498,8 +508,9 @@ export default function QuestionView() {
       : _isRealVal(answer.trim() || null);
   // The CONFIRM gate: must be editable, have a real answer, and (if changed from AI)
   // a qualifying comment recorded after the change.
+  const commentRequired = changedFromAi || needsFreshComment;
   const confirmDisabled =
-    busy || !canEdit || !ownerHasAnswer || (changedFromAi && !hasQualifyingComment);
+    busy || !canEdit || !ownerHasAnswer || (commentRequired && !hasQualifyingComment);
   // Per-option provenance markers (CO review mode): literal "AI" / "Owner" pills (not
   // the owner's name/initials — #498) so the CO sees which source proposed an option.
   const ProvenancePill = ({ label }: { label: string }) => (
@@ -758,9 +769,9 @@ export default function QuestionView() {
             Select an answer before confirming.
           </p>
         )}
-        {changedFromAi && !hasQualifyingComment && canEdit && (
+        {commentRequired && !hasQualifyingComment && canEdit && (
           <p className="mt-3 text-xs font-medium text-[#8b3a00]">
-            You changed the AI answer — add a comment explaining the change before confirming.
+            You changed the answer — add a comment explaining the change before confirming.
           </p>
         )}
 
@@ -829,7 +840,7 @@ export default function QuestionView() {
         <button
           onClick={() => prevKey && navigate(`${basePath}/q/${prevKey}`)}
           disabled={!prevKey}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground disabled:opacity-40"
+          className="inline-flex items-center gap-1 rounded-md border border-border px-4 py-1.5 text-sm hover:bg-accent disabled:opacity-40"
         >
           <ChevronLeft className="size-4" /> Previous
         </button>
@@ -871,7 +882,7 @@ export default function QuestionView() {
               title={
                 !ownerHasAnswer
                   ? "Select an answer before confirming"
-                  : changedFromAi && !hasQualifyingComment
+                  : commentRequired && !hasQualifyingComment
                     ? "Add a comment explaining the change before confirming"
                     : undefined
               }
