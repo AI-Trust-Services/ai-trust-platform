@@ -284,6 +284,7 @@ async def register_system(
             if s.startswith("["):
                 try:
                     import json as _j
+
                     items = [v for v in _j.loads(s) if isinstance(v, str)]
                     return any(
                         v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items
