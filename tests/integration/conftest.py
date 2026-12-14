@@ -278,7 +278,15 @@ async def register_system(
                 return False
             s = str(ans).strip()
             if q["question_key"] in _MULTISELECT_KEYS or s.startswith("["):
-                return s not in ("[]", "")
+                # Empty array or array whose only element is the sentinel are not confirmable.
+                if s in ("[]", ""):
+                    return False
+                try:
+                    import json as _j
+                    items = _j.loads(s)
+                    return bool(items) and items != ["NOT_APPLICABLE"]
+                except (ValueError, TypeError):
+                    return False
             return s not in _SCALAR_SENTINELS
 
         for _ in range(10):  # bounded; gating depth is shallow, a few passes suffice
