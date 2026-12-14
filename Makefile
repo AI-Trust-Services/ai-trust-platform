@@ -117,7 +117,7 @@ test-e2e:
 		kubectl port-forward svc/postgres   5432:5432 -n $(NAMESPACE) > /tmp/ai-trust-pg-fwd.log 2>&1 & PG_PID=$$!; \
 		kubectl port-forward svc/clickhouse 8123:8123 -n $(NAMESPACE) > /tmp/ai-trust-ch-fwd.log 2>&1 & CH_PID=$$!; \
 		sleep 2; \
-		COMPONENTS="admin/backend ai-system-registry/backend ai-test-bed/backend alerts/backend audit/backend cognee-eval/backend compliance/backend decision-trace-analyzer/backend document-indexing/backend monitoring/backend overview/backend users/backend"; \
+		COMPONENTS="admin/backend ai-system-registry/backend alerts/backend audit/backend cognee-eval/backend compliance/backend decision-trace-analyzer/backend document-indexing/backend monitoring/backend overview/backend users/backend"; \
 		FAILED=""; \
 		for component in $$COMPONENTS; do \
 			echo "==> $$component"; \

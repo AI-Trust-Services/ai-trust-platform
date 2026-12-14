@@ -131,7 +131,7 @@ All traffic enters through port 8080 (oauth2-proxy). Frontend and backend ports 
 |---|---|
 | Luigi shell / entry point | http://localhost:8080 |
 | Keycloak (browser login) | http://localhost:8180 |
-| Frontends | `/registry/`, `/overview/`, `/monitoring/`, `/alerts/`, `/dta/`, `/compliance/`, `/iam/`, `/audit/`, `/admin/`, `/ai-test-bed/` under `:8080` |
+| Frontends | `/registry/`, `/overview/`, `/monitoring/`, `/alerts/`, `/dta/`, `/compliance/`, `/iam/`, `/audit/`, `/admin/` under `:8080` |
 | Backend APIs | `/api/{registry,overview,monitoring,alerts,dta,compliance,audit,admin}/v1` under `:8080` (health at `/api/*/health`, docs at `/api/registry/docs`) |
 | IAM / roles API | `/api/users/v1/iam` · current-user permissions `/api/users/v1/me/permissions` |
 | PostgreSQL | localhost:5432 / db `ai_trust` |
@@ -181,7 +181,7 @@ See [docs/architecture.md](docs/architecture.md) for repo layout, GenAI observab
 
 ## Frontend stacks
 
-All React frontends (registry, alerts, DTA, compliance, monitoring, overview, users, iam, audit, admin, ai-test-bed) share:
+All React frontends (registry, alerts, DTA, compliance, monitoring, overview, users, iam, audit, admin) share:
 - **Stack** — React 19, React Router 8, TypeScript 5.8. Use React 19 APIs (no `forwardRef`/`React.FC`, `use()` where applicable).
 - **Build** — Vite 6 (`npm run build → dist/`), multi-stage Dockerfile (`node:24-alpine` build → `nginx:alpine` serve).
 - **Base path** — `base` in `vite.config.ts` (e.g. `/registry/`) for correct asset resolution under the shell sub-path.
@@ -221,7 +221,7 @@ Static HTML + `luigi-config.js` served by nginx (Luigi core from CDN). The shell
 
 ## MVP scope — disabling services without removing code
 
-**Enabled:** core governance (registry, compliance, overview, users/IAM, admin, shell + Postgres/Keycloak/OpenFGA/MinIO), RAG indexing (document-indexing, embedding-service), Audit (backend/frontend, audit-flush-worker, ClickHouse). **Disabled:** AI test-bed MFE + `testbed-seed` Job, GenAI-Observability (monitoring, alerts, decision-trace-analyzer), OTLP pipeline (otel-collector, otel-rmq-bridge, otel-clickhouse-consumer) and with them RabbitMQ. ClickHouse stays — Audit always needs it.
+**Enabled:** core governance (registry, compliance, overview, users/IAM, admin, shell + Postgres/Keycloak/OpenFGA/MinIO), RAG indexing (document-indexing, embedding-service), Audit (backend/frontend, audit-flush-worker, ClickHouse). **Disabled:** GenAI-Observability (monitoring, alerts, decision-trace-analyzer), OTLP pipeline (otel-collector, otel-rmq-bridge, otel-clickhouse-consumer) and with them RabbitMQ. ClickHouse stays — Audit always needs it.
 
 **Nothing is deleted** — a service is switched off by config across build, OCM, Helm, nginx and nav layers; grep `[MVP-off]` to find every toggle.
 
@@ -232,7 +232,7 @@ Static HTML + `luigi-config.js` served by nginx (Luigi core from CDN). The shell
 | Build (kind) | `k8s/scripts/build-and-load-images.sh` | `MVP_DISABLED` guard in `build()`; override with `--service <name>` |
 | Deploy (MFE pairs) | `values.yaml` `components[].enabled` + `templates/components.yaml` | `enabled: false` skips rendering |
 | Deploy (infra/workers) | `values.yaml` `rabbitmq`/`otel`/`policyChecker` `.enabled` | template wrapped in `{{- if .Values.<x>.enabled }}`. ClickHouse + audit-flush-worker render unconditionally |
-| Seed Jobs | `templates/jobs.yaml` | `testbed-seed` Job gated by `{{- if $testbedEnabled }}` — toggled with the `ai-test-bed` component flag |
+| Seed Jobs | `templates/jobs.yaml` | Jobs for MVP-off services are removed |
 | Proxy | `shell/nginx.conf` | `location` blocks commented out — **mandatory**: static `proxy_pass` hostnames resolve at startup; missing upstream stops the shell |
 | Nav | `shell/public/luigi-config.js` | nav node + alerts bell injection commented out |
 
@@ -250,7 +250,7 @@ When you add a new service, update all of these together — nothing enforces pa
 - Add the image as an `ociImage` resource in `.ocm/component-constructor.yaml` — must mirror the bake list exactly (missing entry ships broken; extra entry aborts deploy).
 - New/changed env var or secret → add to `.env.example`; it flows to k8s via `k8s/scripts/bootstrap.sh`'s Secret.
 - New `depends_on: condition:` → add the matching `waitForTcp`/`waitForHttp`/`waitForJob` initContainer (helpers in `_helpers.tpl`).
-- New one-shot Job → use `ai-trust.jobName` helper for `metadata.name` (appends `-r<.Release.Revision>`). Do **not** add `helm.sh/hook` annotations. A Job reusing an existing image does **not** need a new bake target, `build-and-load-images.sh` entry, or OCM resource — see `testbed-seed` Job as the reference.
+- New one-shot Job → use `ai-trust.jobName` helper for `metadata.name` (appends `-r<.Release.Revision>`). Do **not** add `helm.sh/hook` annotations. A Job reusing an existing image does **not** need a new bake target, `build-and-load-images.sh` entry, or OCM resource.
 - Renamed/moved a mounted file → update both `docker-compose.yml` `volumes:` **and** `bootstrap.sh` `--from-file`. Nothing enforces this in CI.
 - **Data-artifact images** (`cognee-eval/graph-image/`) are built only by `promote-graph.yml` — intentionally **not** in `docker-bake.hcl` `group "default"` or `build-and-load-images.sh`. See [cognee-eval/CLAUDE.md](cognee-eval/CLAUDE.md).
 
@@ -300,10 +300,8 @@ Keycloak-backed user management plus the IAM/roles API (see "Authorization — R
 Platform administration — SMTP mail config, platform settings, branding/white-labeling, summary dashboard. Details → [admin/CLAUDE.md](admin/CLAUDE.md).
 
 ### document-indexing/ (port 8011, `/api/indexing/`) — k8s-only
-Reusable document indexing + retrieval service (chunk → embed → hybrid dense+FTS retrieval), served by `document-indexing/backend`, `document-indexing-worker`, and `embedding-service`. No frontend MFE — UI lives in `ai-test-bed/`. Details → [document-indexing/CLAUDE.md](document-indexing/CLAUDE.md).
+Reusable document indexing + retrieval service (chunk → embed → hybrid dense+FTS retrieval), served by `document-indexing/backend`, `document-indexing-worker`, and `embedding-service`. No frontend MFE. Details → [document-indexing/CLAUDE.md](document-indexing/CLAUDE.md).
 
-### ai-test-bed/ (port 8013, `/api/ai-test-bed/`) — k8s-only — **[MVP-off]**
-EU AI Act classification test harness consuming document-indexing and registry. **Disabled in the MVP** (images + `testbed-seed` Job toggled off; RAG layer stays enabled — grep `[MVP-off]`). Details → [ai-test-bed/CLAUDE.md](ai-test-bed/CLAUDE.md).
 
 ## Environment variables
 

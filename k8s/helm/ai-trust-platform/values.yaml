@@ -251,14 +251,3 @@ components:
     dependsOnServices: []
     openfgaConfig: true
 
-  - name: ai-test-bed
-    enabled: false  # [MVP-off] AI test-bed MFE (RAG/document-indexing stays enabled)
-    backendPort: 8013
-    rootPath: /api/ai-test-bed
-    extraEnv:
-      OPENFGA_URL: http://openfga:8080
-      REGISTRY_BACKEND_URL: http://ai-system-registry-backend:8001
-      INDEXING_BACKEND_URL: http://document-indexing-backend:8011
-    dependsOnJobs: [db-migrate, openfga-provision]
-    dependsOnServices: []
-    openfgaConfig: true
