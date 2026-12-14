@@ -46,10 +46,14 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /app/.cognee_system
-          # startupProbe covers the lifespan window (consistency_check + uvicorn bind).
-          # Allows up to 90s (9 × 10s) before marking the pod failed on startup —
-          # sized above the default COGNEE_CONSISTENCY_TIMEOUT (30s). Readiness and
-          # liveness probes only begin after startupProbe succeeds.
+          # startupProbe gates on the process binding its port, which happens
+          # only after the ASGI lifespan (setup_cognee + consistency_check)
+          # completes. /livez always returns 200 once reachable, so this probe
+          # fails only if lifespan hangs past the 90s budget (9 × 10s) — sized
+          # above the default COGNEE_CONSISTENCY_TIMEOUT (30s). A bad graph does
+          # not fail startup: it leaves startupProbe passing and the readiness
+          # probe (/health) failing. Readiness and liveness begin only after
+          # startupProbe succeeds.
           startupProbe:
             httpGet:
               path: /livez

@@ -140,7 +140,7 @@ async def recall(query: str, top_k: int = 10) -> list[dict]:
             except Exception:  # noqa: BLE001
                 payload = {}
         text = payload.get("text", "") or row.get("text", "")
-        node_id = row.get("id", "")
+        node_id = str(row.get("id", ""))
         score = row.get("_distance", None)
         if text:
             out.append({"text": text, "node_id": node_id, "score": score})

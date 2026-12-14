@@ -35,6 +35,8 @@ async def lifespan(app: FastAPI):
     try:
         _CHECK_TIMEOUT = int(_raw_timeout)
     except ValueError:
+        _CHECK_TIMEOUT = 0
+    if _CHECK_TIMEOUT <= 0:
         raise RuntimeError(
             f"COGNEE_CONSISTENCY_TIMEOUT must be a positive integer (got {_raw_timeout!r})"
         )
