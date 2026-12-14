@@ -638,6 +638,111 @@ async def test_revert_to_ai_original_clears_confirmation(client: httpx.AsyncClie
 
 
 @pytest.mark.asyncio
+async def test_revert_to_ai_original_after_confirm_requires_comment(
+    client: httpx.AsyncClient,
+):
+    """#554: changing a confirmed answer back to the AI original voids the prior
+    confirmation and requires a fresh comment before re-confirming."""
+    system_id = await _create_system(client)
+    await _open_with_concrete(client, system_id)  # Scope_1 → YES
+    qkey = "Scope_1"
+    # Confirm the AI answer unchanged.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # Change to NO, add comment, confirm.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "NO"},
+        headers=_hdr(_OWNER),
+    )
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Changed to NO."},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # Revert to YES (AI original) — needs_fresh_comment is now sticky.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    # Confirm without a fresh comment → 422.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    # Add a fresh comment and confirm → 200.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Reverted back to AI original."},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_confirm_previously_confirmed_answer_requires_comment(
+    client: httpx.AsyncClient,
+):
+    """#554: changing a confirmed answer to a new value also requires a fresh comment."""
+    system_id = await _create_system(client)
+    await _open_with_concrete(client, system_id)  # Scope_1 → YES
+    qkey = "Scope_1"
+    # Change to NO, add comment, confirm.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "NO"},
+        headers=_hdr(_OWNER),
+    )
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "First change."},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # Change again to YES (different from confirmed NO — needs_fresh_comment set).
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    # Stale comment does not qualify — confirm without fresh comment → 422.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    # Add fresh comment → confirm succeeds.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Second change rationale."},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
 async def test_state_exposes_ai_original_answer_after_override(
     client: httpx.AsyncClient,
 ):

@@ -1030,6 +1030,7 @@ async def _build_state(
                 ai_original_answer=st.ai_original_answer if st else None,
                 llm_pending=llm_pending,
                 co_overridden=co_overridden,
+                needs_fresh_comment=bool(st and st.needs_fresh_comment),
             )
         )
 
@@ -1307,15 +1308,12 @@ async def confirm_question(
         if not _has_confirmable_answer(current):
             raise HTTPException(422, "A valid answer is required before confirming")
         changed = _changed_from_ai(state, current)
-        # NOTE (binary vs multi-option): the gate only fires when the answer differs
-        # from the AI original (`_changed_from_ai`). On a binary YES/NO question the
-        # only way to "change again" after confirming is to revert to the AI original,
-        # which is NOT a change (changed=False) and correctly needs no comment — so the
-        # needs_fresh_comment clause has no visible effect there. It bites only on the
-        # multi-option (MULTISELECT) questions, where you can switch between two
-        # distinct non-AI option sets: the second switch is still `changed` AND carries
-        # needs_fresh_comment, so a fresh comment is required.
-        if changed:
+        # Rule C covers two cases: (a) the answer currently differs from the AI
+        # original (changed=True), and (b) the answer was changed after a prior
+        # confirmation and then reverted to the AI original — needs_fresh_comment
+        # is sticky and flags that a fresh comment is still required even though
+        # `changed` would be False for a revert-to-AI-original on a binary question.
+        if changed or state.needs_fresh_comment:
             # Rule C: a changed answer needs a comment to confirm. Any non-deleted
             # comment on the question counts (one made before the change is fine) —
             # UNLESS the answer was changed again after a prior confirmation
