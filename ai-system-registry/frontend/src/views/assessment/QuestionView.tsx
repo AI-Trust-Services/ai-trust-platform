@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ChevronLeft, Loader2, Lock, MoreVertical, Users, SignalHigh, SignalMedium, SignalLow, Trash2, Check } from "lucide-react";
+import { Loader2, Lock, MoreVertical, Users, SignalHigh, SignalMedium, SignalLow, Trash2, Check } from "lucide-react";
 import type { ConfidenceLevel, QuestionComment, QuestionState } from "../../types";
 import { api } from "../../api/client";
 import { usePermissions } from "../../hooks/usePermissions";
@@ -840,9 +840,9 @@ export default function QuestionView() {
         <button
           onClick={() => prevKey && navigate(`${basePath}/q/${prevKey}`)}
           disabled={!prevKey}
-          className="inline-flex items-center gap-1 rounded-md border border-border px-4 py-1.5 text-sm hover:bg-accent disabled:opacity-40"
+          className="rounded-md border border-border px-4 py-1.5 text-sm hover:bg-accent disabled:opacity-40"
         >
-          <ChevronLeft className="size-4" /> Previous
+          Previous
         </button>
         <div className="flex items-center gap-3">
           <button
