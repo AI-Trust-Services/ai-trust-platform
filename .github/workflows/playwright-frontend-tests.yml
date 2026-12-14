@@ -1,11 +1,14 @@
 name: Playwright Frontend Tests
 
-# Two ways in:
+# Three ways in:
 #   1. workflow_run — automatic, after a successful deployment (the main path)
 #        PR   — "PR Deployment Test" (garden-deploy label) → ai-trust-dev / <pr-author>
 #        main — "Deployment Workflow" (push to main)       → ai-trust-main  / ai-trust
 #   2. workflow_dispatch — optional manual run / re-run against a live namespace,
 #      no redeploy. Both inputs are defaulted, so it is one click.
+#   3. pull_request [labeled] with "playwright-test" — re-run tests from the feature
+#      branch against an already-deployed namespace without redeploying. Checks out
+#      the PR head SHA so the feature branch copy of this file and test code is used.
 #
 # Runs in parallel with Integration Tests and E2E System Tests — all three trigger directly
 # on a successful deployment.
@@ -23,13 +26,6 @@ name: Playwright Frontend Tests
 #   appear on the PR at all. Same pattern as the `deploy-test` status in
 #   pr-deployment-test.yml.
 #
-# Deliberately NO `pull_request:` trigger here. Every job in a pull_request-triggered
-# workflow is pinned to the PR as its own check run, and `pull_request: [labeled]`
-# fires for EVERY label (GitHub has no label-name filter in `on:`) — which left a
-# "Skipped" Playwright Frontend Tests check whenever any other label (garden-reinstall,
-# etc.) was added. The `playwright-tests` commit status seeded by pr-deployment-test.yml
-# is the authoritative result; the label-triggered check run was redundant noise.
-#
 # Like tests/e2e_system/, this suite needs no kubeconfig or port-forward — it drives a real
 # browser through oauth2-proxy with a real Keycloak OIDC login.
 #
@@ -37,9 +33,7 @@ name: Playwright Frontend Tests
 # branch, it also RUNS THE DEFAULT BRANCH'S COPY of this file. Changes here
 # therefore do nothing until they are merged to main — a branch cannot test them,
 # and a run triggered from a PR will silently execute main's version instead.
-# Validate the shell logic locally (it is plain bash; the runner is bash 5) and
-# merge before expecting any behaviour change. The same applies to workflow_dispatch:
-# the "Run workflow" button only appears once the trigger exists on main.
+# The pull_request [labeled] trigger is the exception: it runs the PR branch's copy.
 on:
   workflow_run:
     workflows:
@@ -63,6 +57,11 @@ on:
         description: "Namespace to test (blank = ai-trust on ai-trust-main, else your username)"
         required: false
         type: string
+  # Label-triggered re-run from the feature branch — add "playwright-test" to a PR that
+  # already has a deployed namespace (garden-deploy ran successfully). Runs the PR
+  # branch's copy of this file, so workflow changes can be validated before merge.
+  pull_request:
+    types: [labeled]
 
 permissions:
   contents: read
@@ -80,10 +79,11 @@ jobs:
   playwright:
     name: Playwright Frontend Tests
     runs-on: ubuntu-latest
-    # workflow_run fires on completion regardless of outcome — only test a
-    # deployment that actually succeeded.
+    # workflow_run: only on successful deployment.
+    # pull_request: only on the playwright-test label (skipped for all other labels — no check run created).
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'pull_request' && github.event.label.name == 'playwright-test') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
 
     steps:
@@ -112,6 +112,12 @@ jobs:
               fi
             fi
             head_sha="${GITHUB_SHA}"
+          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            # Label-triggered run — use the PR author's namespace on ai-trust-dev.
+            PR_AUTHOR="${{ github.event.pull_request.user.login }}"
+            namespace="${PR_AUTHOR,,}"
+            cluster="ai-trust-dev"
+            head_sha="${{ github.event.pull_request.head.sha }}"
           else
             WORKFLOW_NAME="${{ github.event.workflow_run.name }}"
             if [[ "${WORKFLOW_NAME}" == "Deployment Workflow" ]]; then
