@@ -270,24 +270,27 @@ async def register_system(
         import json as _json
 
         _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
-        _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
 
         def _is_confirmable(q: dict) -> bool:
             ans = q.get("answer")
             if not ans or not str(ans).strip():
                 return False
             s = str(ans).strip()
-            if q["question_key"] in _MULTISELECT_KEYS or s.startswith("["):
-                # Empty array or array whose only element is the sentinel are not confirmable.
-                if s in ("[]", ""):
-                    return False
+            # Mirror the backend's _has_confirmable_answer logic exactly.
+            _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+            _ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+            if s in _SCALAR_SENTINELS:
+                return False
+            if s.startswith("["):
                 try:
                     import json as _j
-                    items = _j.loads(s)
-                    return bool(items) and items != ["NOT_APPLICABLE"]
+                    items = [v for v in _j.loads(s) if isinstance(v, str)]
+                    return any(
+                        v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items
+                    )
                 except (ValueError, TypeError):
                     return False
-            return s not in _SCALAR_SENTINELS
+            return True
 
         for _ in range(10):  # bounded; gating depth is shallow, a few passes suffice
             state_r = await registry_client.get(
