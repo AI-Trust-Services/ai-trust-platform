@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { AlertTriangle, ChevronLeft, Save } from "lucide-react";
+import { AlertTriangle, Save } from "lucide-react";
 import { useAssessment } from "./AssessmentApp";
 import { ORDERED_QUESTION_KEYS } from "./AssessmentSidebar";
 import { PreliminaryClassificationCard } from "./PreliminaryClassificationCard";
@@ -105,9 +105,9 @@ export default function AssessmentSubmitPage() {
       <div className="mt-6 flex items-center justify-between">
         <button
           onClick={() => navigate(`/systems/${id}/assessment/q/${lastQuestionKey}`)}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          className="rounded-md border border-border px-4 py-1.5 text-sm hover:bg-accent"
         >
-          <ChevronLeft className="size-4" /> Previous
+          Previous
         </button>
         <div className="flex items-center gap-3">
           <button
