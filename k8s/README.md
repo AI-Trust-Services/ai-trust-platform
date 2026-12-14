@@ -99,7 +99,7 @@ The platform is packaged as an **OCM (Open Component Model) component** and depl
 
 ```
 build-push-deploy.yml
-  ├─ prepare job: resolve namespace (ai-trust-main → "ai-trust"; else namespace input or github.actor)
+  ├─ prepare job: resolve namespace (ai-trust-prod → "ai-trust"; else namespace input or github.actor)
   └─ main-deployment job (single check run on the commit):
        ├─ build & push ~22 Docker images  →  ghcr.io/ai-trust-services/ai-trust-platform/<name>:<prefix>-<sha>
        ├─ build & push Helm chart OCI     →  ghcr.io/ai-trust-services/charts/ai-trust-platform:0.0.0-<prefix>-<sha>
@@ -110,7 +110,7 @@ build-push-deploy.yml
                `ai-trust-platform-<namespace>` / `ai-trust-platform-chart-<namespace>` / `ai-trust-<namespace>`,
                substituting the exact built version into ComponentVersion.spec.version.semver
 
-<prefix> = "ai-trust-main" when cluster is ai-trust-main, else the namespace name.
+<prefix> = "ai-trust-prod" when cluster is ai-trust-prod, else the namespace name.
 
 On the cluster (OCM controller + Flux), all scoped to one namespace:
   ComponentVersion  →  resolves the exact pinned OCM component version
@@ -121,7 +121,7 @@ On the cluster (OCM controller + Flux), all scoped to one namespace:
 
 Deployments are **namespace-scoped**, so a single cluster can host several concurrent
 deployments side by side. Two namespace conventions are in use today:
-- `ai-trust-main` always deploys to namespace **`ai-trust`** — the platform's existing,
+- `ai-trust-prod` always deploys to namespace **`ai-trust`** — the platform's existing,
   long-running namespace, kept as the default so this cluster is never re-provisioned
   from scratch.
 - `ai-trust-dev` hosts one namespace per developer/PR, derived from the PR author or
@@ -131,11 +131,11 @@ deployments side by side. Two namespace conventions are in use today:
 ### Workflows
 
 - **`build-push-deploy.yml`** — runs on every push to `main` or manually via `workflow_dispatch`
-  (inputs: `branch`, `gardener_cluster` [`ai-trust-main` | `ai-trust-dev`], `namespace`). Produces a
+  (inputs: `branch`, `gardener_cluster` [`ai-trust-prod` | `ai-trust-dev`], `namespace`). Produces a
   **single `main-deployment` check run** on the commit. Namespace is resolved in a `prepare` job:
-  `ai-trust-main` always resolves to `ai-trust`; any other cluster uses the explicit `namespace` input,
+  `ai-trust-prod` always resolves to `ai-trust`; any other cluster uses the explicit `namespace` input,
   falling back to `github.actor` (lowercase). Images are tagged `<prefix>-<short-sha>` where the prefix
-  is `ai-trust-main` for the production cluster and the namespace name otherwise — isolated per
+  is `ai-trust-prod` for the production cluster and the namespace name otherwise — isolated per
   namespace so concurrent deployments never collide. OCM component version: `0.0.0-<prefix>-<sha>`.
   The deployment step is the `.github/actions/apply-to-cluster` composite action (shared with the PR
   deploy path).
@@ -215,7 +215,7 @@ ocm get resources ghcr.io/ai-trust-services/ocm//github.com/ai-trust-services/ai
 
 ### Checking OCM/Flux deploy status on a cluster
 
-Substitute `<namespace>` below (`ai-trust` on `ai-trust-main`, or the developer/PR namespace on
+Substitute `<namespace>` below (`ai-trust` on `ai-trust-prod`, or the developer/PR namespace on
 `ai-trust-dev`):
 
 ```bash
@@ -241,10 +241,10 @@ known display bug in ocm-controller v0.33. The correct value is in `.status.reco
 
 | Scenario | OCM version published | Deploys to |
 |---|---|---|
-| Push to `main` | `0.0.0-ai-trust-main-<sha>` | `ai-trust-main`, namespace `ai-trust` |
+| Push to `main` | `0.0.0-ai-trust-prod-<sha>` | `ai-trust-prod`, namespace `ai-trust` |
 | `garden-deploy` label on a PR | `0.0.0-<pr-author>-<sha>` | `ai-trust-dev`, namespace `<pr-author>` |
 | `workflow_dispatch` → `ai-trust-dev` | `0.0.0-<namespace>-<sha>` | `ai-trust-dev`, namespace input or `github.actor` |
-| `workflow_dispatch` → `ai-trust-main` | `0.0.0-ai-trust-main-<sha>` | `ai-trust-main`, namespace `ai-trust` |
+| `workflow_dispatch` → `ai-trust-prod` | `0.0.0-ai-trust-prod-<sha>` | `ai-trust-prod`, namespace `ai-trust` |
 
 Per-namespace SHA prefixes ensure versions never collide, even across concurrent namespaces on the
 same cluster. `--overwrite` in the publish step is safe because re-running the same workflow on the

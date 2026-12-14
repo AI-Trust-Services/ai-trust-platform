@@ -61,7 +61,7 @@ All URLs default to `localhost:<port>` (after port-forwarding). Override via env
 
 The `Integration Tests` workflow (`.github/workflows/integration-tests.yml`) triggers after a successful:
 - **`PR Deployment Test`** — PR labeled `garden-deploy` → namespace = PR author, cluster = `ai-trust-dev`
-- **`Deployment Workflow`** — merge to main → namespace = `ai-trust`, cluster = `ai-trust-main`
+- **`Deployment Workflow`** — merge to main → namespace = `ai-trust`, cluster = `ai-trust-prod`
 
 It can also be re-run on demand, without redeploying, via **Actions → Integration Tests → Run
 workflow** — both inputs have defaults, so it is a one-click run; override them to target another

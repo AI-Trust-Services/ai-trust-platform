@@ -8,15 +8,15 @@ ai-trust-platform always runs with a digest-pinned `cogneeEval.graphImage`, pull
 
 ---
 
-## Gardener deploys (`ai-trust-main` / `ai-trust-test`) — automatic mirror from ai-test-lab
+## Gardener deploys (`ai-trust-prod` / `ai-trust-dev`) — automatic mirror from ai-test-lab
 
 ai-test-lab now publishes promoted `cognee-graph` snapshots directly to its own package,
 `ghcr.io/ai-trust-services/ai-test-lab/cognee-graph`. ai-trust-platform's workflows are
 granted read access to that package, so there is no manual export/build/push for these
 two clusters anymore — only a tag pointer to set:
 
-1. An operator sets `COGNEE_GRAPH_TAG=<tag>` in `k8s/env/ai-trust-main/.env` or
-   `k8s/env/ai-trust-test/.env` to whatever tag ai-test-lab just published (e.g.
+1. An operator sets `COGNEE_GRAPH_TAG=<tag>` in `k8s/env/ai-trust-prod/.env` or
+   `k8s/env/ai-trust-dev/.env` to whatever tag ai-test-lab just published (e.g.
    `eu-ai-act-20261104`). Both files default to `eu-ai-act-20261030`.
 2. On the next run of `build-push-deploy.yml`, the `mirror-cognee-graph` composite
    action first checks whether that tag already exists in

@@ -33,7 +33,6 @@ on:
         type: choice
         options:
           - ai-trust-prod
-          - ai-trust-main
           - ai-trust-dev
       namespace:
         description: "Namespace to deploy into (derived from actor when blank)"
@@ -75,10 +74,10 @@ jobs:
           fi
           echo "cluster=${CLUSTER}" >> "$GITHUB_OUTPUT"
 
-          # namespace: explicit input wins; ai-trust-prod and ai-trust-main always
+          # namespace: explicit input wins; ai-trust-prod always
           # use ai-trust; other clusters fall through to compute-vars (defaults to github.actor)
           NS="${{ inputs.namespace }}"
-          if [[ -z "$NS" && ( "$CLUSTER" == "ai-trust-prod" || "$CLUSTER" == "ai-trust-main" ) ]]; then
+          if [[ -z "$NS" && "$CLUSTER" == "ai-trust-prod" ]]; then
             NS="ai-trust"
           fi
           echo "namespace=${NS}" >> "$GITHUB_OUTPUT"
@@ -129,7 +128,7 @@ jobs:
     name: main-deployment
     needs: prepare
     runs-on: ubuntu-24.04
-    environment: ${{ (needs.prepare.outputs.cluster == 'ai-trust-prod' || needs.prepare.outputs.cluster == 'ai-trust-main') && 'main' || '' }}
+    environment: ${{ needs.prepare.outputs.cluster == 'ai-trust-prod' && 'main' || '' }}
     env:
       HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

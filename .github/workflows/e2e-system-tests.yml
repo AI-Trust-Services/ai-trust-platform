@@ -53,9 +53,8 @@ on:
         options:
           - ai-trust-dev
           - ai-trust-prod
-          - ai-trust-main
       namespace:
-        description: "Namespace to test (blank = ai-trust on ai-trust-prod/ai-trust-main, else your username)"
+        description: "Namespace to test (blank = ai-trust on ai-trust-prod, else your username)"
         required: false
         type: string
   # Label-triggered re-run from the feature branch — add "e2e-test" to a PR that
@@ -99,7 +98,7 @@ jobs:
             cluster="${cluster:-ai-trust-dev}"
             namespace="${{ inputs.namespace }}"
             if [[ -z "${namespace}" ]]; then
-              if [[ "${cluster}" == "ai-trust-prod" || "${cluster}" == "ai-trust-main" ]]; then
+              if [[ "${cluster}" == "ai-trust-prod" ]]; then
                 namespace="ai-trust"
               else
                 namespace="${GITHUB_ACTOR,,}"
@@ -141,8 +140,6 @@ jobs:
 
           if [[ "${cluster}" == "ai-trust-prod" ]]; then
             app_url="https://ai-trust.prod.shoot.gardener.ic.showroom.apeirora.eu"
-          elif [[ "${cluster}" == "ai-trust-main" ]]; then
-            app_url="https://ai-trust-main.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu"
           else
             app_url="https://${namespace}.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu"
           fi

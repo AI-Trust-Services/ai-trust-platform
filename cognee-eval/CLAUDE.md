@@ -172,7 +172,7 @@ semantic interchange format into a *live writable* remote — the opposite of re
    ghcr.io/<owner>/ai-trust-platform/cognee-graph@sha256:<digest>` (always a digest, never a mutable
    tag) in the prod override, then deploy.
 
-> **This manual flow is the fallback / kind-local path.** For `ai-trust-main` and `ai-trust-test`,
+> **This manual flow is the fallback / kind-local path.** For `ai-trust-prod` and `ai-trust-dev`,
 > ai-test-lab now publishes promoted graphs directly to `ghcr.io/ai-trust-services/ai-test-lab/cognee-graph`,
 > and `build-push-deploy.yml`'s `mirror-cognee-graph` action automatically checks whether the tag set via
 > `COGNEE_GRAPH_TAG` in the cluster's `k8s/env/<cluster>/.env` (default `eu-ai-act-20261030`) already

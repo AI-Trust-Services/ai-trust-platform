@@ -4,7 +4,7 @@
 
 | Cluster (`gardener_cluster`) | Purpose | Namespaces | Gardener landscape · project · shoot | App URL |
 |---|---|---|---|---|
-| `ai-trust-main` | production | `ai-trust` only | `cc-one` (OpenStack) · `ai-trust` · `ai-trust-main` | `https://ai-trust-main.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu` |
+| `ai-trust-prod` | production | `ai-trust` only | `ic` (IC Gardener) · `prod` · `ai-trust` | `https://ai-trust.prod.shoot.gardener.ic.showroom.apeirora.eu` |
 | `ai-trust-dev` | development | one per developer / PR author | IC · `dev` · `ai-trust` | `https://<ns>.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu` |
 
 The cluster name is the repo-side identifier (`k8s/env/<cluster>/`, workflow inputs). With
@@ -22,7 +22,7 @@ project `dev`.
 
 Every deploy is **namespace-scoped**: one run deploys exactly one namespace, and the cluster keeps one
 independent OCM + Flux CR set per namespace. In the diagram below, **`NS`** is that namespace —
-`ai-trust` on `ai-trust-main`, the developer/PR-author name on `ai-trust-dev`.
+`ai-trust` on `ai-trust-prod`, the developer/PR-author name on `ai-trust-dev`.
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ flowchart LR
 
         subgraph actions["⚙️ GitHub Actions — build-push-deploy.yml"]
             direction LR
-            resolve_ns["Resolve namespace NS<br/>ai-trust-main → ai-trust<br/>else namespace input<br/>or github.actor"]
+            resolve_ns["Resolve namespace NS<br/>ai-trust-prod → ai-trust<br/>else namespace input<br/>or github.actor"]
             build_images["Build Docker images<br/>~22 services"]
             build_chart["Build Helm chart<br/>helm package"]
             build_component["Build OCM component<br/>0.0.0-NS-sha<br/>refs chart + images"]
@@ -105,17 +105,17 @@ flowchart LR
 
 ### One cluster, many namespaces
 
-**`ai-trust-main` — production.** The namespace is always `ai-trust`, never derived from the actor.
+**`ai-trust-prod` — production.** The namespace is always `ai-trust`, never derived from the actor.
 Every push to `main` deploys automatically; images, chart and OCM version are prefixed
-`ai-trust-main-<sha>` (not the namespace name).
+`ai-trust-prod-<sha>` (not the namespace name).
 
 ```mermaid
 flowchart LR
     subgraph gha["⚙️ GitHub Actions — build-push-deploy.yml"]
-        t_main["push to main<br/>cluster: ai-trust-main<br/>tag prefix: ai-trust-main-&lt;sha&gt;"]
+        t_main["push to main<br/>cluster: ai-trust-prod<br/>tag prefix: ai-trust-prod-&lt;sha&gt;"]
     end
 
-    subgraph cluster["🟪 Gardener shoot: ai-trust-main — production"]
+    subgraph cluster["🟪 Gardener shoot: ai-trust-prod — production"]
         subgraph ocmsys["namespace: ocm-system — OCM + Flux"]
             crs_main["ComponentVersion ai-trust-platform-ai-trust<br/>Resource ai-trust-platform-chart-ai-trust<br/>FluxDeployer + HelmRelease ai-trust-ai-trust<br/>Secret ai-trust-flux-values-ai-trust"]
         end
@@ -191,7 +191,7 @@ bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=<github-us
 ```
 **RBAC prerequisite.** The CI service account cannot delete Pods/StatefulSets/ReplicaSets with the base
 `rbac.yaml`. `k8s/gardener_init/rbac-reinstall.yaml` grants exactly that per namespace, and
-`shoot-cluster-init.sh` applies it **only for the `ai-trust-dev` cluster** (`ai-trust-main` keeps its
+`shoot-cluster-init.sh` applies it **only for the `ai-trust-dev` cluster** (`ai-trust-prod` keeps its
 least-privilege RBAC). Namespaces initialised before this feature need a **one-time re-run**:
 
 
@@ -252,7 +252,7 @@ bash k8s/scripts/deploy-to-gardener.sh --cluster=ai-trust-dev \
 
 ## Checking deploy status
 
-`<ns>` is `ai-trust` on `ai-trust-main`, the developer/PR-author name on `ai-trust-dev`.
+`<ns>` is `ai-trust` on `ai-trust-prod`, the developer/PR-author name on `ai-trust-dev`.
 
 ```bash
 kubectl get componentversion,resource,fluxdeployer -n ocm-system

@@ -13,7 +13,7 @@
 #
 # --namespace (default: ai-trust):
 #   "ai-trust" is the platform's existing, long-running namespace (currently
-#   deployed on ai-trust-main) — the default when no --namespace flag is given.
+#   deployed on ai-trust-prod) — the default when no --namespace flag is given.
 #   All 5 steps run identically for every namespace, ai-trust included — nothing
 #   is special-cased. Pass --namespace=<name> to additionally provision a
 #   developer/PR namespace on a shared cluster (e.g. ai-trust-dev), derived
@@ -248,7 +248,7 @@ echo "==> [5/5] Applying RBAC (creates ${NAMESPACE} and ocm-system roles for CI)
 sed "s/\${NAMESPACE}/${NAMESPACE}/g" "$SCRIPT_DIR/rbac.yaml" | kubectl apply -f -
 
 # The `garden-reinstall` PR label force-deletes StatefulSets/ReplicaSets/Pods in the PR author's
-# namespace. Those extra rights are only granted on the ai-trust-dev cluster - never ai-trust-main.
+# namespace. Those extra rights are only granted on the ai-trust-dev cluster - never ai-trust-prod.
 if [[ "$CLUSTER_NAME" == "ai-trust-dev" ]]; then
   echo "    Applying reinstall RBAC (garden-reinstall label) for namespace ${NAMESPACE}"
   sed "s/\${NAMESPACE}/${NAMESPACE}/g" "$SCRIPT_DIR/rbac-reinstall.yaml" | kubectl apply -f -
