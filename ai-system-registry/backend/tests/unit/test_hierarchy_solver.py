@@ -150,7 +150,7 @@ def test_answer_override_revives_skipped_high_risk_supported_operator():
 def test_label_to_tier_all_cases():
     assert hierarchy_solver.label_to_tier("PROHIBITED") == "prohibited"
     assert hierarchy_solver.label_to_tier("HIGH_RISK") == "high"
-    assert hierarchy_solver.label_to_tier("MINIMAL") == "minimal"
+    assert hierarchy_solver.label_to_tier("MINIMAL") == "minimal_no"
 
 
 def test_label_to_tier_unknown_raises():

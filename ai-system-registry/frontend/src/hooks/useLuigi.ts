@@ -2,7 +2,18 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router";
 import LuigiClient from "@luigi-project/client";
 
-export function useLuigiInit(onInit: (ctx: unknown) => void): void {
+export function useLuigiInit(onInit: (ctx: unknown, restoredPath?: string) => void): void {
+  // Capture mfePath from the top-window history entry synchronously — at useEffect
+  // registration time, before useTopHistory's mount effect stamps the initial route
+  // over it. Luigi's addInitListener callback fires asynchronously (after React's
+  // first commit), so reading inside the callback would see the already-overwritten
+  // value. Reading here (synchronous, same React commit as useTopHistory's mount
+  // effect but registered first because useLuigiInit is called before useTopHistory
+  // in App.tsx) captures the original back-button path before it is lost.
+  const restoredPathRef = useRef<string | undefined>(
+    (window.top?.history.state as { mfePath?: string } | null)?.mfePath ?? undefined,
+  );
+
   useEffect(() => {
     const id = LuigiClient.addInitListener((ctx) => {
       // Clear any stale mfePath state from a prior visit so a sidebar click always
@@ -13,7 +24,7 @@ export function useLuigiInit(onInit: (ctx: unknown) => void): void {
         "",
         window.top.location.href,
       );
-      onInit(ctx);
+      onInit(ctx, restoredPathRef.current);
       LuigiClient.uxManager().hideLoadingIndicator();
     });
     return () => { LuigiClient.removeInitListener(id); };

@@ -8,36 +8,34 @@ export interface StageInfo {
   tone: StageTone;
 }
 
-// Three-step journey. "Register AI system" is a precondition — a system must
-// exist for any assessment task to show up — so it is not a stage of its own.
-// Stage N maps to N filled progress segments:
-//   1. Draft assessment started    — assessment either not yet created
-//                                    ("Start assessment" task) or in draft
-//   2. Assessment under review     — submitted to the CO (progress tone), or
-//                                    returned by the CO for rework (warn tone)
-//   3. Risk classification approved — CO approved
-// Legacy registry workflow status `rejected` still gets a danger-toned
-// fallback so terminal failures remain visible.
+// Three-step journey on the Landing Page — aligned to Overview stages 2–4
+// (issue #349). "Register AI system" is stage 1 on the Detail Page but is
+// omitted here: a system must already exist for any task to show up at all.
+//   2. Draft assessment started     — no assessment yet, or assessment in draft
+//   3. Assessment under review      — submitted to the CO (progress tone), or
+//                                     returned by the CO for rework (warn tone)
+//   4. Risk classification approved — CO approved
+// Legacy workflow status `rejected` still gets a danger-toned fallback.
 export function stageInfo(
   a: AssessmentSummary | null,
   workflowStatus: string | null,
 ): StageInfo {
   if (a) {
     if (a.status === "approved")
-      return { label: "3. Risk classification approved", filled: 3, tone: "success" };
+      return { label: "4. Risk classification approved", filled: 3, tone: "success" };
     if (a.status === "returned")
-      return { label: "2. Assessment under review", filled: 2, tone: "warn" };
+      return { label: "3. Assessment under review", filled: 2, tone: "warn" };
     if (
       a.status === "under_review" ||
       a.status === "submitted" ||
       a.status === "pending_review"
     )
-      return { label: "2. Assessment under review", filled: 2, tone: "progress" };
-    return { label: "1. Draft assessment started", filled: 1, tone: "progress" };
+      return { label: "3. Assessment under review", filled: 2, tone: "progress" };
+    return { label: "2. Draft assessment started", filled: 1, tone: "progress" };
   }
   if (workflowStatus === "rejected")
     return { label: "Classification rejected", filled: 1, tone: "danger" };
-  return { label: "1. Draft assessment started", filled: 1, tone: "progress" };
+  return { label: "2. Draft assessment started", filled: 1, tone: "progress" };
 }
 
 const TONE_CLASSES: Record<StageTone, string> = {

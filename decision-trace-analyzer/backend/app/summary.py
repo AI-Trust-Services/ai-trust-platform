@@ -20,7 +20,7 @@ Conventions:
     legacy LangChain traces still light up — extraction vs. classification
     are decoupled.
 
-Module is intentionally one file; mirrors `ai-system-registry/backend/app/classifier.py`.
+Module is intentionally one file; pure extraction logic, no I/O.
 """
 
 from __future__ import annotations

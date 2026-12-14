@@ -14,7 +14,7 @@ class Assessment(Base):
 
     Assessments are the entry point into the governance lifecycle: they
     auto-generate obligations (from the system's risk tier), which are satisfied
-    by controls and demonstrated by evidence. Multiple assessments may exist per
+    by requirements and demonstrated by evidence. Multiple assessments may exist per
     (ai_system_id, framework_id); the most recent by created_at is the current
     one. Once approved, an assessment is immutable (see routers/assessments.py).
     """
@@ -75,6 +75,12 @@ class Assessment(Base):
     # the CO's confirm progress survives leaving/returning the review (like
     # co_draft_answers); empty/NULL for the owner/contributor flow.
     co_confirmed_keys: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+
+    # Rule C (CO flow): map {question_key: iso8601} stamped SERVER-SIDE when the CO
+    # changes a previously-confirmed answer (derived by diffing the persisted draft +
+    # confirmations — NOT trusted from the client). /issue requires a CO comment recorded
+    # at/after this instant. Cleared on reject alongside the other CO review state.
+    co_answer_changed_at: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     # Tracks whether the AI prefill pipeline is running in the background.
     # "pending" = pipeline running; null = done (or not started); "failed" = errored.

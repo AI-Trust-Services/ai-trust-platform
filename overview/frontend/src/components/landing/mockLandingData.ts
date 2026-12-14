@@ -95,7 +95,7 @@ export const MOCK_MY_SYSTEMS: MySystemRow[] = [
   {
     id: "SYS-DEMO-03",
     name: "Customer Support Chatbot",
-    tier: "limited",
+    tier: "transparency",
     org_role: "deployer",
     workflow_status: "technical_pending",
     is_chatbot: true,

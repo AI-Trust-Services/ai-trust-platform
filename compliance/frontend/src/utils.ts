@@ -24,7 +24,7 @@ export const OBLIGATION_STATUS_META: Record<string, BadgeMeta> = {
   overdue:        { label: "Overdue",        cls: "st-overdue" },
 };
 
-export const CONTROL_STATUS_META: Record<string, BadgeMeta> = {
+export const REQUIREMENT_STATUS_META: Record<string, BadgeMeta> = {
   open:         { label: "Open",         cls: "st-draft" },
   planned:      { label: "Planned",      cls: "st-applicable" },
   under_review: { label: "Under Review", cls: "st-review" },
@@ -46,19 +46,30 @@ export const ASSESSMENT_TYPES: string[] = [
   "transparency", "human_oversight", "operational_readiness", "third_party",
 ];
 
-export const CONTROL_CATEGORIES: string[] = [
+export const REQUIREMENT_CATEGORIES: string[] = [
   "human_oversight", "documentation", "monitoring", "security", "fairness",
   "data_governance", "logging", "testing", "change_management",
   "incident_response", "general",
 ];
 
-export const EVIDENCE_TYPES: string[] = ["document", "code", "function_is_used"];
+export const EVIDENCE_TYPES: string[] = [
+  "document", "policy_document", "technical_doc", "test_report",
+  "monitoring_data", "approval_record", "audit_log", "training_record",
+  "certificate", "screenshot", "api_log",
+];
 
-// Display labels for evidence types (humanize would render "Function Is Used").
 export const EVIDENCE_TYPE_LABELS: Record<string, string> = {
   document: "Document",
-  code: "Code",
-  function_is_used: "Function is used",
+  policy_document: "Policy Document",
+  technical_doc: "Technical Doc",
+  test_report: "Test Report",
+  monitoring_data: "Monitoring Data",
+  approval_record: "Approval Record",
+  audit_log: "Audit Log",
+  training_record: "Training Record",
+  certificate: "Certificate",
+  screenshot: "Screenshot",
+  api_log: "API Log",
 };
 
 export function evidenceTypeLabel(t: string | null | undefined): string {

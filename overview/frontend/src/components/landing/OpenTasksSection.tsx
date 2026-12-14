@@ -238,14 +238,14 @@ function OwnerRow({
       <td className="px-4 py-3 text-muted-foreground">
         {formatRelativeDate(task.assigned_at)}
       </td>
-      <td className="px-4 py-3">
+      <td className="max-w-[260px] px-4 py-3">
         <button
           type="button"
           onClick={openSystem}
-          className="flex flex-col items-start text-left"
+          className="flex w-full flex-col items-start text-left"
         >
           <span
-            className="truncate font-medium text-foreground underline underline-offset-2"
+            className="block w-full truncate font-medium text-foreground underline underline-offset-2"
             title={task.system_name}
           >
             {task.system_name}
@@ -356,14 +356,14 @@ function TaskRow({
       <td className="px-4 py-3 text-muted-foreground">
         {formatRelativeDate(group.earliest_assigned_at)}
       </td>
-      <td className="px-4 py-3">
+      <td className="max-w-[260px] px-4 py-3">
         <button
           type="button"
           onClick={openSystem}
-          className="flex flex-col items-start text-left"
+          className="flex w-full flex-col items-start text-left"
         >
           <span
-            className="truncate font-medium text-foreground underline underline-offset-2"
+            className="block w-full truncate font-medium text-foreground underline underline-offset-2"
             title={group.system_name}
           >
             {group.system_name}

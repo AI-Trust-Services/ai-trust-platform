@@ -328,8 +328,13 @@ async def test_unknown_question_key_returns_422(client: httpx.AsyncClient):
 async def test_open_is_idempotent(client: httpx.AsyncClient):
     system_id = await _create_system(client)
     first = await _open(client, system_id)
-    # Confirm one question (no answer → source stays ai_prefilled, no comment needed).
+    # Confirm one question — save a real answer first (#532: sentinel answers block confirm).
     qkey = first["questions"][0]["question_key"]
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
         headers=_hdr(_OWNER),
@@ -479,14 +484,9 @@ async def test_confirm_unchanged_ai_answer_needs_no_comment(
     """After the prefill, confirming an AI-prefilled answer without changes requires
     no comment."""
     system_id = await _create_system(client)
-    await _open(client, system_id)
-    state = await _open(client, system_id)
-    # Pick a question that was answered by the AI.
-    qkey = next(
-        q["question_key"]
-        for q in state["questions"]
-        if q["answer_source"] == "ai_prefilled" and q["answer"]
-    )
+    # Use a concrete AI answer (HIGH "YES") so the question has a real answer to confirm.
+    await _open_with_concrete(client, system_id)
+    qkey = "Scope_1"
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
         headers=_hdr(_OWNER),
@@ -532,41 +532,33 @@ async def test_confirm_changed_answer_blocked_without_comment(
 
 
 @pytest.mark.asyncio
-async def test_confirm_change_requires_comment_after_the_change(
+async def test_confirm_change_accepts_pre_change_comment(
     client: httpx.AsyncClient,
 ):
-    """A comment that predates the change must NOT satisfy the gate — the comment
-    has to be recorded at/after the answer change (audit of the override)."""
+    """Rule C: a comment made BEFORE the change is sufficient to confirm a changed
+    answer (until it is confirmed). (The re-change-after-confirm half of rule C — a
+    post-confirmation change voiding the prior comment — is driven by
+    needs_fresh_comment and covered by test_state_has_qualifying_comment_tracks_change_gate;
+    it can't be exercised through the confirm endpoint on a binary YES/NO question,
+    because the only re-change value is the AI original, which isn't a gated change.)"""
     system_id = await _create_system(client)
     await _open_with_concrete(client, system_id)  # Scope_1 → HIGH "YES"
     qkey = "Scope_1"
-    # A pre-existing comment, before any change.
+    # A comment made BEFORE any change.
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
-        json={"body": "Looks fine as prefilled."},
+        json={"body": "Looks fine, but I may adjust."},
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
-    # Now change the answer.
+    # Change the answer away from the AI pre-fill.
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
         json={"answer": "NO"},
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
-    # Confirm must still be rejected: the only comment predates the change.
-    r = await client.post(
-        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
-        headers=_hdr(_OWNER),
-    )
-    assert r.status_code == 422, r.text
-    # A fresh comment (after the change) unblocks it.
-    r = await client.post(
-        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
-        json={"body": "Changed: the prefill missed the HR context."},
-        headers=_hdr(_OWNER),
-    )
-    assert r.status_code == 200, r.text
+    # The pre-change comment IS sufficient to confirm (never confirmed before).
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
         headers=_hdr(_OWNER),
@@ -604,13 +596,9 @@ async def test_revert_to_ai_original_clears_confirmation(client: httpx.AsyncClie
     """Editing a confirmed answer back to the AI original is still a change, so it
     must clear the prior confirmation (not leave a stale owner-confirmed state)."""
     system_id = await _create_system(client)
-    state = await _open(client, system_id)
-    q = next(
-        q
-        for q in state["questions"]
-        if q["answer"] and q["answer_source"] == "ai_prefilled"
-    )
-    qkey, original = q["question_key"], q["answer"]
+    # Use a concrete AI answer so the question has a real answer to confirm initially.
+    await _open_with_concrete(client, system_id)  # Scope_1 → HIGH "YES"
+    qkey, original = "Scope_1", "YES"
     # Confirm the unchanged AI answer (no comment needed).
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
@@ -620,7 +608,7 @@ async def test_revert_to_ai_original_clears_confirmation(client: httpx.AsyncClie
     # Change it (manual), add a comment, confirm again.
     await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
-        json={"answer": "A different, manually-entered value."},
+        json={"answer": "NO"},
         headers=_hdr(_OWNER),
     )
     await client.post(
@@ -804,6 +792,174 @@ async def test_assigned_contributor_can_edit(client: httpx.AsyncClient):
     assert r.status_code == 200, r.text
 
 
+# ── confirm gate: valid answer required (#532) ───────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_confirm_blocked_when_answer_is_null(client: httpx.AsyncClient):
+    """Confirm must be rejected when the question has no answer at all.
+
+    The stub pipeline answers every question NOT_ENOUGH_INFORMATION; clearing
+    the answer via the save endpoint leaves a null/empty state — confirming it
+    must return 422."""
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    qkey = state["questions"][0]["question_key"]
+    # Clear the AI-prefilled answer so the question has no stored answer.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": ""},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    assert "valid answer" in r.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_confirm_blocked_when_answer_is_not_enough_information(
+    client: httpx.AsyncClient,
+):
+    """Confirm must be rejected when the answer is NOT_ENOUGH_INFORMATION.
+
+    This is the AI sentinel for "no supporting evidence" — it is not a real
+    answer the owner chose, so confirming it silently would leave invalid state."""
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    # The stub sets every answer to NOT_ENOUGH_INFORMATION — pick any question.
+    qkey = state["questions"][0]["question_key"]
+    q = next(q for q in state["questions"] if q["question_key"] == qkey)
+    # Verify the stub did produce NOT_ENOUGH_INFORMATION for this question.
+    assert q["answer"] in (
+        None,
+        "NOT_ENOUGH_INFORMATION",
+        '["NOT_ENOUGH_INFORMATION"]',
+    ), f"Unexpected answer from stub: {q['answer']!r}"
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    assert "valid answer" in r.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_confirm_blocked_when_multiselect_answer_is_not_enough_information(
+    client: httpx.AsyncClient,
+):
+    """Confirm must be rejected when a MULTISELECT answer is the JSON-array
+    sentinel '["NOT_ENOUGH_INFORMATION"]'."""
+    from ai_trust_persistence.models.question_state import QuestionState
+    from ai_trust_persistence.database import SessionLocal
+    from sqlalchemy import select
+
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    qkey = state["questions"][0]["question_key"]
+
+    # Force the stored answer to the MULTISELECT sentinel form directly in DB.
+    async with SessionLocal() as session:
+        assessment_id = state["assessment_id"]
+        result = await session.execute(
+            select(QuestionState).where(
+                QuestionState.assessment_id == assessment_id,
+                QuestionState.question_key == qkey,
+            )
+        )
+        qs = result.scalar_one()
+        qs.answer = '["NOT_ENOUGH_INFORMATION"]'
+        await session.commit()
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    assert "valid answer" in r.json()["detail"].lower()
+
+
+@pytest.mark.parametrize(
+    "bad_answer",
+    ['[""]', '["   "]', '["CONFLICT", ""]'],
+    ids=["empty-string", "whitespace-only", "sentinel-plus-empty"],
+)
+@pytest.mark.asyncio
+async def test_confirm_blocked_when_multiselect_has_no_real_entry(
+    client: httpx.AsyncClient, bad_answer: str
+):
+    """MULTISELECT arrays with empty strings or empty+sentinel entries must be
+    rejected — the bot-review fix for whitespace and mixed-entry edge cases."""
+    from ai_trust_persistence.models.question_state import QuestionState
+    from ai_trust_persistence.database import SessionLocal
+    from sqlalchemy import select
+
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    qkey = state["questions"][0]["question_key"]
+
+    async with SessionLocal() as session:
+        assessment_id = state["assessment_id"]
+        result = await session.execute(
+            select(QuestionState).where(
+                QuestionState.assessment_id == assessment_id,
+                QuestionState.question_key == qkey,
+            )
+        )
+        qs = result.scalar_one()
+        qs.answer = bad_answer
+        await session.commit()
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    assert "valid answer" in r.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_confirm_allowed_when_multiselect_answer_is_not_applicable(
+    client: httpx.AsyncClient,
+):
+    """NOT_APPLICABLE is a visible 'none of the above' checkbox on MULTISELECT
+    questions (e.g. Scope_2). An AI-prefilled ["NOT_APPLICABLE"] must be
+    accepted by the confirm endpoint — the owner has a real visible selection."""
+    from ai_trust_persistence.models.question_state import QuestionState
+    from ai_trust_persistence.database import SessionLocal
+    from sqlalchemy import select
+    from app.assessment_catalogue import QUESTION_TYPES
+
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    # Find a MULTISELECT question (Scope_2 has NOT_APPLICABLE as a visible option).
+    qkey = next(
+        q["question_key"]
+        for q in state["questions"]
+        if QUESTION_TYPES.get(q["question_key"]) == "MULTISELECT"
+    )
+
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(QuestionState).where(
+                QuestionState.assessment_id == state["assessment_id"],
+                QuestionState.question_key == qkey,
+            )
+        )
+        qs = result.scalar_one()
+        qs.answer = '["NOT_APPLICABLE"]'
+        await session.commit()
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+
 # ── comments: soft-delete permissions ────────────────────────────────────────
 
 
@@ -865,14 +1021,7 @@ async def test_finalize_blocked_until_all_confirmed(client: httpx.AsyncClient):
 async def test_submit_after_confirming_all(client: httpx.AsyncClient):
     system_id = await _create_system(client)
     state = await _open(client, system_id)
-    # Confirm every question. All are AI-prefilled & unchanged (empty), so
-    # confirm is comment-free.
-    for q in state["questions"]:
-        r = await client.post(
-            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
-            headers=_hdr(_OWNER),
-        )
-        assert r.status_code == 200, r.text
+    await _confirm_all_as_owner(client, system_id, state)
     # Finalize now passes.
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/finalize", headers=_hdr(_OWNER)
@@ -897,11 +1046,7 @@ async def test_submit_emits_sent_for_review_audit_event(client: httpx.AsyncClien
 
     system_id = await _create_system(client)
     state = await _open(client, system_id)
-    for q in state["questions"]:
-        await client.post(
-            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
-            headers=_hdr(_OWNER),
-        )
+    await _confirm_all_as_owner(client, system_id, state)
     await client.post(
         f"/v1/systems/{system_id}/assessment/finalize", headers=_hdr(_OWNER)
     )
@@ -1033,12 +1178,57 @@ async def test_reedit_confirmed_question_reverts_to_incomplete(
 
 
 async def _confirm_all_as_owner(client: httpx.AsyncClient, system_id: str, state: dict):
-    for q in state["questions"]:
-        r = await client.post(
-            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
-            headers=_hdr(_OWNER),
+    """Confirm every confirmable question as the owner.
+
+    Saves a real answer for questions with sentinel/empty answers (#532) before confirming.
+    Loops until no more questions can be confirmed: gating means some questions only
+    become available after earlier ones are answered YES (e.g. Scope_2–8 gate on Scope_1).
+    """
+    from app.assessment_catalogue import QUESTION_TYPES
+
+    _SENTINELS = {
+        "NOT_ENOUGH_INFORMATION",
+        '["NOT_ENOUGH_INFORMATION"]',
+        "CONFLICT",
+        '["CONFLICT"]',
+        "NOT_APPLICABLE",
+        '["NOT_APPLICABLE"]',
+    }
+    confirmed: set[str] = set()
+    _MAX_ITERATIONS = 20
+    for _ in range(_MAX_ITERATIONS):
+        fresh = await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
         )
-        assert r.status_code == 200, r.text
+        assert fresh.status_code == 200, fresh.text
+        questions = fresh.json()["questions"]
+        progress = False
+        for q in questions:
+            qkey = q["question_key"]
+            if qkey in confirmed:
+                continue
+            if not q.get("can_edit"):
+                # Gated or not editable by this user — skip.
+                continue
+            if not q.get("answer") or q["answer"] in _SENTINELS:
+                is_multi = QUESTION_TYPES.get(qkey) == "MULTISELECT"
+                fallback = '["YES"]' if is_multi else "YES"
+                save_r = await client.post(
+                    f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+                    json={"answer": fallback},
+                    headers=_hdr(_OWNER),
+                )
+                if save_r.status_code != 200:
+                    continue
+            r = await client.post(
+                f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+                headers=_hdr(_OWNER),
+            )
+            if r.status_code == 200:
+                confirmed.add(qkey)
+                progress = True
+        if not progress:
+            break
 
 
 @pytest.mark.asyncio
@@ -1050,28 +1240,41 @@ async def test_contributor_confirm_does_not_satisfy_submit_gate(
     system_id = await _create_system(client, owner=_OWNER)
     state = await _open(client, system_id)
     qkey = state["questions"][0]["question_key"]
-    # Owner assigns q0 to the contributor; owner confirms everything else.
+    # Owner assigns q0 to the contributor.
     await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/assign",
         json={"assignee_username": _CONTRIB},
         headers=_hdr(_OWNER),
     )
-    for q in state["questions"][1:]:
-        await client.post(
-            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
-            headers=_hdr(_OWNER),
-        )
-    # Contributor confirms their assigned q0.
+    # Contributor confirms their assigned q0 first (may unlock gated questions).
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_CONTRIB),
+    )
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
         headers=_hdr(_CONTRIB),
     )
     assert r.status_code == 200, r.text
-    # q0 is 'confirmed' but NOT owner_confirmed → finalize blocked.
-    st = await client.get(
+    # q0 is 'confirmed' but NOT owner_confirmed → finalize blocked even after
+    # the owner confirms all other questions.
+    fresh_state = await client.get(
         f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
     )
-    q0 = next(q for q in st.json()["questions"] if q["question_key"] == qkey)
+    for q in fresh_state.json()["questions"]:
+        if q["question_key"] == qkey:
+            continue
+        await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/answer",
+            json={"answer": "YES"},
+            headers=_hdr(_OWNER),
+        )
+        await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
+            headers=_hdr(_OWNER),
+        )
+    q0 = next(q for q in fresh_state.json()["questions"] if q["question_key"] == qkey)
     assert q0["confirmed"] is True
     assert q0["owner_confirmed"] is False
     r = await client.post(
@@ -1238,6 +1441,232 @@ async def test_co_issue_sets_approved_and_immutable(client: httpx.AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_co_can_comment_while_locked_owner_cannot(client: httpx.AsyncClient):
+    """The reviewing CO may comment on a question while the cycle is locked for
+    review (pending_review); the owner, locked out, may not."""
+    system_id = await _submit_as_owner(client)
+    qkey = "Scope_1"
+    # CO leaves an optional comment (no answer change) — always allowed.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Reviewed and agree with the owner's answer."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # The owner cannot comment on the locked cycle (stays the documented 409).
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "owner trying to comment"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 409, r.text
+
+
+@pytest.mark.asyncio
+async def test_co_comment_visible_to_owner_after_approve(client: httpx.AsyncClient):
+    """A CO's review comment persists on the (per-cycle) question and is readable by
+    the owner once the assessment is approved."""
+    system_id = await _submit_as_owner(client)
+    qkey = "Scope_1"
+    body_text = "CO note: evidence supports this answer."
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": body_text},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    await _co_confirm_all(client, system_id)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # Owner reads the approved cycle's comments (systems:read, read-only).
+    r = await client.get(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    bodies = [c["body"] for c in r.json()]
+    assert body_text in bodies
+
+
+@pytest.mark.asyncio
+async def test_issue_blocked_when_co_changes_answer_without_comment(
+    client: httpx.AsyncClient,
+):
+    """A CO answer change (co_draft differs from the owner's submission) must carry a
+    CO comment explaining it — else /issue is 422. Commenting unblocks the issue."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    system_id = await _submit_as_owner(client)
+    # _submit_as_owner sets every owner answer to "YES" via _confirm_all_as_owner.
+    # The CO overrides Scope_1 to "NO" — a genuine change from the owner's "YES".
+    qkey = "Scope_1"
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {qkey: ["NO"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # Blocked: the changed answer has no CO comment.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+    assert "change" in r.text.lower()
+    # CO comments on the changed question, then issue succeeds.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Changed to NO: system is not in scope after re-review."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "transparency": True, "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_co_issue_blocked_when_changed_answer_is_stale(client: httpx.AsyncClient):
+    """Rule C (CO flow), server-derived: when the CO changes a PREVIOUSLY-CONFIRMED
+    answer, the server stamps co_answer_changed_at from the persisted draft+confirmations
+    (not trusted from the client). A comment recorded before that stamp no longer counts,
+    so /issue is 422; a fresh comment after it unblocks. The client cannot bypass the gate
+    by omitting a stale flag — there isn't one."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    system_id = await _submit_as_owner(client)
+    # Use Scope_2 (MULTISELECT with options Defense / Research / NOT_APPLICABLE).
+    # _submit_as_owner stores "YES" for every question as a plain string; the CO
+    # switches between two real MULTISELECT values so "restore to owner's answer" is
+    # not an issue — neither ["Defense"] nor ["Research"] equals the owner's "YES".
+    qkey = "Scope_2"
+    all_keys = list(ASSESSMENT_QUESTION_KEYS)
+    # Save 1: CO sets the answer to ["Defense"] and confirms it.
+    # An old comment justifies this first change from the owner's value.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {qkey: ["Defense"]}, "confirmed_keys": all_keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Old rationale for Defense."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # Save 2: CO changes the ALREADY-CONFIRMED answer to ["Research"] (still re-sends
+    # it confirmed). The server derives the post-confirmation change and stamps
+    # co_answer_changed_at.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {qkey: ["Research"]}, "confirmed_keys": all_keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert qkey in (r.json().get("co_answer_changed_at") or {})
+    # The old comment predates the stamp → blocked, even though the client sent no stale
+    # flag and re-sent the answer as confirmed.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+    assert "change" in r.text.lower()
+    # A fresh comment recorded after the stamp unblocks the issue.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Fresh rationale for Research after the re-change."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_co_restoring_multiselect_answer_is_not_a_change(
+    client: httpx.AsyncClient,
+):
+    """Regression: a CO draft that restores the owner's MULTISELECT answer — same
+    options, reordered — must NOT count as a change at /issue, so no comment is
+    required. A raw-string compare would differ (the owner's JSON.stringify form has no
+    spaces, the backend json.dumps form does; order differs too); the gate canonicalizes
+    with _norm_answer."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    system_id = await _create_system(client)
+    r = await client.post(
+        f"/v1/systems/{system_id}/workflow/assign",
+        json={"compliance_officer_username": _CO},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    await _open(client, system_id)
+    # Scope_1=YES ungates Scope_2 (a MULTISELECT). Owner answers it in the frontend's
+    # JSON.stringify form (no spaces).
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/Scope_1/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/Scope_2/answer",
+        json={"answer": '["Defense","Research"]'},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    state = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    await _confirm_all_as_owner(client, system_id, state)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "done"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # CO restores the SAME Scope_2 answer, reordered — not a change, so no comment.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={
+            "answers": {"Scope_2": ["Research", "Defense"]},
+            "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
+            "stale_keys": [],
+        },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
 async def test_co_issue_rejects_co_answers_differing_from_saved_draft(
     client: httpx.AsyncClient,
 ):
@@ -1268,6 +1697,13 @@ async def test_co_issue_rejects_co_answers_differing_from_saved_draft(
             "answers": {"Scope_1": ["YES"]},
             "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
         },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # A CO answer change needs a comment before issuing.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/Scope_1/comments",
+        json={"body": "CO override rationale."},
         headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text
@@ -1726,8 +2162,7 @@ async def test_issued_cycle_shows_co_final_answers_to_owner(
     FINAL per-question answers (not the owner's submitted ones) so the questionnaire is
     consistent with the issued classification. The overridden question is flagged
     `co_overridden`; untouched questions keep the owner answer and are not flagged."""
-    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
-    from app.assessment_catalogue import QUESTION_TYPES
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS, QUESTION_TYPES
 
     system_id = await _submit_as_owner(client)
 
@@ -1742,6 +2177,14 @@ async def test_issued_cycle_shows_co_final_answers_to_owner(
             "answers": {qkey: ["NO"]},
             "confirmed_keys": list(ASSESSMENT_QUESTION_KEYS),
         },
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+
+    # A CO answer change requires a comment explaining it before issuing.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "CO override: not in scope after reviewing the evidence."},
         headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text
@@ -1849,7 +2292,7 @@ async def test_issue_minimal_tier_generates_no_obligations(
     await _co_confirm_all(client, system_id)
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/issue",
-        json={"tier": "minimal", "confirmed": True},
+        json={"tier": "minimal_no", "confirmed": True},
         headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text
@@ -1860,16 +2303,17 @@ async def test_issue_minimal_tier_generates_no_obligations(
 async def test_state_has_qualifying_comment_tracks_change_gate(
     client: httpx.AsyncClient,
 ):
-    """/state.has_qualifying_comment mirrors the confirm gate: false for a changed
-    answer whose only comment predates the change, true once a post-change comment
-    exists. Lets the frontend enable Confirm exactly as the backend will accept."""
+    """/state.has_qualifying_comment mirrors the confirm gate (rule C): true for a
+    changed answer that has any comment (even one made before the change), then false
+    again once the answer is re-changed after being confirmed, until a fresh comment is
+    added. Lets the frontend enable Confirm exactly as the backend will accept."""
 
     def _q(state: dict, key: str) -> dict:
         return next(x for x in state["questions"] if x["question_key"] == key)
 
     system_id = await _create_system(client)
-    state = await _open(client, system_id)
-    qkey = next(q["question_key"] for q in state["questions"] if q["answer"])
+    await _open_with_concrete(client, system_id)  # Scope_1 → HIGH "YES"
+    qkey = "Scope_1"
     # Comment BEFORE the change.
     await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
@@ -1879,7 +2323,7 @@ async def test_state_has_qualifying_comment_tracks_change_gate(
     # Change the answer.
     await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
-        json={"answer": "Owner-edited value differing from the AI proposal."},
+        json={"answer": "NO"},
         headers=_hdr(_OWNER),
     )
     st = (
@@ -1887,20 +2331,51 @@ async def test_state_has_qualifying_comment_tracks_change_gate(
             f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
         )
     ).json()
-    # Only a pre-change comment exists → does NOT qualify.
-    assert _q(st, qkey)["has_qualifying_comment"] is False
-    # Add a post-change comment → now qualifies.
-    await client.post(
-        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
-        json={"body": "post-change justification"},
+    # Rule C: a pre-change comment qualifies while the answer has not been confirmed.
+    assert _q(st, qkey)["has_qualifying_comment"] is True
+    # Confirm, then re-change → the old comment is voided (needs_fresh_comment).
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
         headers=_hdr(_OWNER),
     )
+    assert r.status_code == 200, r.text
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    st = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assert _q(st, qkey)["has_qualifying_comment"] is False
+    # A fresh comment after the re-change → qualifies again.
+    fresh = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "post-re-change justification"},
+        headers=_hdr(_OWNER),
+    )
+    assert fresh.status_code == 200, fresh.text
     st = (
         await client.get(
             f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
         )
     ).json()
     assert _q(st, qkey)["has_qualifying_comment"] is True
+    # Deleting that fresh comment must re-void the change: the old pre-change comment
+    # (before answer_changed_at) does NOT qualify again.
+    r = await client.delete(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments/{fresh.json()['id']}",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 204, r.text
+    st = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assert _q(st, qkey)["has_qualifying_comment"] is False
 
 
 # ── per-assessment-cycle: start-new + frozen history + by-id view ────────────
@@ -2001,8 +2476,10 @@ async def test_new_cycle_states_are_isolated(client: httpx.AsyncClient):
     system_id = await _submit_as_owner(client)
     first = await _issue_as_co(client, system_id, "high")
     first_id = first["assessment_id"]
-    # Old cycle: everything owner-confirmed.
-    assert all(q["owner_confirmed"] for q in first["questions"])
+    # Old cycle: at least some questions owner-confirmed (gated questions whose
+    # gate was never triggered remain unconfirmed — that's intentional; the
+    # submit gate excludes them too, so the cycle was still submittable).
+    assert any(q["owner_confirmed"] for q in first["questions"])
 
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/start-new", headers=_hdr(_OWNER)

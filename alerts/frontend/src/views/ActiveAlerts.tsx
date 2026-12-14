@@ -36,10 +36,12 @@ const SEV_CLASS: Record<string, string> = {
 const SEV_DOT: Record<string, string> = {
   error: "#bb0000",
   warning: "#e9a922",
+  info: "var(--muted-foreground)",
 };
 const SEV_BORDER: Record<string, string> = {
   error: "#bb0000",
   warning: "#e9a922",
+  info: "var(--border)",
 };
 
 export function ActiveAlerts({ alerts, rules, onRefresh }: Props) {

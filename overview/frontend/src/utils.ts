@@ -13,10 +13,10 @@ export function statusColor(pct: number): string {
 
 export const TIER_LABELS: Record<TierKey, string> = {
   prohibited:       "Prohibited Practice",
-  high:             "High Risk",
+  high:             "High Risk AI System",
   "gpai-systemic":  "GPAI with Systemic Risk",
   "gpai-standard":  "GPAI Standard",
-  limited:          "Transparency Obligations",
-  minimal:          "Minimal or No Risk",
+  transparency:     "AI System with Transparency Obligations",
+  minimal_no:       "Minimal or No Risk AI System",
   pending:          "Pending Classification",
 };

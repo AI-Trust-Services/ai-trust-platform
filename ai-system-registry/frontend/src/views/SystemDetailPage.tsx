@@ -46,7 +46,7 @@ function userName(username: string | null | undefined, userMap: UserMap): string
 
 function deriveProgress(assessments: ComplianceAssessment[]) {
   const hasAny = assessments.length > 0;
-  const underReview = assessments.some((a) => ["submitted", "pending_review", "under_review"].includes(a.status));
+  const underReview = assessments.some((a) => ["submitted", "pending_review", "under_review", "returned"].includes(a.status));
   const approved = assessments.some((a) => a.status === "approved");
   return [
     { label: "1. Register AI system", done: true },
@@ -396,25 +396,25 @@ function RolesDialog({
 
 // ── Assessment helpers ────────────────────────────────────────────────────────
 
-// Workflow is a 3-step progression in the design (Figma "AI System - Assessments"):
-//   1. Draft assessment started → 2. Assessment under review → 3. Risk classification issued
-// rendered as a 3-segment step bar. Labels + step index are display-only.
+// Workflow is a 4-step progression in the design (Figma "AI System - Assessments"):
+//   1. System registered → 2. Draft assessment started → 3. Assessment under review → 4. Risk classification approved
+// rendered as a 4-segment step bar. Labels + step index are display-only.
 function assessmentStepLabel(status: string): string {
   switch (status) {
-    case "draft": case "questionnaire_pending": return "1. Draft assessment started";
-    case "submitted": case "pending_review": case "under_review": return "2. Assessment under review";
-    case "approved": return "3. Risk classification issued";
+    case "draft": case "questionnaire_pending": return "2. Draft assessment started";
+    case "submitted": case "pending_review": case "under_review": case "returned": return "3. Assessment under review";
+    case "approved": return "4. Risk classification approved";
     case "inactive": return "Superseded";
     default: return status;
   }
 }
 
-// 1-based current step out of ASSESSMENT_WORKFLOW_STEPS (3); 0 = no step (inactive/unknown).
-const ASSESSMENT_WORKFLOW_STEPS = 3;
+// 1-based current step out of ASSESSMENT_WORKFLOW_STEPS (4); 0 = no step (inactive/unknown).
+const ASSESSMENT_WORKFLOW_STEPS = 4;
 function assessmentStepProgress(status: string): number {
-  if (["draft", "questionnaire_pending"].includes(status)) return 1;
-  if (["submitted", "pending_review", "under_review"].includes(status)) return 2;
-  if (status === "approved") return 3;
+  if (["draft", "questionnaire_pending"].includes(status)) return 2;
+  if (["submitted", "pending_review", "under_review", "returned"].includes(status)) return 3;
+  if (status === "approved") return 4;
   return 0;
 }
 
@@ -716,9 +716,19 @@ function AssessmentsTab({
 }) {
   const showToast = useToast();
   const navigate = useNavigate();
-  const { mayWriteAssessments, mayApprove } = useModalControls();
+  const { mayWriteAssessments, mayApprove, username } = useModalControls();
   const [deleteTarget, setDeleteTarget] = useState<ComplianceAssessment | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // #514 — a submitted (locked) cycle is editable ONLY by the reviewing CO. Mirror
+  // AssessmentApp.isAssignedCo / the backend /issue + /co-answers gate: an approver
+  // who is the assigned CO, or any approver when none is assigned. Owners/engineers
+  // hold assessments:write but get a read-only view of a locked cycle, so the
+  // edit entry must not be offered to them (issue #514 req #2).
+  const isAssignedCo =
+    mayApprove &&
+    (!system.compliance_officer_username ||
+      system.compliance_officer_username === username);
 
   const approvedAssessment = assessments.find((a) => a.status === "approved");
   const draftAssessment = assessments.find((a) =>
@@ -866,10 +876,15 @@ function AssessmentsTab({
             <div className="flex items-center gap-3">
               <RefreshCw className="size-4 shrink-0 text-[var(--brand,#1147E9)]" />
               <p className="text-sm">
-                Assessment under review —{" "}
-                <button className="text-primary underline underline-offset-2" onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
-                  View in Assessment
-                </button>
+                Assessment under review
+                {isAssignedCo && (
+                  <>
+                    {" — "}
+                    <button className="text-primary underline underline-offset-2" onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}>
+                      Review / Edit
+                    </button>
+                  </>
+                )}
               </p>
             </div>
           ) : null}
@@ -902,6 +917,7 @@ function AssessmentsTab({
                 </TableRow>
               ) : assessments.map((a) => {
                 const isDraft = ["draft", "questionnaire_pending"].includes(a.status);
+                const isReturned = a.status === "returned";
                 const isUnderReview = ["submitted", "pending_review", "under_review"].includes(a.status);
                 const isApproved = a.status === "approved";
                 const isInactive = a.status === "inactive";
@@ -975,7 +991,7 @@ function AssessmentsTab({
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
-                        {isDraft && (
+                        {(isDraft || isReturned) && (
                           <>
                             <Button
                               size="sm"
@@ -1007,11 +1023,26 @@ function AssessmentsTab({
                             </DropdownMenu>
                           </>
                         )}
-                        {(isUnderReview || isApproved || isInactive) && (
+                        {(isUnderReview || isReturned || isApproved || isInactive) && (
                           <>
-                            <Button size="sm" variant="outline" onClick={() => viewResults(a)}>
-                              View results
-                            </Button>
+                            {/* #514 — the reviewing CO gets a single edit entry
+                                ("Review / Edit", same editable view as Overview "Ready
+                                for review") INSTEAD of the read-only "View results" on a
+                                submitted cycle. Everyone else (and all roles on an
+                                approved/inactive cycle) keep read-only "View results". */}
+                            {isUnderReview && isAssignedCo ? (
+                              <Button
+                                size="sm"
+                                className="gap-1"
+                                onClick={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })}
+                              >
+                                <PencilLine className="size-3" /> Review / Edit
+                              </Button>
+                            ) : (
+                              <Button size="sm" variant="outline" onClick={() => viewResults(a)}>
+                                View results
+                              </Button>
+                            )}
                             {/* Only under-review assessments get mutation actions. Approved
                                 rows must go through /historicize (never a raw delete), and
                                 inactive rows are terminal — neither exposes Delete/Submit. */}
@@ -1023,10 +1054,6 @@ function AssessmentsTab({
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
-                                    Edit
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
                                   <DropdownMenuItem variant="destructive" disabled={!mayWriteAssessments} onSelect={() => setDeleteTarget(a)}>
                                     <Trash2 className="size-3.5" /> Delete
                                   </DropdownMenuItem>

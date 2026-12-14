@@ -7,9 +7,10 @@ On demand (via the ``langfuse-test`` PR label, see
 2. **batch-imports** the ground-truth scenarios into the platform via
    ``POST /api/registry/v1/intake/batch`` (one multipart call; needs
    ``ENABLE_BATCH_IMPORT=true`` on the namespace — wired in ``k8s/env/ai-trust-test/.env``),
-3. **classifies** every scenario through ``POST /api/registry/v1/classify/evaluate``
-   (side-effect-free; "mock" vs real LLM is whatever the namespace's ``THALAMUS_BASE_URL``
-   selects — we call it as-is),
+3. **classifies** every scenario — NOTE: ``classify()`` previously called the deleted
+   ``/classify/evaluate`` endpoint (removed in issue #492). It now raises
+   ``NotImplementedError`` and must be rewritten to use the new assessment pipeline
+   (open → prefill → resolve) before the langfuse-test workflow produces valid results.
 4. loads the whole run into Langfuse as a dataset + experiment, scoring predicted tier
    vs the baseline (the scenarios file's ``ground_truth_risk_tier``) so accuracy /
    precision / recall / F1 show up per tier under Datasets -> <name> -> Runs.
@@ -43,8 +44,8 @@ from auth import login
 # but classify() can return gpai-standard / gpai-systemic, so the evaluators must know
 # all six to score (not crash on) such a prediction.
 RISK_TIERS = [
-    "minimal",
-    "limited",
+    "minimal_no",
+    "transparency",
     "gpai-standard",
     "gpai-systemic",
     "high",
@@ -192,17 +193,13 @@ def batch_import(client: httpx.Client, data_path: Path) -> dict:
 
 
 def classify(client: httpx.Client, name: str, intended_purpose: str) -> str:
-    resp = client.post(
-        f"{REGISTRY}/classify/evaluate",
-        json={
-            "answers": {
-                "business": {"name": name, "intended_purpose": intended_purpose},
-                "technical": {},
-            }
-        },
+    raise NotImplementedError(
+        "classify() previously called /classify/evaluate which was removed in issue #492 "
+        "(dead-code cleanup). The benchmark needs to be rewritten to use the new "
+        "assessment pipeline flow (open → prefill → resolve). "
+        "Tracked in issue #557. Until then the langfuse-test workflow will not produce "
+        "valid results."
     )
-    resp.raise_for_status()
-    return tier_from_response(resp.json())
 
 
 # --------------------------------------------------------------------------- #
@@ -347,7 +344,7 @@ def _self_check() -> None:
     sample = [
         {"name": "a", "intended_purpose": "x", TRUTH_KEY: "high"},
         {"name": "b", "intended_purpose": "y"},  # no truth -> dropped
-        {"intended_purpose": "z", TRUTH_KEY: "minimal"},  # no name -> dropped
+        {"intended_purpose": "z", TRUTH_KEY: "minimal_no"},  # no name -> dropped
     ]
     with tempfile.NamedTemporaryFile(
         "w", suffix=".json", delete=False, encoding="utf-8"
@@ -359,9 +356,9 @@ def _self_check() -> None:
     assert [p["name"] for p in pairs] == ["a"], pairs
 
     # RISK_TIERS ordering is self-consistent and covers the 4 ground-truth tiers.
-    for t in ("minimal", "limited", "high", "prohibited"):
+    for t in ("minimal_no", "transparency", "high", "prohibited"):
         assert t in RISK_TIERS, t
-    assert RISK_TIERS.index("minimal") < RISK_TIERS.index("prohibited")
+    assert RISK_TIERS.index("minimal_no") < RISK_TIERS.index("prohibited")
 
     print("self-check ok")
 

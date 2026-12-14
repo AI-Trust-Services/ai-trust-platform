@@ -7,14 +7,14 @@ const BAND_CLS: Record<string, string> = {
 };
 
 const CLASSIFICATION_TABS = [
-  { key: "minimal", label: "Minimal or no risk" },
+  { key: "minimal_no", label: "Minimal or no risk" },
   { key: "high", label: "High-risk" },
   { key: "prohibited", label: "Prohibited practice" },
 ];
 
 // Colour for the #498 heading, keyed off the resolved risk tier.
 const TIER_HEADING_CLS: Record<string, string> = {
-  minimal: "text-[#1a9d5c]",
+  minimal_no: "text-[#1a9d5c]",
   high: "text-[#d97706]",
   prohibited: "text-[#d14343]",
 };
@@ -56,11 +56,11 @@ export function hasClassificationSignal(r: ResolveResponse): boolean {
 /** Map a solver risk labelId to the CO-issuable tier string. Shared so the sidebar
  * badge, the start page and the CO issue page all derive the preliminary tier the
  * same way (#498 consistency). The solver always returns one of the risk labels;
- * MINIMAL is the no-risk winner, so an unmatched label maps to "minimal". */
-export function solverTier(labelId: string): "minimal" | "high" | "prohibited" {
+ * MINIMAL is the no-risk winner, so an unmatched label maps to "minimal_no". */
+export function solverTier(labelId: string): "minimal_no" | "high" | "prohibited" {
   if (labelId.includes("PROHIBITED")) return "prohibited";
   if (labelId.includes("HIGH_RISK")) return "high";
-  return "minimal";
+  return "minimal_no";
 }
 
 function activeTab(labelId: string): string {

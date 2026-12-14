@@ -13,16 +13,17 @@ experiment run, scored per risk tier).
    `ENABLE_BATCH_IMPORT=true` on the namespace (wired into `k8s/env/ai-trust-test/.env`;
    see the root `CLAUDE.md`). If the flag is off the endpoint 404s and the script aborts
    with a clear message.
-3. **Classifies** every scenario through `POST /api/registry/v1/classify/evaluate`
-   (side-effect-free). Whether this runs the real Thalamus LLM or the offline stub is
-   decided by the namespace's `THALAMUS_BASE_URL` — the script calls it as-is.
+3. **Classifies** every scenario — **NOTE:** `classify()` in `benchmark.py` now raises
+   `NotImplementedError` because `POST /api/registry/v1/classify/evaluate` was removed in
+   issue #492. The benchmark needs to be rewritten to use the new assessment pipeline
+   (open → prefill → resolve) before this step produces valid results.
 4. **Pushes to Langfuse**: creates/updates the `ai-trust-scenarios` dataset (one item per
    scenario, `expected_output` = the scenario's `ground_truth_risk_tier`) and runs an
    experiment that scores the predictions. Evaluators: `risk_tier_match` (exact),
    `tier_closeness` (ordinal distance), and run-level `multiclass_metrics`
    (accuracy + per-tier precision/recall/F1 + macro averages, via scikit-learn).
 
-The classifier can emit six tiers (`minimal`, `limited`, `gpai-standard`, `gpai-systemic`,
+The classifier can emit six tiers (`minimal_no`, `transparency`, `gpai-standard`, `gpai-systemic`,
 `high`, `prohibited`); the scenarios' ground truth uses only four, but a prediction may be
 `gpai-*`, so `RISK_TIERS` covers all six and such a prediction is scored as a mismatch
 rather than crashing the ordinal/sklearn evaluators.

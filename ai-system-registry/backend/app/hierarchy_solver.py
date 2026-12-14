@@ -274,7 +274,7 @@ async def resolve_latest_for_system(
 _LABEL_TO_TIER: dict[str, str] = {
     "PROHIBITED": "prohibited",
     "HIGH_RISK": "high",
-    "MINIMAL": "minimal",
+    "MINIMAL": "minimal_no",
 }
 
 

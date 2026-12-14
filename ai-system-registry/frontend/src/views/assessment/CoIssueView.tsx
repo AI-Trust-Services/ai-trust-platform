@@ -15,7 +15,7 @@ function mapLabelToTier(labelId: string | undefined): string {
 
 // Tiers the CO may issue (the dropdown options). gpai-* are not CO-issuable.
 const ISSUABLE: { value: string; label: string }[] = [
-  { value: "minimal", label: "Minimal or no risk" },
+  { value: "minimal_no", label: "Minimal or no risk" },
   { value: "high", label: "High-risk" },
   { value: "prohibited", label: "Prohibited practice" },
 ];

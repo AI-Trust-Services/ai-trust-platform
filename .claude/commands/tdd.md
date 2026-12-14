@@ -10,7 +10,7 @@ Tests verify behavior through public interfaces, not implementation details. A g
 **Good:** test through the public API, assert on observable outcomes.
 **Bad:** mock internal collaborators, test private methods, assert on call counts.
 
-Existing examples to follow: `ai-system-registry/backend/tests/test_classifier.py` and `test_schemas.py` — pure functions, public interface only, no mocks, parametrize for flag variations.
+Existing examples to follow: `ai-system-registry/backend/tests/test_schemas.py` and `ai-system-registry/backend/tests/unit/test_hierarchy_solver.py` — pure functions, public interface only, no mocks, parametrize for variations.
 
 ## Anti-Pattern: Horizontal Slicing
 
@@ -29,15 +29,15 @@ One test → one implementation → repeat.
 - [ ] Confirm what the public interface looks like
 - [ ] List the behaviors to test (not implementation steps)
 - [ ] Identify which behaviors are most critical — you can't test everything
-- [ ] If the new code touches the DB or RabbitMQ, prefer pure functions extracted from I/O so they can be tested without infrastructure (see `classifier.py` — pure Python, no I/O, fully testable)
+- [ ] If the new code touches the DB or RabbitMQ, prefer pure functions extracted from I/O so they can be tested without infrastructure (see `hierarchy_solver.py` — pure Python, no I/O, fully testable)
 
 ### 2. Tracer Bullet
 Write ONE test for the most important behavior. Run it — watch it fail. Write minimal code to pass it.
 
 ```python
-# Example: new classifier tier
-def test_new_tier_triggers_on_flag():
-    result = classify(AISystemCreate(**{**_base(), "new_flag": True}))
+# Example: new hierarchy solver label
+def test_new_label_resolves_to_expected_tier():
+    result = solve(classifications=[{"labelId": "NEW_LABEL", "result": True, "confidence": 90.0}])
     assert result.tier == "new-tier"
 ```
 
@@ -69,7 +69,7 @@ For FastAPI routes that hit the DB, use `pytest-anyio` with a real test DB, or e
 ## Checklist Per Test
 ```
 [ ] Test name describes behavior, not implementation ("test_prohibited_takes_priority_over_gpai" not "test_classify_returns_dict")
-[ ] Uses public interface only (no _private imports unless unavoidable, e.g. _GPAI_SYSTEMIC_FLOPS_THRESHOLD for threshold boundary tests)
+[ ] Uses public interface only (no _private imports unless unavoidable)
 [ ] Would survive internal refactor
 [ ] Code added is minimal for this test only
 [ ] No speculative features added

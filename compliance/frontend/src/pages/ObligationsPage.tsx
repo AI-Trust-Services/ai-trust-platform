@@ -6,7 +6,7 @@ import { StatusBadge } from "../components/Badges";
 import KpiCard from "../components/KpiCard";
 import DetailPanel, { DetailField, DetailSection } from "../components/DetailPanel";
 import CreateObligationModal from "../components/CreateObligationModal";
-import { OBLIGATION_STATUS_META, CONTROL_STATUS_META, EVIDENCE_STATUS_META, fmtDate } from "../utils";
+import { OBLIGATION_STATUS_META, REQUIREMENT_STATUS_META, EVIDENCE_STATUS_META, fmtDate } from "../utils";
 import { usePermissions } from "../hooks/usePermissions";
 import type { AISystem, Assessment, Requirement, Evidence, Obligation, ObligationDetail } from "../types";
 import { Button } from "@/components/ui/button";
@@ -180,7 +180,7 @@ export default function ObligationsPage() {
                 <TableRow key={o.id} data-state={selected === o.id ? "selected" : undefined} className="cursor-pointer" onClick={() => openDetail(o)}>
                   <TableCell><div className="font-medium text-foreground">{o.title}</div><div className="text-xs text-muted-foreground">{o.cluster_id ? `${o.cluster_id} · ${o.id}` : o.id}</div></TableCell>
                   <TableCell className="text-xs">{o.article_ref || "—"}</TableCell>
-                  <TableCell>{systemsById[o.ai_system_id]?.name ?? o.ai_system_id}</TableCell>
+                  <TableCell title={systemsById[o.ai_system_id]?.name ?? o.ai_system_id}><div className="max-w-[200px] truncate">{systemsById[o.ai_system_id]?.name ?? o.ai_system_id}</div></TableCell>
                   <TableCell className="text-[13px] text-muted-foreground">{o.owner || "—"}</TableCell>
                   <TableCell><StatusBadge meta={OBLIGATION_STATUS_META} value={o.status} /></TableCell>
                   <TableCell className={cn("text-[13px]", o.status === "overdue" ? "text-[var(--danger-fg)]" : "text-muted-foreground")}>{fmtDate(o.due_date)}</TableCell>
@@ -239,7 +239,7 @@ export default function ObligationsPage() {
                         {c.requirement_ref && <span className="shrink-0 text-xs font-medium text-muted-foreground">{c.requirement_ref}</span>}
                         <span className="truncate text-[13px] text-foreground">{c.title}</span>
                       </span>
-                      <StatusBadge meta={CONTROL_STATUS_META} value={c.status} />
+                      <StatusBadge meta={REQUIREMENT_STATUS_META} value={c.status} />
                     </li>
                   ))}</ul>
               }
