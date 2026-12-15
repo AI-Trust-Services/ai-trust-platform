@@ -12,6 +12,13 @@ const USERS_API_BASE = requireEnv("VITE_USERS_API_BASE");
 const REGISTRY_API_BASE = requireEnv("VITE_REGISTRY_API_BASE");
 const COMPLIANCE_API_BASE = requireEnv("VITE_COMPLIANCE_API_BASE");
 
+// Mirror of the compliance backend cap (ASSESSMENTS_MAX_LIMIT in
+// compliance/backend/app/pagination.py — the source of truth). CEILING WARNING:
+// allAssessments() fetches "all" assessments in one request and the dashboard
+// aggregates them client-side; past this many assessments the landing/task
+// views silently under-count. Real fix = server-side aggregation.
+const ASSESSMENTS_FETCH_LIMIT = 500;
+
 async function request<T>(path: string, base: string = API_BASE): Promise<T> {
   const res = await fetch(`${base}${path}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -121,7 +128,10 @@ export const api = {
   recentSystems: (limit = 5) =>
     request<RecentSystemRow[]>(`/recent-systems?limit=${limit}`, API_BASE),
   allAssessments: () =>
-    request<AssessmentSummary[]>("/assessments?limit=500", COMPLIANCE_API_BASE),
+    request<AssessmentSummary[]>(
+      `/assessments?limit=${ASSESSMENTS_FETCH_LIMIT}`,
+      COMPLIANCE_API_BASE,
+    ),
   allUsers: async (): Promise<UserSummary[]> => {
     const lists = await Promise.all(
       USER_ROLES.map((role) =>

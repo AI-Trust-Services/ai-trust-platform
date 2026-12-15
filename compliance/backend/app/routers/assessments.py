@@ -31,6 +31,7 @@ from ai_trust_persistence.governance import (
     sync_system_compliance,
 )
 from app.ids import new_id
+from app.pagination import ASSESSMENTS_DEFAULT_LIMIT, ASSESSMENTS_MAX_LIMIT
 from app.schemas import (
     AssessmentCreate,
     AssessmentDetailResponse,
@@ -66,7 +67,7 @@ async def list_assessments(
         default=None,
         description="Only assessments updated on or after this date (e.g. for time-scoped trend charts).",
     ),
-    limit: int = Query(default=100, ge=1, le=500),
+    limit: int = Query(default=ASSESSMENTS_DEFAULT_LIMIT, ge=1, le=ASSESSMENTS_MAX_LIMIT),
     offset: int = Query(default=0, ge=0),
 ) -> list[AssessmentResponse]:
     async with SessionLocal() as session:
