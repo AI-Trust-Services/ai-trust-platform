@@ -220,6 +220,12 @@ async def test_resolve_confidence_band_boundaries(client):
             **_PIPELINE_RESULT,
             "classifications": [
                 {
+                    "labelId": "PROHIBITED",
+                    "result": False,
+                    "confidence": 30.0,
+                    "explanation": "",
+                },
+                {
                     "labelId": "HIGH_RISK",
                     "result": True,
                     "confidence": confidence,
