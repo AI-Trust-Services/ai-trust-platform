@@ -1,4 +1,3 @@
-// @ai-trust/ui — shared UI primitives + tokens. See docs/shared-ui-components.md.
 export { cn } from "./lib/utils";
 export * from "./components/alert";
 export * from "./components/badge";
