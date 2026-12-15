@@ -279,7 +279,7 @@ def test_org_role_none():
 
 
 def test_org_role_empty():
-    assert hierarchy_solver.role_label_to_db_role([]) == "has_no_answers"
+    assert hierarchy_solver.role_label_to_db_role([]) == "pending"
 
 
 # ---------------------------------------------------------------------------

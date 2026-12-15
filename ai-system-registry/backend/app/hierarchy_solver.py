@@ -338,9 +338,9 @@ def risk_label_to_db_tier(risk: ResolvedLabel | None) -> str:
 def role_label_to_db_role(roles: list[ResolvedLabel] | None | list[None]) -> str | None:
     """Derive org_role from the solver's role labels."""
     if roles is None:
-        return "has_no_answers"
+        return "pending"
     if all([role is None for role in roles]):
-        return "has_no_answers"
+        return "pending"
     roles = [role for role in roles if role is not None]
     has_provider = any(r.label_id == "PROVIDER" and r.result for r in roles)
     has_deployer = any(r.label_id == "DEPLOYER" and r.result for r in roles)
