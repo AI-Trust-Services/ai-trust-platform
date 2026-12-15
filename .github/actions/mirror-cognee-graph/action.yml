@@ -98,6 +98,14 @@ runs:
         # pick the ai-trust-platform one (the cluster's pull secret can't reach
         # ai-test-lab's package).
         MANIFEST_DIGEST="$(docker buildx imagetools inspect "$DEST_IMAGE" --format '{{.Manifest.Digest}}')"
+        if [[ -z "$MANIFEST_DIGEST" ]]; then
+          echo "error: imagetools inspect returned an empty digest for ${DEST_IMAGE}" >&2
+          exit 1
+        fi
+        if [[ "$MANIFEST_DIGEST" != sha256:* ]]; then
+          echo "error: unexpected digest format '${MANIFEST_DIGEST}' — expected sha256:<hex>" >&2
+          exit 1
+        fi
         DIGEST="${DEST_REPO}@${MANIFEST_DIGEST}"
         echo "Using image: ${DIGEST}"
         echo "cognee_graph_image=${DIGEST}" >> "$GITHUB_OUTPUT"
