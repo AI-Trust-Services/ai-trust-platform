@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
 import { Settings } from "lucide-react";
 import { api } from "@/api/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
 import type {
   GeneralSettings,
   GeneralSettingsUpdate,

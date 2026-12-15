@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Shield, Users, ShieldCheck, Mail, Settings, RefreshCw, Cpu, AlertTriangle } from "lucide-react";
 import LuigiClient from "@luigi-project/client";
 import { api } from "@/api/client";
-import { Button } from "@/components/ui/button";
+import { Button } from "@ai-trust/ui";
 import type { AdminStats } from "@/types";
 import { useToast } from "@/App";
 

@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { Mail, Send } from "lucide-react";
 import { api } from "@/api/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
+import { Switch } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 import type { SmtpSettings, SmtpSettingsUpdate } from "@/types";
 import { useToast } from "@/App";

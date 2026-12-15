@@ -19,17 +19,17 @@ import type {
   AuditFilters,
   AISystem,
 } from "../types";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Input } from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
+} from "@ai-trust/ui";
+import { Skeleton } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 import Pagination from "../components/Pagination";
 

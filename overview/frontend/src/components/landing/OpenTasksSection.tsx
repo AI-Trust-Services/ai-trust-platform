@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Eye, Inbox, Play, ArrowRight, ArrowUp, ArrowDown } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@ai-trust/ui";
 import { navigateTo } from "../../hooks/useLuigi";
 import {
   REGISTRY_URL,

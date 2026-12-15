@@ -8,11 +8,11 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import type { CustomRole, RoleInfo } from "../types";
 import { usePermissions } from "../hooks/usePermissions";
 import { ROLE_LABELS, PERMISSION_LABELS } from "../constants";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Separator } from "@/components/ui/separator";
+import { Button } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
+import { Alert, AlertDescription } from "@ai-trust/ui";
+import { Separator } from "@ai-trust/ui";
 
 const ROLE_DESCRIPTIONS: Record<string, string> = {
   platform_administrator: "Full access to all features and user management.",

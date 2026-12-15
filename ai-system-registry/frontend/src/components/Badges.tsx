@@ -1,7 +1,7 @@
 import type { TierKey, LifecycleKey, OrgRole } from "../types";
 import { TIER_META, LIFECYCLE_LABELS, fmtDate } from "../utils";
 import { orgRoleLabel } from "../constants/orgRoles";
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 // Identity color maps — these hues encode meaning (risk tier / lifecycle /

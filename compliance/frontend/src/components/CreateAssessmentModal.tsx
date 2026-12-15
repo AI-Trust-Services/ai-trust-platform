@@ -5,12 +5,12 @@ import { useToast } from "../App";
 import type { AISystem } from "../types";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+} from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
+} from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
 
 interface Props {
   open: boolean;
