@@ -52,6 +52,7 @@ All URLs default to `localhost:<port>` (after port-forwarding). Override via env
 | `AUDIT_URL` | `http://localhost:8009` |
 | `ADMIN_URL` | `http://localhost:8010` |
 | `APP_ADMIN_USERNAME` | `admin` |
+| `IT_TEST_PASSWORD` | random per run (temporary password for seeded test users; never used to log in) |
 
 > `MONITORING_URL` (8003) and `ALERTS_URL` (8005) are `[MVP-off]` — those
 > GenAI-observability backends are not deployed in the MVP, so the suite no
