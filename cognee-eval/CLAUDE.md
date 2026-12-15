@@ -64,7 +64,7 @@ On Gardener the image digest is injected at deploy time via the `COGNEE_GRAPH_IM
 
 ## Graph image
 
-The graph image is built by `.github/workflows/promote-graph.yml` **in this repo** — intentionally **not** in `docker-bake.hcl`, `build-and-load-images.sh`, or `cleanup-images.yml`. See `cognee-eval/README.md` for the full promotion flow (export → promote → deploy).
+The graph image is built and published by **ai-test-lab** (separate repo) to `ghcr.io/ai-trust-services/ai-test-lab/cognee-graph:<tag>`. The `mirror-cognee-graph` composite action (`.github/actions/mirror-cognee-graph/`) re-tags it into `ghcr.io/<owner>/ai-trust-platform/cognee-graph` during `build-push-deploy.yml`. This repo does not build the graph image — there is no `promote-graph.yml` or `graph-image/` directory here.
 
 ## Testing
 
