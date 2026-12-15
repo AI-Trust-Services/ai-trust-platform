@@ -43,8 +43,8 @@ ADMIN_USER = os.getenv("APP_ADMIN_USERNAME") or "admin"
 # X-Forwarded-Preferred-Username header, so nothing ever reads it back — a
 # per-run random value keeps a known credential out of git. The fixed suffix
 # guarantees upper/lower/digit/special in case a Keycloak password policy is
-# ever enabled. Override with IT_TEST_PASSWORD if a stable value is needed.
-IT_TEST_PASSWORD = os.getenv("IT_TEST_PASSWORD") or f"{secrets.token_urlsafe(16)}Aa1!"
+# ever enabled.
+IT_TEST_PASSWORD = f"{secrets.token_urlsafe(16)}Aa1!"
 
 # Test user with business_owner role — created once per session.
 # business_owner has: systems:read/write, assessments:read/write,
