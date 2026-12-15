@@ -259,7 +259,6 @@ When you add a new service, update all of these together — nothing enforces pa
 - New `depends_on: condition:` → add the matching `waitForTcp`/`waitForHttp`/`waitForJob` initContainer (helpers in `_helpers.tpl`).
 - New one-shot Job → use `ai-trust.jobName` helper for `metadata.name` (appends `-r<.Release.Revision>`). Do **not** add `helm.sh/hook` annotations. A Job reusing an existing image does **not** need a new bake target, `build-and-load-images.sh` entry, or OCM resource.
 - Renamed/moved a mounted file → update both `docker-compose.yml` `volumes:` **and** `bootstrap.sh` `--from-file`. Nothing enforces this in CI.
-- **Data-artifact images** (`cognee-eval/graph-image/`) are built only by `promote-graph.yml` — intentionally **not** in `docker-bake.hcl` `group "default"` or `build-and-load-images.sh`. See [cognee-eval/CLAUDE.md](cognee-eval/CLAUDE.md).
 
 ### Adding a new component
 1. Create `new-component/frontend/` and `new-component/backend/`.
