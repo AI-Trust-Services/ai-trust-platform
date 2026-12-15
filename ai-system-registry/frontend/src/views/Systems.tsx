@@ -7,19 +7,19 @@ import { api } from "../api/client";
 import { useToast, useModalControls } from "../App";
 import { ORG_ROLE_LABELS } from "../constants/orgRoles";
 import type { AISystem, AssessmentRow, AssessmentAction, OrgRole } from "../types";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Input } from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ai-trust/ui";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
+} from "@ai-trust/ui";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
   DialogDescription, DialogFooter, DialogClose,
-} from "@/components/ui/dialog";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 // Map the indexing worker's lifecycle to 5 even steps so a single document

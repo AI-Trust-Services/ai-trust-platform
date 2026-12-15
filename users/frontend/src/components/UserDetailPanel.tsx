@@ -8,12 +8,12 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { ROLE_LABELS, PERMISSION_LABELS } from "../constants";
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter,
-} from "@/components/ui/sheet";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+} from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 interface Props {

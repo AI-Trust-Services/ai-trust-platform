@@ -14,22 +14,22 @@ import { api, auditApi } from "../api/client";
 import { useToast, useModalControls } from "../App";
 import { fmtDate, fmtDateTime, LIFECYCLE_LABELS, SELECT_CLASS } from "../utils";
 import type { AISystem, ComplianceAssessment, AuditEvent, IndexedDocument } from "../types";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Card } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Textarea } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
   DialogDescription, DialogFooter, DialogClose,
-} from "@/components/ui/dialog";
+} from "@ai-trust/ui";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
+} from "@ai-trust/ui";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 type UserMap = Record<string, { firstName: string; lastName: string }>;

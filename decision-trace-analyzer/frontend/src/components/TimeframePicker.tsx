@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
 
 export interface TimeframeValue {
   /** Backend format: "YYYY-MM-DD HH:mm:ss", interpreted as UTC by the API. */

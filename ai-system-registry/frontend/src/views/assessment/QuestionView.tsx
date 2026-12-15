@@ -19,13 +19,13 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@ai-trust/ui";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 /** Display label for a raw option value (e.g. "YES" → "Yes"). */

@@ -1,5 +1,5 @@
 import type { BadgeMeta } from "../types";
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 // Legacy status class → governed status-ramp classes. Status-like colors move

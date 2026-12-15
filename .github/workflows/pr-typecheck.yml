@@ -15,6 +15,9 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Install workspace deps (root)
+        run: npm ci
+
       - name: Run typecheck for all frontends
         run: |
           COMPONENTS=(
@@ -31,7 +34,7 @@ jobs:
           FAILED=()
           for component in "${COMPONENTS[@]}"; do
             echo "::group::$component"
-            if (cd "$component" && npm ci && npm run typecheck); then
+            if npm -w "$component" run typecheck; then
               echo "✓ $component passed"
             else
               echo "✗ $component FAILED"

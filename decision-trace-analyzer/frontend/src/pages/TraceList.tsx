@@ -6,7 +6,7 @@ import { FilterBar } from "../components/FilterBar";
 import { EmptyState } from "../components/EmptyState";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { parseBackendDate } from "../lib/dates";
-import { Button } from "@/components/ui/button";
+import { Button } from "@ai-trust/ui";
 
 const PAGE_SIZE = 50;
 
