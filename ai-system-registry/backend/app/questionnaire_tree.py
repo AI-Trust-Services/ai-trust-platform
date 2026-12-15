@@ -27,7 +27,7 @@ from a genuine negative, and NOT_CONTAINS no longer fires on an empty answer.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 
 _SPECIAL_ANSWERS = frozenset({"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"})
 
@@ -72,7 +72,6 @@ def get_question_ids_from_label(label: dict) -> set[str]:
         ids |= collect_question_ids(rule.get("when", {}))
     return ids
 
-
 def eval_tree(when: dict, answers_by_qid: dict[str, list[str]]) -> bool | None:
     """Evaluate a ``when`` tree against a map of {questionId: [answer values]}.
 
@@ -102,8 +101,9 @@ def eval_tree(when: dict, answers_by_qid: dict[str, list[str]]) -> bool | None:
     operator = when.get("operator")
     configured_value = when.get("value")
 
-    eligible = [v for v in answers_by_qid.get(qid, []) if v not in _SPECIAL_ANSWERS]
-    if not eligible:
+    all_answers = answers_by_qid.get(qid, [])
+    eligible = [v for v in all_answers if v not in _SPECIAL_ANSWERS]
+    if len(eligible) == 0:
         return None  # only special answers, or unanswered → unknown
 
     if operator in ("EQUALS", "CONTAINS"):

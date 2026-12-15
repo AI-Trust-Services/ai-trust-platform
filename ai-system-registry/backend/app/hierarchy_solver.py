@@ -172,7 +172,6 @@ def solve(
     base_answers = (
         _build_answers_map(questionnaire_result) if questionnaire_result else {}
     )
-
     has_overrides = overrides and overrides.answers
 
     if has_overrides:
@@ -219,7 +218,18 @@ def solve(
             combined[lid] = _user_label(lid, answer_results[lid])
         # else: stays out of combined — skipped and not revived
 
-    # this is a special case: pipeline doesnt give any answers
+    has_overriden_riskwinner = overrides and overrides.risk_winner
+
+    # Resolve risk winner from override.
+    if has_overriden_riskwinner:
+        prior = combined.get(overrides.risk_winner)
+        risk = _user_label(
+            overrides.risk_winner, True, prior.explanation if prior else None
+        )
+
+    # this is a special case
+    # pipeline doesnt give any answers or
+    # override dont solve the hierarchy problem
     prohibited = combined.get("PROHIBITED")
     high_risk = combined.get("HIGH_RISK")
     is_indeterminate = (
@@ -233,16 +243,13 @@ def solve(
             and high_risk is None
         )
     )
-
-    # Resolve risk winner.
-    if overrides and overrides.risk_winner:
-        prior = combined.get(overrides.risk_winner)
-        risk = _user_label(
-            overrides.risk_winner, True, prior.explanation if prior else None
-        )
-    elif is_indeterminate:
+        
+    if is_indeterminate:
         risk = None
-    else:
+
+    # solve the most common case
+    # cascade the hierarchy
+    if not (is_indeterminate or has_overriden_riskwinner):
         winner_id = "MINIMAL"
         for label_id in _RISK_HIERARCHY[:-1]:
             if label_id in combined and combined[label_id].result:
@@ -257,9 +264,8 @@ def solve(
         if lbl.get("activate", False) and lbl["id"] in combined
     ]
 
-    # if pipeline does not have any answers for roles
-    if all(role is None for role in roles):
-        roles = None
+    # filter all Nones or if pipeline does not have any answers for roles, return None 
+    roles = [role for role in roles if role is not None] or None
 
     # Transparency: resolved independently of risk hierarchy, except PROHIBITED — suppressed there.
     if risk is not None and risk.label_id == "PROHIBITED":

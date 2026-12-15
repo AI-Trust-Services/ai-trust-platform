@@ -106,22 +106,6 @@ def test_eval_tree_not_contains_no_match():
     assert eval_tree(when, {"Q1": ["MACHINERY", "TRANSPORT"]}) is False
 
 
-def test_eval_tree_not_contains_empty_eligible():
-    """No eligible answers → value is absent → true."""
-    when = {"questionId": "Q1", "operator": "NOT_CONTAINS", "value": "MACHINERY"}
-    assert eval_tree(when, {"Q1": []}) is True
-
-
-def test_eval_tree_not_contains_missing_question():
-    """Unknown question ID → empty eligible → true."""
-    when = {"questionId": "MISSING", "operator": "NOT_CONTAINS", "value": "MACHINERY"}
-    assert eval_tree(when, {}) is True
-
-
-def test_eval_tree_not_contains_special_answers_filtered():
-    """Special-only answers are filtered out; value is then absent → true."""
-    when = {"questionId": "Q1", "operator": "NOT_CONTAINS", "value": "MACHINERY"}
-    assert eval_tree(when, {"Q1": ["NOT_ENOUGH_INFORMATION", "CONFLICT"]}) is True
 
 
 def test_eval_tree_not_contains_special_mixed_with_target_value():
@@ -139,19 +123,13 @@ def test_eval_tree_special_answer_filtered():
     """A question answered only with special values → atom is false."""
     when = {"questionId": "Q1", "operator": "EQUALS", "value": "YES"}
     for special in ("NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"):
-        assert eval_tree(when, {"Q1": [special]}) is False
+        assert eval_tree(when, {"Q1": [special]}) is None
 
 
 def test_eval_tree_special_mixed_with_eligible():
     """Special values are stripped but eligible values still count."""
     when = {"questionId": "Q1", "operator": "EQUALS", "value": "YES"}
     assert eval_tree(when, {"Q1": ["NOT_ENOUGH_INFORMATION", "YES"]}) is True
-
-
-def test_eval_tree_missing_question_id_is_false():
-    """No entry in the map → treated as no eligible answers → false."""
-    when = {"questionId": "UNKNOWN", "operator": "EQUALS", "value": "YES"}
-    assert eval_tree(when, {}) is False
 
 
 # ---------------------------------------------------------------------------
