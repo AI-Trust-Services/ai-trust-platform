@@ -8,7 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trust_persistence.database import engine
-from ai_trust_persistence.models import AISystem, AuditEvent, Obligation
+from ai_trust_persistence.models import AISystem, Assessment, AuditEvent, Obligation
 from tests.e2e.conftest import (
     _test_engine,
     create_assessment,
@@ -251,6 +251,33 @@ async def test_get_assessment_returns_detail(client: httpx.AsyncClient):
 async def test_get_assessment_404_on_missing(client: httpx.AsyncClient):
     r = await client.get("/v1/assessments/ASS-NOTFOUND")
     assert r.status_code == 404
+
+
+async def test_get_assessment_exposes_co_issued_snapshot(client: httpx.AsyncClient):
+    """AssessmentResponse surfaces the per-cycle classification snapshot.
+
+    tier / org_role / co_issued_transparency are frozen onto the Assessment row
+    when the CO issues (written by the registry's single-page flow). Exposing them
+    lets the registry's assessment table show a superseded cycle's own frozen
+    values instead of the live system row (#529). Compliance has no endpoint that
+    writes the snapshot, so seed it directly.
+    """
+    system = await create_system()
+    ass = await create_assessment(client, system["id"])
+    # Freshly created cycle has no snapshot yet — fields present but null.
+    assert ass["org_role"] is None
+    assert ass["tier"] is None
+    async with AsyncSession(_test_engine) as session:
+        await session.execute(
+            update(Assessment)
+            .where(Assessment.id == ass["id"])
+            .values(org_role="deployer", tier="high", co_issued_transparency=True)
+        )
+        await session.commit()
+    body = (await client.get(f"/v1/assessments/{ass['id']}")).json()
+    assert body["org_role"] == "deployer"
+    assert body["tier"] == "high"
+    assert body["co_issued_transparency"] is True
 
 
 # ---------------------------------------------------------------------------

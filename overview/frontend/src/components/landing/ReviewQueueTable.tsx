@@ -179,10 +179,7 @@ export function ReviewQueueTable({ rows, userMap }: ReviewQueueTableProps) {
                       <TierBadge
                         tier={row.tier as TierKey}
                         workflowStatus={row.workflow_status ?? undefined}
-                        isChatbot={!!row.is_chatbot}
-                        generatesSyntheticContent={
-                          !!row.generates_synthetic_content
-                        }
+                        transparency={!!row.co_issued_transparency}
                       />
                     ) : (
                       <span className="text-xs text-muted-foreground">—</span>

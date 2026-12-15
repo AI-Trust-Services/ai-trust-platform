@@ -42,8 +42,7 @@ function RecentSystemCard({ system }: { system: RecentSystemRow }) {
         <TierBadge
           tier={system.tier as TierKey}
           workflowStatus={system.workflow_status}
-          isChatbot={system.is_chatbot}
-          generatesSyntheticContent={system.generates_synthetic_content}
+          transparency={system.co_issued_transparency}
         />
       </div>
       <div className="flex flex-col gap-0.5">

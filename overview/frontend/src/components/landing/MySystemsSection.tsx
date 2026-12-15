@@ -16,6 +16,7 @@ import {
 } from "../../api/client";
 import { InitialsAvatar } from "../InitialsAvatar";
 import { TierBadge } from "../TierBadge";
+import { RoleBadge } from "../Badges";
 import type { TierKey } from "../../types";
 import {
   AssessmentStageCell,
@@ -85,6 +86,7 @@ function SystemsTable({
           <tr className="border-b border-border text-xs font-medium text-muted-foreground">
             <th className="px-4 py-3 text-left">AI System</th>
             <th className="px-4 py-3 text-left">Risk classification</th>
+            <th className="px-4 py-3 text-left">Org role</th>
             <th className="px-4 py-3 text-left">Team</th>
             <th className="px-4 py-3 text-left">Assessment stage</th>
             <th className="w-24 px-4 py-3 text-right">Actions</th>
@@ -129,6 +131,17 @@ function SystemRowView({
 
   const team = teamMembers(system);
 
+  // #531 — the owner-facing "My AI Systems" table must reflect only the
+  // CO-confirmed classification, never the preliminary (post-submit,
+  // pre-approval) value. Both risk tier and org role are held at "Pending"
+  // until the Compliance Officer has issued the classification
+  // (workflow_status === "approved"), matching the registry Systems list.
+  // The preliminary value stays visible on the detail-page assessment table
+  // (#529) — not here.
+  const approved = system.workflow_status === "approved";
+  const shownTier = (approved ? system.tier : "pending") as TierKey;
+  const shownRole = approved ? system.org_role : "pending";
+
   return (
     <tr className="border-b border-border last:border-b-0">
       <td className="px-4 py-3">
@@ -148,11 +161,12 @@ function SystemRowView({
       </td>
       <td className="px-4 py-3">
         <TierBadge
-          tier={system.tier as TierKey}
-          workflowStatus={system.workflow_status}
-          isChatbot={system.is_chatbot}
-          generatesSyntheticContent={system.generates_synthetic_content}
+          tier={shownTier}
+          transparency={approved ? !!system.co_issued_transparency : false}
         />
+      </td>
+      <td className="px-4 py-3">
+        <RoleBadge role={shownRole} />
       </td>
       <td className="px-4 py-3">
         <AvatarStack usernames={team} userMap={userMap} />
