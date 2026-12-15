@@ -106,8 +106,6 @@ def test_eval_tree_not_contains_no_match():
     assert eval_tree(when, {"Q1": ["MACHINERY", "TRANSPORT"]}) is False
 
 
-
-
 def test_eval_tree_not_contains_special_mixed_with_target_value():
     """Special answers filtered; the target value still present among eligibles → false."""
     when = {"questionId": "Q1", "operator": "NOT_CONTAINS", "value": "MACHINERY"}

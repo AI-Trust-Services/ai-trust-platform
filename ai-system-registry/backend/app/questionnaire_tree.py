@@ -72,6 +72,7 @@ def get_question_ids_from_label(label: dict) -> set[str]:
         ids |= collect_question_ids(rule.get("when", {}))
     return ids
 
+
 def eval_tree(when: dict, answers_by_qid: dict[str, list[str]]) -> bool | None:
     """Evaluate a ``when`` tree against a map of {questionId: [answer values]}.
 

@@ -167,7 +167,14 @@ def test_label_to_tier_all_cases():
     from app.schemas.hierarchy_solver import ResolvedLabel
 
     def _r(label_id):
-        return ResolvedLabel(label_id=label_id, result=True, source="pipeline", confidence=80.0, confidence_band="High", explanation=None)
+        return ResolvedLabel(
+            label_id=label_id,
+            result=True,
+            source="pipeline",
+            confidence=80.0,
+            confidence_band="High",
+            explanation=None,
+        )
 
     assert hierarchy_solver.risk_label_to_db_tier(_r("PROHIBITED")) == "prohibited"
     assert hierarchy_solver.risk_label_to_db_tier(_r("HIGH_RISK")) == "high"
@@ -179,7 +186,16 @@ def test_label_to_tier_unknown_raises():
     from app.schemas.hierarchy_solver import ResolvedLabel
 
     with pytest.raises(KeyError):
-        hierarchy_solver.risk_label_to_db_tier(ResolvedLabel(label_id="GPAI", result=True, source="pipeline", confidence=80.0, confidence_band="High", explanation=None))
+        hierarchy_solver.risk_label_to_db_tier(
+            ResolvedLabel(
+                label_id="GPAI",
+                result=True,
+                source="pipeline",
+                confidence=80.0,
+                confidence_band="High",
+                explanation=None,
+            )
+        )
 
 
 def test_org_role_both():

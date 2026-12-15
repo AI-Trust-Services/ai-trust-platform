@@ -243,7 +243,7 @@ def solve(
             and high_risk is None
         )
     )
-        
+
     if is_indeterminate:
         risk = None
 
@@ -264,7 +264,7 @@ def solve(
         if lbl.get("activate", False) and lbl["id"] in combined
     ]
 
-    # filter all Nones or if pipeline does not have any answers for roles, return None 
+    # filter all Nones or if pipeline does not have any answers for roles, return None
     roles = [role for role in roles if role is not None] or None
 
     # Transparency: resolved independently of risk hierarchy, except PROHIBITED — suppressed there.
