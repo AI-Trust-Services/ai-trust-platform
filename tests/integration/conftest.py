@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import secrets
 
 import httpx
 import pytest
@@ -38,19 +39,26 @@ ADMIN_URL = os.getenv("ADMIN_URL", "http://localhost:8010")
 
 ADMIN_USER = os.getenv("APP_ADMIN_USERNAME") or "admin"
 
+# Password for every seeded test user. Tests authenticate via the
+# X-Forwarded-Preferred-Username header, so nothing ever reads it back — a
+# per-run random value keeps a known credential out of git. The fixed suffix
+# guarantees upper/lower/digit/special in case a Keycloak password policy is
+# ever enabled.
+IT_TEST_PASSWORD = f"{secrets.token_urlsafe(16)}Aa1!"
+
 # Test user with business_owner role — created once per session.
 # business_owner has: systems:read/write, assessments:read/write,
 # evidence:read/write/approve, alerts:read. It deliberately does NOT have
 # systems:approve (#348 separation of duties) — issuance is done by CO_USER.
 TEST_USER = "it-business-owner"
-TEST_USER_PASSWORD = "IntegrationTest1!"
+TEST_USER_PASSWORD = IT_TEST_PASSWORD
 TEST_USER_EMAIL = "it-business-owner@integration-tests.example.com"
 
 # Compliance-officer user — created once per session. ai_compliance_officer is the
 # only built-in role with systems:approve, required for the /co-answers review step
 # and the /issue step that drives a system to a non-pending tier.
 CO_USER = "it-compliance-officer"
-CO_USER_PASSWORD = "IntegrationTest1!"
+CO_USER_PASSWORD = IT_TEST_PASSWORD
 CO_USER_EMAIL = "it-compliance-officer@integration-tests.example.com"
 
 ADMIN_HEADERS = {"x-forwarded-preferred-username": ADMIN_USER}
@@ -406,7 +414,7 @@ async def _get_user_id(users_client: httpx.AsyncClient, username: str) -> str:
             "email": f"{username}@integration-tests.example.com",
             "firstName": "IT",
             "lastName": "Test",
-            "temporaryPassword": "IntegrationTest1!",
+            "temporaryPassword": IT_TEST_PASSWORD,
         },
         headers=ADMIN_HEADERS,
     )
