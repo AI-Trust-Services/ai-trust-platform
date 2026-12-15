@@ -226,6 +226,7 @@ def solve(
         risk = _user_label(
             overrides.risk_winner, True, prior.explanation if prior else None
         )
+        combined[overrides.risk_winner] = risk
 
     # this is a special case
     # pipeline doesnt give any answers or
