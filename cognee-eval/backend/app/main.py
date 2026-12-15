@@ -30,7 +30,11 @@ async def lifespan(app: FastAPI):
     logger.info("startup.cognee_configured")
     # consistency_check() opens the Kuzu DB synchronously — run in a thread so
     # the event loop stays responsive, and cap it so a locked/huge snapshot can't
-    # block lifespan indefinitely (readiness probe fires after initialDelaySeconds).
+    # block lifespan indefinitely.
+    # Timeout vs bad snapshot are handled differently:
+    #   - Timeout: raise so the process exits and Kubernetes restarts it (transient).
+    #   - ok=False: set graph_ready=False permanently; /health returns 503 and the
+    #     pod stays NotReady until redeployed with a valid graphImage (not transient).
     _raw_timeout = os.environ.get("COGNEE_CONSISTENCY_TIMEOUT", "30")
     try:
         _CHECK_TIMEOUT = int(_raw_timeout)
@@ -46,7 +50,12 @@ async def lifespan(app: FastAPI):
             timeout=_CHECK_TIMEOUT,
         )
     except TimeoutError:
-        ok, detail = False, f"consistency_check timed out after {_CHECK_TIMEOUT}s"
+        # Crash the process — Kubernetes will restart the container. A timeout is
+        # transient (cold emptyDir, loaded node) and should not leave the pod
+        # permanently NotReady, which restarting /health on 503 does not fix.
+        raise RuntimeError(
+            f"consistency_check timed out after {_CHECK_TIMEOUT}s — crashing so Kubernetes restarts"
+        )
     app.state.graph_ready = ok
     if ok:
         logger.info("startup.graph_ready", extra={"detail": detail})

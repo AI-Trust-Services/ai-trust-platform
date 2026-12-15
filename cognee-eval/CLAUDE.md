@@ -42,7 +42,7 @@ The graph snapshot is hydrated at startup from `cogneeEval.graphImage` (a digest
 | `THALAMUS_BEARER_TOKEN` | _(empty)_ | Bearer token; required when `THALAMUS_BASE_URL` is a real gateway |
 | `THALAMUS_EMBEDDING_MODEL` | `Snowflake/snowflake-arctic-embed-m` | Embedding model for recall query vectorisation — must match the model used during ingest in ai-test-lab |
 | `COGNEE_DATA_PATH` | `/app/.cognee_system` | Where Cognee stores its databases (hydrated from `graphImage`) |
-| `COGNEE_CONSISTENCY_TIMEOUT` | `30` | Seconds before the startup `consistency_check()` is abandoned and the pod stays NotReady |
+| `COGNEE_CONSISTENCY_TIMEOUT` | `30` | Seconds before the startup `consistency_check()` times out and **crashes the process** (Kubernetes restarts it). Must be a positive integer. Keep well below `startupProbe.failureThreshold × periodSeconds` (default 30 × 10s = 300s). |
 | `COGNEE_LLM_RATE_LIMIT_REQUESTS` | `60` | Per-minute LLM call cap passed to `litellm.rpm_limit` |
 | `COGNEE_SKIP_CONNECTION_TEST` | `true` (set in code) | Suppresses cognee's first-use probe; override with `false` to re-enable |
 | `ALLOWED_ORIGINS` | — | Required — comma-separated CORS origins |
@@ -64,7 +64,7 @@ On Gardener the image digest is injected at deploy time via the `COGNEE_GRAPH_IM
 
 ## Graph image
 
-The graph image is built only by the `promote-graph.yml` workflow in ai-test-lab — intentionally **not** in `docker-bake.hcl`, `build-and-load-images.sh`, or `cleanup-images.yml`. See the ai-test-lab repo for the promotion flow.
+The graph image is built by `.github/workflows/promote-graph.yml` **in this repo** — intentionally **not** in `docker-bake.hcl`, `build-and-load-images.sh`, or `cleanup-images.yml`. See `cognee-eval/README.md` for the full promotion flow (export → promote → deploy).
 
 ## Testing
 

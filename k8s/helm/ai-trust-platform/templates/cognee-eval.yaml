@@ -48,16 +48,21 @@ spec:
           # startupProbe gates on the process binding its port, which happens
           # only after the ASGI lifespan (setup_cognee + consistency_check)
           # completes. /livez always returns 200 once reachable, so this probe
-          # fails only if lifespan hangs past the 90s budget (9 × 10s) — sized
-          # above the default COGNEE_CONSISTENCY_TIMEOUT (30s). A bad graph does
-          # not fail startup: it leaves startupProbe passing and the readiness
-          # probe (/health) failing. Readiness and liveness begin only after
+          # fails only if lifespan hangs — which now means a timeout in
+          # consistency_check raises RuntimeError and exits the process, so
+          # the probe's job is to detect a frozen import or a lifespan crash.
+          # Budget: failureThreshold × periodSeconds must stay well above
+          # COGNEE_CONSISTENCY_TIMEOUT (default 30s) + cognee/litellm import
+          # time (~60s on a cold node). 30 × 10s = 300s gives plenty of headroom.
+          # A bad graph snapshot does not fail startup: consistency_check returns
+          # ok=False, /health returns 503, and the readiness probe (not startup)
+          # keeps the pod NotReady. Readiness and liveness begin only after
           # startupProbe succeeds.
           startupProbe:
             httpGet:
               path: /livez
               port: {{ .Values.cogneeEval.backendPort }}
-            failureThreshold: 9
+            failureThreshold: 30
             periodSeconds: 10
           readinessProbe:
             httpGet:
