@@ -48,14 +48,14 @@ export function TierBadge({
     <span className="inline-flex flex-col items-start gap-1">
       <Badge
         className={cn(
-          "rounded-full font-medium",
+          "whitespace-nowrap rounded-full font-medium",
           TIER_CLASSES[effectiveTier] ?? TIER_CLASSES.minimal_no,
         )}
       >
         {label}
       </Badge>
       {alsoTransparency && (
-        <Badge className={cn("rounded-full font-medium", TIER_CLASSES.transparency)}>
+        <Badge className={cn("whitespace-nowrap rounded-full font-medium", TIER_CLASSES.transparency)}>
           {TIER_LABELS.transparency}
         </Badge>
       )}

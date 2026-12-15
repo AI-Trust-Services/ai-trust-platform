@@ -40,12 +40,12 @@ export function TierBadge({
   const meta = TIER_META[effectiveTier] || { label: tier };
   const alsoTransparency = transparency === true;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      <Badge className={cn("rounded-full font-medium", TIER_CLASSES[effectiveTier] ?? TIER_CLASSES.minimal_no)}>
+    <span className="inline-flex flex-col items-start gap-1">
+      <Badge className={cn("whitespace-nowrap rounded-full font-medium", TIER_CLASSES[effectiveTier] ?? TIER_CLASSES.minimal_no)}>
         {meta.label}
       </Badge>
       {alsoTransparency && (
-        <Badge className={cn("rounded-full font-medium", TIER_CLASSES.transparency)}>
+        <Badge className={cn("whitespace-nowrap rounded-full font-medium", TIER_CLASSES.transparency)}>
           {TIER_META.transparency.label}
         </Badge>
       )}

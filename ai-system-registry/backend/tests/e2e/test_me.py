@@ -76,15 +76,22 @@ async def _ensure_framework(fid: str = "FRM-TEST") -> str:
 
 async def test_my_systems_lists_only_owned(client: httpx.AsyncClient):
     await _add(
-        _sys(id="SYS-OWN00001", business_owners=_OWNER, org_role="deployer"),
+        _sys(
+            id="SYS-OWN00001",
+            business_owners=_OWNER,
+            org_role="deployer",
+            co_issued_transparency=True,
+        ),
         _sys(id="SYS-OTH00001", business_owners=_OTHER),
     )
     r = await client.get("/v1/me/systems", headers=_hdr(_OWNER))
     assert r.status_code == 200
     rows = r.json()
     assert [row["id"] for row in rows] == ["SYS-OWN00001"]
-    # org_role is exposed so the overview "My AI Systems" table can render it (#531).
+    # org_role + co_issued_transparency are exposed so the overview "My AI Systems"
+    # table can render the org role and the Art. 50 transparency badge (#531, #533).
     assert rows[0]["org_role"] == "deployer"
+    assert rows[0]["co_issued_transparency"] is True
 
 
 async def test_my_systems_empty_for_non_owner(client: httpx.AsyncClient):
@@ -193,6 +200,7 @@ async def test_open_tasks_review_for_officer(client: httpx.AsyncClient):
             workflow_status="pending_review",
             tier="high",
             is_chatbot=True,
+            co_issued_transparency=True,
         )
     )
     r = await client.get("/v1/me/open-tasks", headers=_hdr(_OFFICER))
@@ -202,6 +210,8 @@ async def test_open_tasks_review_for_officer(client: httpx.AsyncClient):
     assert review[0]["system_id"] == "SYS-REV00001"
     assert review[0]["tier"] == "high"
     assert review[0]["is_chatbot"] is True
+    # review rows carry the CO-issued transparency flag for the landing badge (#533).
+    assert review[0]["co_issued_transparency"] is True
 
 
 async def test_open_tasks_review_excludes_non_pending_review(

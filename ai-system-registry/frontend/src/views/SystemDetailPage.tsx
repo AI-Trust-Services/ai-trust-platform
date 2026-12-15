@@ -398,7 +398,7 @@ function RolesDialog({
 
 // Workflow is a 4-step progression in the design (Figma "AI System - Assessments"):
 //   1. System registered → 2. Draft assessment started → 3. Assessment under review → 4. Risk classification approved
-// rendered as a 4-segment step bar. Labels + step index are display-only.
+// rendered as a continuous progress bar filled to progress/ASSESSMENT_WORKFLOW_STEPS. Labels + step index are display-only.
 function assessmentStepLabel(status: string): string {
   switch (status) {
     case "draft": case "questionnaire_pending": return "2. Draft assessment started";
@@ -955,16 +955,11 @@ function AssessmentsTab({
                         {assessmentStepLabel(a.status)}
                       </span>
                       {!isInactive && (
-                        <div className="mt-1.5 flex gap-[3px]">
-                          {Array.from({ length: ASSESSMENT_WORKFLOW_STEPS }).map((_, i) => (
-                            <div
-                              key={i}
-                              className={cn(
-                                "h-1 w-[38px] rounded-[2px]",
-                                i < progress ? "bg-[var(--brand,#1147E9)]" : "bg-muted",
-                              )}
-                            />
-                          ))}
+                        <div className="mt-1.5 h-1 w-24 overflow-hidden rounded-full bg-muted">
+                          <div
+                            className="h-full rounded-full bg-[var(--brand,#1147E9)]"
+                            style={{ width: `${(progress / ASSESSMENT_WORKFLOW_STEPS) * 100}%` }}
+                          />
                         </div>
                       )}
                     </TableCell>
