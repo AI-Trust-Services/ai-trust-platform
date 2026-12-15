@@ -67,7 +67,9 @@ async def list_assessments(
         default=None,
         description="Only assessments updated on or after this date (e.g. for time-scoped trend charts).",
     ),
-    limit: int = Query(default=ASSESSMENTS_DEFAULT_LIMIT, ge=1, le=ASSESSMENTS_MAX_LIMIT),
+    limit: int = Query(
+        default=ASSESSMENTS_DEFAULT_LIMIT, ge=1, le=ASSESSMENTS_MAX_LIMIT
+    ),
     offset: int = Query(default=0, ge=0),
 ) -> list[AssessmentResponse]:
     async with SessionLocal() as session:
