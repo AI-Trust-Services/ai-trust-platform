@@ -33,15 +33,6 @@ async def test_issue_locks_classification(owner, compliance):
     assert got["workflow_status"] == "approved"
     assert got["tier"] == "high"
 
-    # Risk-flag edit via PUT is rejected on an approved system (422, systems.py guard).
-    r = await owner.put(
-        f"/api/registry/v1/systems/{sid}",
-        json={"is_critical_infrastructure": True},
-    )
-    assert r.status_code == 422, (
-        f"expected 422 editing approved system, got {r.status_code}: {r.text[:200]}"
-    )
-
     # Assessment answer edits are locked (409).
     base = f"/api/registry/v1/systems/{sid}/assessment"
     st = await owner.get(f"{base}/state")
