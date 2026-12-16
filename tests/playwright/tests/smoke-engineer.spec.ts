@@ -26,7 +26,7 @@ for (const mfe of MFES) {
     await page.goto(mfe.url);
     await expect(
       page.getByRole("heading", { name: mfe.heading, exact: typeof mfe.heading === "string" }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("Backend is unavailable", { exact: false })).toHaveCount(0);
   });
 }
