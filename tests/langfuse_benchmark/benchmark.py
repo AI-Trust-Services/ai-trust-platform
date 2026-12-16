@@ -13,9 +13,13 @@ On demand (via the ``langfuse-test`` PR label, see
    ``POST /assessment/open`` (starts the background AI prefill) → poll
    ``GET /assessment/state`` until ``prefill_pending`` is false → read the resolved
    ``tier``. Replaces the single-shot ``/classify/evaluate`` endpoint, which was
-   removed. Runs bounded-concurrent over the systems. **Requires a live LLM** — in stub
-   mode every answer is "not enough information" (``prefill_stub``), which is counted as
-   a miss, not a score.
+   removed. Runs bounded-concurrent over the systems (``BENCH_CONCURRENCY``, default 8;
+   per-system poll budget ``BENCH_POLL_TIMEOUT_SECONDS``, default 120 — raise it, or
+   lower concurrency, when a single-replica LLM backend makes prefills queue). A
+   resolved tier that is not a real risk tier (e.g. the import stub's starting
+   ``pending``) is counted as a miss, not a wrong answer. **Requires a live LLM** — in
+   stub mode every answer is "not enough information" (``prefill_stub``), which is
+   counted as a miss, not a score.
 4. loads the whole run into Langfuse as a dataset + experiment, scoring predicted tier
    vs the baseline (the scenarios file's ``ground_truth_risk_tier``) so accuracy /
    precision / recall / F1 show up per tier under Datasets -> <name> -> Runs.
@@ -73,12 +77,16 @@ REGISTRY = "/api/registry/v1"
 SYSTEMS_PAGE_SIZE = 200
 # Bounded concurrency over the per-system open→poll→resolve pipeline, so a live run
 # over 339 systems stays in the tens-of-minutes range without hammering the single LLM
-# backend or the registry pod.
-CLASSIFY_CONCURRENCY = 8
+# backend or the registry pod. Env-overridable (BENCH_CONCURRENCY): lower it when the
+# LLM backend is a single replica so prefills don't queue past the poll budget.
+CLASSIFY_CONCURRENCY = int(os.getenv("BENCH_CONCURRENCY", "8"))
 # Per-system poll budget. The background prefill fans out several LLM calls; a live
 # deployment takes tens of seconds. On timeout the scenario is recorded as a miss.
+# Env-overridable (BENCH_POLL_TIMEOUT_SECONDS): under LLM contention a single prefill
+# can take much longer than the happy-path tens of seconds, so raise this (or lower
+# BENCH_CONCURRENCY) to avoid silently counting slow-but-valid runs as misses.
 POLL_INTERVAL_SECONDS = 3.0
-POLL_TIMEOUT_SECONDS = 120.0
+POLL_TIMEOUT_SECONDS = float(os.getenv("BENCH_POLL_TIMEOUT_SECONDS", "120"))
 
 
 # --------------------------------------------------------------------------- #
@@ -257,8 +265,12 @@ async def classify(client: httpx.AsyncClient, system_id: str) -> str | None:
     Returns ``None`` (scored as a miss) when:
       * the prefill failed (``prefill_failed``),
       * the prefill ran on the offline stub (``prefill_stub`` — no live LLM, every
-        answer is "not enough information", so the classification is not meaningful), or
-      * the poll budget is exhausted.
+        answer is "not enough information", so the classification is not meaningful),
+      * the poll budget is exhausted, or
+      * the prefill completed but left an unresolved tier (e.g. ``"pending"`` — the
+        import stub's starting tier that the solver never overwrote). Any value not in
+        ``RISK_TIERS`` is a non-answer, not a wrong answer, so it must score as a miss
+        rather than a mismatch against the ground-truth tier.
 
     Mirrors the open→poll pattern in ``tests/integration/conftest.py``.
     """
@@ -275,7 +287,11 @@ async def classify(client: httpx.AsyncClient, system_id: str) -> str | None:
         if state.get("prefill_failed") or state.get("prefill_stub"):
             return None
         if not state.get("prefill_pending"):
-            return state.get("tier")
+            tier = state.get("tier")
+            # A resolved tier outside RISK_TIERS (notably the import stub's starting
+            # "pending", if the solver never landed a winner) is a non-answer, not a
+            # prediction — count it as a miss so it isn't scored against ground truth.
+            return tier if tier in RISK_TIERS else None
         if asyncio.get_event_loop().time() >= deadline:
             return None
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
@@ -479,6 +495,10 @@ def _self_check() -> None:
     for t in ("minimal_no", "transparency", "high", "prohibited"):
         assert t in RISK_TIERS, t
     assert RISK_TIERS.index("minimal_no") < RISK_TIERS.index("prohibited")
+
+    # The import stub's starting tier is "pending" — it must NOT be a valid risk tier,
+    # so classify() scores an unresolved cycle as a miss, not a mismatch (see classify).
+    assert "pending" not in RISK_TIERS
 
     print("self-check ok")
 
