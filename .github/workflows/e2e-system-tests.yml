@@ -1,14 +1,11 @@
 name: E2E System Tests
 
-# Three ways in:
+# Two ways in:
 #   1. workflow_run — automatic, after a successful deployment (the main path)
 #        PR   — "PR Deployment Test" (garden-deploy label) → ai-trust-dev / <pr-author>
-#        main — "Deployment Workflow" (push to main)       → ai-trust-prod  / ai-trust
+#        main — "Deployment Workflow" (push to main)       → ai-trust-prod  / ai-trust-platform
 #   2. workflow_dispatch — optional manual run / re-run against a live namespace,
 #      no redeploy. Both inputs are defaulted, so it is one click.
-#   3. pull_request [labeled] with "e2e-test" — re-run tests from the feature branch
-#      against an already-deployed namespace without redeploying. Checks out the PR
-#      head SHA so the feature branch copy of this file and test code is used.
 #
 # Runs in parallel with Integration Tests — both trigger directly on a successful
 # deployment, so neither namespace is shared between sequential suites.
@@ -33,7 +30,6 @@ name: E2E System Tests
 # branch, it also RUNS THE DEFAULT BRANCH'S COPY of this file. Changes here
 # therefore do nothing until they are merged to main — a branch cannot test them,
 # and a run triggered from a PR will silently execute main's version instead.
-# The pull_request [labeled] trigger is the exception: it runs the PR branch's copy.
 on:
   workflow_run:
     workflows:
@@ -54,14 +50,9 @@ on:
           - ai-trust-dev
           - ai-trust-prod
       namespace:
-        description: "Namespace to test (blank = ai-trust on ai-trust-prod, else your username)"
+        description: "Namespace to test (blank = ai-trust-platform on ai-trust-prod, else your username)"
         required: false
         type: string
-  # Label-triggered re-run from the feature branch — add "e2e-test" to a PR that
-  # already has a deployed namespace (garden-deploy ran successfully). Runs the PR
-  # branch's copy of this file, so workflow changes can be validated before merge.
-  pull_request:
-    types: [labeled]
 
 permissions:
   contents: read
@@ -73,10 +64,8 @@ jobs:
     name: E2E System Tests
     runs-on: ubuntu-latest
     # workflow_run: only on successful deployment.
-    # pull_request: only on the e2e-test label (skipped for all other labels — no check run created).
     if: >-
       (github.event_name == 'workflow_dispatch') ||
-      (github.event_name == 'pull_request' && github.event.label.name == 'e2e-test') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
 
     steps:
@@ -105,12 +94,6 @@ jobs:
               fi
             fi
             head_sha="${GITHUB_SHA}"
-          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            # Label-triggered run — use the PR author's namespace on ai-trust-dev.
-            PR_AUTHOR="${{ github.event.pull_request.user.login }}"
-            namespace="${PR_AUTHOR,,}"
-            cluster="ai-trust-dev"
-            head_sha="${{ github.event.pull_request.head.sha }}"
           else
             WORKFLOW_NAME="${{ github.event.workflow_run.name }}"
             if [[ "${WORKFLOW_NAME}" == "Deployment Workflow" ]]; then

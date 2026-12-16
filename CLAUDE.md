@@ -73,7 +73,7 @@ make test-int   # kind cluster, namespace ai-trust
 ### On-demand label workflows (deployed-namespace, OIDC)
 Three workflows test a **deployed** namespace through oauth2-proxy with a real Keycloak OIDC session (no kubeconfig/port-forward). None is a PR gate; each reports a commit status:
 - **`e2e-system-tests`** (`e2e-system-tests.yml`) → `tests/e2e_system/` black-box OIDC E2E. Runs after a successful deployment.
-- **`playwright-tests`** (`playwright-frontend-tests.yml`) → `tests/playwright/` browser smoke + registration flow. Runs after deployment; re-run on a PR via the `playwright-test` label. Details → [tests/playwright/README.md](tests/playwright/README.md).
+- **`playwright-tests`** (`playwright-frontend-tests.yml`) → `tests/playwright/` browser smoke + registration flow. Runs after deployment. Details → [tests/playwright/README.md](tests/playwright/README.md).
 - **`langfuse-test`** (`langfuse-benchmark.yml`) → `tests/langfuse_benchmark/` scores the 339 ground-truth scenarios and pushes a Langfuse experiment run. Label-triggered on the PR author's namespace on `ai-trust-dev`. Details → [tests/langfuse_benchmark/README.md](tests/langfuse_benchmark/README.md).
 
 Full workflow semantics (status seeding, `workflow_run` triggers, enabled backends) → [docs/tests.md](docs/tests.md#ci-test-workflows).
