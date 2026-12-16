@@ -8,9 +8,11 @@ export default defineConfig({
   base: "/overview/",
   envDir: path.resolve(__dirname, "../.."),
   resolve: {
+    dedupe: ["react", "react-dom"],
     alias: {
       "@": path.resolve(__dirname, "src"),
       "@ai-trust/react-hooks": path.resolve(__dirname, "../../libs/react-hooks/src"),
+      "@ai-trust/ui": path.resolve(__dirname, "../../libs/ui/src"),
       "@questionnaire": path.resolve(__dirname, "../../context/prompts/ai-questionnaire.json"),
     },
   },

@@ -1,6 +1,6 @@
 import { PieChart, Pie, Cell, Label, ResponsiveContainer } from "recharts";
-import { Card } from "@/components/ui/card";
-import { chartClass } from "@/components/ui/chart";
+import { Card } from "@ai-trust/ui";
+import { chartClass } from "@ai-trust/ui";
 import {
   CLASSIFIED_COUNT,
   RISK_COUNTS,

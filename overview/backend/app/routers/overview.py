@@ -48,6 +48,7 @@ async def get_recent_systems(limit: int = Query(default=5, ge=1, le=20)) -> list
             "workflow_status": r.workflow_status,
             "is_chatbot": bool(r.is_chatbot),
             "generates_synthetic_content": bool(r.generates_synthetic_content),
+            "co_issued_transparency": bool(r.co_issued_transparency),
             "created_at": r.created_at.isoformat() if r.created_at else None,
         }
         for r in rows

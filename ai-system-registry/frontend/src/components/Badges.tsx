@@ -1,6 +1,7 @@
-import type { TierKey, LifecycleKey } from "../types";
+import type { TierKey, LifecycleKey, OrgRole } from "../types";
 import { TIER_META, LIFECYCLE_LABELS, fmtDate } from "../utils";
-import { Badge } from "@/components/ui/badge";
+import { orgRoleLabel } from "../constants/orgRoles";
+import { Badge } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 // Identity color maps — these hues encode meaning (risk tier / lifecycle /
@@ -29,31 +30,41 @@ const LIFECYCLE_CLASSES: Record<LifecycleKey, string> = {
 export function TierBadge({
   tier,
   workflowStatus,
-  isChatbot: _isChatbot,
-  generatesSyntheticContent: _generatesSyntheticContent,
   transparency,
 }: {
   tier: TierKey;
   workflowStatus?: string;
-  isChatbot?: boolean;
-  generatesSyntheticContent?: boolean;
   transparency?: boolean;
 }) {
   const effectiveTier = workflowStatus !== undefined && workflowStatus !== "approved" ? "pending" : tier;
   const meta = TIER_META[effectiveTier] || { label: tier };
   const alsoTransparency = transparency === true;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      <Badge className={cn("rounded-full font-medium", TIER_CLASSES[effectiveTier] ?? TIER_CLASSES.minimal_no)}>
+    <span className="inline-flex flex-col items-start gap-1">
+      <Badge className={cn("whitespace-nowrap rounded-full font-medium", TIER_CLASSES[effectiveTier] ?? TIER_CLASSES.minimal_no)}>
         {meta.label}
       </Badge>
       {alsoTransparency && (
-        <Badge className={cn("rounded-full font-medium", TIER_CLASSES.transparency)}>
+        <Badge className={cn("whitespace-nowrap rounded-full font-medium", TIER_CLASSES.transparency)}>
           {TIER_META.transparency.label}
         </Badge>
       )}
     </span>
   );
+}
+
+// EU AI Act organisation-role badge. Renders the role it is GIVEN — any
+// pending-masking (e.g. "hold until approved" on the systems list) is the
+// caller's decision, passed in as the resolved role. The detail-page
+// assessment table deliberately shows the *preliminary* role for submitted
+// cycles, so it must not be masked here (#529).
+export function RoleBadge({ role }: { role: OrgRole | string | null | undefined }) {
+  const effective = role || "pending";
+  const cls =
+    effective === "provider" ? "bg-[#e8f0fb] text-[#1147E9]"
+    : effective === "deployer" ? "bg-[#d5f5e3] text-[#1a5c35]"
+    : "bg-[#eaecee] text-[#556b82]";
+  return <Badge className={cn("rounded-full font-medium", cls)}>{orgRoleLabel(effective)}</Badge>;
 }
 
 export function LifecycleBadge({ lc }: { lc: LifecycleKey }) {

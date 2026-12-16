@@ -8,28 +8,29 @@ import {
   Settings2, TrendingUp, PencilLine, Sparkles, ShieldCheck,
   Users,
 } from "lucide-react";
-import { TierBadge, FormattedDate } from "../components/Badges";
+import { TierBadge, RoleBadge, FormattedDate } from "../components/Badges";
 import InitialsAvatar from "../components/InitialsAvatar";
 import { api, auditApi } from "../api/client";
 import { useToast, useModalControls } from "../App";
 import { fmtDate, fmtDateTime, LIFECYCLE_LABELS, SELECT_CLASS } from "../utils";
+import { isAssessmentComplete } from "../config/aiQuestionnaire";
 import type { AISystem, ComplianceAssessment, AuditEvent, IndexedDocument } from "../types";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Card } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Textarea } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
   DialogDescription, DialogFooter, DialogClose,
-} from "@/components/ui/dialog";
+} from "@ai-trust/ui";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
+} from "@ai-trust/ui";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 type UserMap = Record<string, { firstName: string; lastName: string }>;
@@ -395,6 +396,9 @@ function RolesDialog({
 
 // ── Assessment helpers ────────────────────────────────────────────────────────
 
+// Workflow is a 4-step progression in the design (Figma "AI System - Assessments"):
+//   1. System registered → 2. Draft assessment started → 3. Assessment under review → 4. Risk classification approved
+// rendered as a continuous progress bar filled to progress/ASSESSMENT_WORKFLOW_STEPS. Labels + step index are display-only.
 function assessmentStepLabel(status: string): string {
   switch (status) {
     case "draft": case "questionnaire_pending": return "2. Draft assessment started";
@@ -405,6 +409,8 @@ function assessmentStepLabel(status: string): string {
   }
 }
 
+// 1-based current step out of ASSESSMENT_WORKFLOW_STEPS (4); 0 = no step (inactive/unknown).
+const ASSESSMENT_WORKFLOW_STEPS = 4;
 function assessmentStepProgress(status: string): number {
   if (["draft", "questionnaire_pending"].includes(status)) return 2;
   if (["submitted", "pending_review", "under_review", "returned"].includes(status)) return 3;
@@ -582,8 +588,7 @@ function OverviewTab({
               <TierBadge
                 tier={system.tier}
                 workflowStatus={system.workflow_status}
-                isChatbot={system.is_chatbot}
-                generatesSyntheticContent={system.generates_synthetic_content}
+                transparency={system.co_issued_transparency}
               />
               <span className="text-sm text-muted-foreground">
                 Approved by {userName(approvedAssessment.confirmed_by, userMap)}
@@ -714,7 +719,6 @@ function AssessmentsTab({
   const { mayWriteAssessments, mayApprove, username } = useModalControls();
   const [deleteTarget, setDeleteTarget] = useState<ComplianceAssessment | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
 
   // #514 — a submitted (locked) cycle is editable ONLY by the reviewing CO. Mirror
   // AssessmentApp.isAssignedCo / the backend /issue + /co-answers gate: an approver
@@ -734,6 +738,31 @@ function AssessmentsTab({
     ["submitted", "pending_review", "under_review"].includes(a.status),
   );
 
+  // #530 — the status card must reflect the latest assessment's ACTUAL completion,
+  // not just show "ready to be submitted" for any draft. Completion (every non-gated
+  // question owner-confirmed) lives in the registry question-states, so fetch the
+  // current cycle's state (read-only GET /state) and apply the same owner-submit gate
+  // the assessment app uses (isAssessmentComplete). Only needed while a draft exists.
+  const [latestComplete, setLatestComplete] = useState(false);
+  useEffect(() => {
+    if (!draftAssessment) {
+      setLatestComplete(false);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getAssessmentState(system.id)
+      .then((s) => {
+        if (!cancelled) setLatestComplete(isAssessmentComplete(s.questions));
+      })
+      .catch(() => {
+        if (!cancelled) setLatestComplete(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftAssessment?.id, system.id]);
+
   async function confirmDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -746,18 +775,6 @@ function AssessmentsTab({
       showToast(`Delete failed: ${(e as Error).message}`, true);
     }
     setDeleting(false);
-  }
-
-  async function submitToCompliance(a: ComplianceAssessment) {
-    setSubmitting(true);
-    try {
-      await api.submitAssessment(a.id);
-      showToast("Assessment submitted to compliance officer");
-      onRefresh();
-    } catch (e) {
-      showToast(`Submit failed: ${(e as Error).message}`, true);
-    }
-    setSubmitting(false);
   }
 
   // "View results" — open a SPECIFIC assessment cycle read-only in the single-page
@@ -817,8 +834,7 @@ function AssessmentsTab({
               <TierBadge
                 tier={system.tier}
                 workflowStatus={system.workflow_status}
-                isChatbot={system.is_chatbot}
-                generatesSyntheticContent={system.generates_synthetic_content}
+                transparency={system.co_issued_transparency}
               />
               <Button size="sm" variant="outline" className="ml-auto shrink-0" onClick={() => viewResults(approvedAssessment)}>
                 View results
@@ -829,19 +845,30 @@ function AssessmentsTab({
               <ClipboardList className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <div className="flex-1">
                 <p className="text-sm font-semibold">
-                  Assessment {seqIndex(draftAssessment)} is ready to be submitted
+                  {latestComplete
+                    ? `Assessment ${seqIndex(draftAssessment)} is ready to be submitted`
+                    : `Assessment ${seqIndex(draftAssessment)} is to be finalized`}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Complete the assessment of the AI system to enable your compliance officer to issue a risk classification.
+                  {latestComplete
+                    ? "Submit the assessment to enable your compliance officer to issue a risk classification."
+                    : "Answer and confirm all questions to finalize the assessment before submitting it to your compliance officer."}
                 </p>
                 <button
                   type="button"
                   className="mt-2 text-xs font-medium text-primary underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
-                  disabled={submitting || !mayWriteAssessments}
+                  disabled={!mayWriteAssessments}
                   title={mayWriteAssessments ? undefined : "Requires permission: assessments:write"}
-                  onClick={() => submitToCompliance(draftAssessment)}
+                  onClick={() =>
+                    navigate(
+                      latestComplete
+                        ? `/systems/${system.id}/assessment/submit`
+                        : `/systems/${system.id}/assessment`,
+                      { state: { from: `/systems/${system.id}` } },
+                    )
+                  }
                 >
-                  {submitting ? "Submitting…" : "Submit to compliance officer"}
+                  {latestComplete ? "Submit to compliance officer" : "Finish assessment"}
                 </button>
               </div>
             </div>
@@ -875,6 +902,7 @@ function AssessmentsTab({
                 <TableHead className="normal-case">Date</TableHead>
                 <TableHead className="normal-case">Workflow</TableHead>
                 <TableHead className="normal-case">Preliminary Risk Classification</TableHead>
+                <TableHead className="normal-case">Preliminary Org Role</TableHead>
                 <TableHead className="normal-case">Confirmed by</TableHead>
                 <TableHead className="normal-case">AI Assisted</TableHead>
                 <TableHead className="normal-case">Action</TableHead>
@@ -883,7 +911,7 @@ function AssessmentsTab({
             <TableBody>
               {assessments.length === 0 ? (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
                     No assessments yet.
                   </TableCell>
                 </TableRow>
@@ -894,6 +922,22 @@ function AssessmentsTab({
                 const isApproved = a.status === "approved";
                 const isInactive = a.status === "inactive";
                 const progress = assessmentStepProgress(a.status);
+                // #529 — these columns show the PRELIMINARY classification (post-submit,
+                // pre-CO-confirmation), not only the CO-confirmed final values. Preliminary
+                // tier/role live on the live system row (written by prefill + owner
+                // confirmations); the frozen per-cycle snapshot (a.tier / a.org_role)
+                // exists only once issued. So:
+                //   draft / not yet submitted → "pending" placeholder
+                //   submitted / under review  → live system preliminary
+                //   approved / inactive       → the cycle's frozen snapshot
+                const prelimTier: typeof system.tier =
+                  isDraft ? "pending"
+                  : isUnderReview ? system.tier
+                  : ((a.tier ?? "pending") as typeof system.tier);
+                const prelimRole =
+                  isDraft ? "pending"
+                  : isUnderReview ? system.org_role
+                  : (a.org_role ?? "pending");
                 return (
                   <TableRow key={a.id}>
                     <TableCell>
@@ -907,7 +951,6 @@ function AssessmentsTab({
                       <span className={cn(
                         "text-[12px]",
                         isInactive && "text-muted-foreground",
-                        isApproved && "font-medium text-[var(--success,#16a34a)]",
                       )}>
                         {assessmentStepLabel(a.status)}
                       </span>
@@ -915,24 +958,20 @@ function AssessmentsTab({
                         <div className="mt-1.5 h-1 w-24 overflow-hidden rounded-full bg-muted">
                           <div
                             className="h-full rounded-full bg-[var(--brand,#1147E9)]"
-                            style={{ width: `${(progress / 4) * 100}%` }}
+                            style={{ width: `${(progress / ASSESSMENT_WORKFLOW_STEPS) * 100}%` }}
                           />
                         </div>
                       )}
                     </TableCell>
                     <TableCell>
-                      {(isUnderReview || isReturned || isApproved) && (a.tier ?? ((isApproved || isReturned) ? system.tier : null)) ? (
-                        <TierBadge
-                          tier={(a.tier ?? system.tier) as typeof system.tier}
-                          workflowStatus="approved"
-                          isChatbot={system.is_chatbot}
-                          generatesSyntheticContent={
-                            a.tier != null
-                              ? !!a.co_issued_transparency
-                              : system.generates_synthetic_content
-                          }
-                        />
-                      ) : <span className="text-muted-foreground">—</span>}
+                      <TierBadge
+                        tier={prelimTier}
+                        workflowStatus={isApproved ? "approved" : undefined}
+                        transparency={isApproved || isInactive ? !!a.co_issued_transparency : undefined}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <RoleBadge role={prelimRole} />
                     </TableCell>
                     <TableCell>
                       {a.confirmed_by ? (
@@ -965,8 +1004,8 @@ function AssessmentsTab({
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                <DropdownMenuItem onSelect={() => submitToCompliance(a)} disabled={submitting || !mayWriteAssessments}>
-                                  Submit to compliance officer
+                                <DropdownMenuItem onSelect={() => navigate(latestComplete ? `/systems/${system.id}/assessment/submit` : `/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
+                                  {latestComplete ? "Submit to compliance officer" : "Finish assessment"}
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onSelect={() => navigate(`/systems/${system.id}/assessment`, { state: { from: `/systems/${system.id}` } })} disabled={!mayWriteAssessments}>
                                   Edit
@@ -1601,8 +1640,7 @@ export default function SystemDetailPage() {
               <TierBadge
                 tier={system.tier}
                 workflowStatus={system.workflow_status}
-                isChatbot={system.is_chatbot}
-                generatesSyntheticContent={system.generates_synthetic_content}
+                transparency={system.co_issued_transparency}
               />
             </div>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">

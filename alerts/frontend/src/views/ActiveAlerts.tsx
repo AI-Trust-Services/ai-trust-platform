@@ -5,14 +5,14 @@ import { api } from "../api/client";
 import { useToast } from "../components/Toast";
 import { usePermissions } from "../hooks/usePermissions";
 import { fmtDateTime, fmtAge, fmtValue } from "../utils";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Card } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 interface Props {
