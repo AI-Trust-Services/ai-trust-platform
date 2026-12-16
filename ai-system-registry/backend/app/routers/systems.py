@@ -20,6 +20,7 @@ from ai_trust_persistence import SessionLocal
 from ai_trust_persistence.audit import log_audit_event
 from ai_trust_persistence.models.ai_system import AISystem
 from ai_trust_persistence.models.ai_system_model_card import AISystemModelCard
+from ai_trust_persistence.models.assessment import Assessment
 from ai_trust_persistence.models.model_card import ModelCard
 from app import minio_client
 from app.routers.workflow import _active_sub_assignment, _get_steps
@@ -251,28 +252,32 @@ async def update_system(
     return AISystemResponse.model_validate(row)
 
 
-@router.delete("/systems/{system_id}")
+@router.delete(
+    "/systems/{system_id}",
+    # Static gate before the DB read, so 404 vs 403 can't enumerate SYS-* IDs.
+    dependencies=[Depends(require_permission(SYSTEMS_WRITE))],
+)
 async def delete_system(system_id: str, request: Request) -> dict:
     current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
-    # Deny callers with neither permission *before* touching the DB, so a 404
-    # (missing row) vs 403 (real row) response can't be used to enumerate SYS-* IDs.
-    # can_write is only consulted for non-approvers, so fetch it lazily to avoid a
-    # second OpenFGA round-trip on the common approve path.
-    can_approve = await check_permission(current_user, SYSTEMS_APPROVE)
-    if not can_approve:
-        can_write = await check_permission(current_user, SYSTEMS_WRITE)
-        if not can_write:
-            raise HTTPException(403, "Permission denied")
     async with SessionLocal() as session:
-        result = await session.execute(select(AISystem).where(AISystem.id == system_id))
+        result = await session.execute(
+            select(AISystem).where(AISystem.id == system_id).with_for_update()
+        )
         row = result.scalar_one_or_none()
         if not row:
             raise HTTPException(404, f"System {system_id} not found")
-        if not can_approve and row.workflow_status != "draft":
+        # Only the Owner may delete — no approver bypass (a CO may delete only a
+        # system they own).
+        if current_user != (row.business_owners or "").strip():
+            raise HTTPException(403, "Only the system owner may delete this system")
+        # Assessments of any status (incl. approved/inactive) block deletion; they
+        # must be deleted explicitly first.
+        has_assessment = await session.scalar(
+            select(Assessment.id).where(Assessment.ai_system_id == system_id).limit(1)
+        )
+        if has_assessment:
             raise HTTPException(
-                403,
-                "Cannot delete a system once workflow has started. "
-                "Contact a compliance officer to remove it.",
+                409, "Delete all assessments of this system before deleting it"
             )
         name = row.name
         await session.delete(row)

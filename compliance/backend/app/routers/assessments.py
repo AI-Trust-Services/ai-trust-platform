@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
-from ai_trust_authorization import require_permission
+from ai_trust_authorization import check_permission, require_permission
 from ai_trust_authorization.constants import (
     ASSESSMENTS_APPROVE,
     ASSESSMENTS_READ,
@@ -444,6 +444,7 @@ async def delete_assessment(assessment_id: str, request: Request) -> dict:
         system = (
             await session.execute(select(AISystem).where(AISystem.id == ai_system_id))
         ).scalar_one_or_none()
+        await _assert_may_delete(row, system, current_user)
 
         deleted_requirements = await _delete_generated_requirements(
             session, assessment_id
@@ -451,6 +452,7 @@ async def delete_assessment(assessment_id: str, request: Request) -> dict:
 
         await session.delete(row)
         await session.flush()
+        _unlock_system(system)
         await sync_system_compliance(session, ai_system_id)
         log_audit_event(
             session,
@@ -474,6 +476,39 @@ async def delete_assessment(assessment_id: str, request: Request) -> dict:
         "id": assessment_id,
         "requirements_deleted": deleted_requirements,
     }
+
+
+_SUBMITTED_STATUSES = ("submitted", "pending_review", "under_review")
+
+
+async def _assert_may_delete(
+    row: Assessment, system: AISystem | None, user: str
+) -> None:
+    """Delete/abort authorisation (shared by both delete paths).
+
+    Not yet submitted → only the system Owner. Submitted to the CO → only the CO
+    (the assigned one if set, else any assessments:approve holder). Contributors
+    are neither, so they are always refused.
+    """
+    if row.status in _SUBMITTED_STATUSES:
+        assigned = system.compliance_officer_username if system else None
+        if (assigned and user != assigned) or not await check_permission(
+            user, ASSESSMENTS_APPROVE
+        ):
+            raise HTTPException(
+                403,
+                "Only the compliance officer may delete a submitted assessment",
+            )
+        return
+    owner = (system.business_owners or "").strip() if system else ""
+    if user != owner:
+        raise HTTPException(403, "Only the system owner may delete this assessment")
+
+
+def _unlock_system(system: AISystem | None) -> None:
+    """A deleted in-flight cycle must not leave the system locked for review."""
+    if system and system.workflow_status in ("pending_review", "returned"):
+        system.workflow_status = "draft"
 
 
 async def _delete_generated_requirements(
@@ -767,12 +802,13 @@ async def abort_assessment(assessment_id: str, request: Request) -> dict:
             raise HTTPException(
                 409, "Cannot abort an approved assessment — use /historicize instead"
             )
-        under_review = row.status in ("submitted", "pending_review", "under_review")
+        under_review = row.status in _SUBMITTED_STATUSES
         system = (
             await session.execute(
                 select(AISystem).where(AISystem.id == row.ai_system_id)
             )
         ).scalar_one_or_none()
+        await _assert_may_delete(row, system, current_user)
         action = (
             "assessment.aborted_under_review" if under_review else "assessment.aborted"
         )
@@ -788,6 +824,7 @@ async def abort_assessment(assessment_id: str, request: Request) -> dict:
         )
         await _delete_generated_requirements(session, assessment_id)
         await session.delete(row)
+        _unlock_system(system)
         if system:
             await sync_system_compliance(session, system.id)
         await session.commit()
