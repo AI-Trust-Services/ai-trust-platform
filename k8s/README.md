@@ -283,33 +283,16 @@ Jobs still uses the `waitForJob` initContainer, which resolves the **same** per-
 GitHub's OIDC token is exchanged directly for cluster access via the shoot's kube-apiserver — no
 kubeconfig stored as a secret, nothing long-lived to rotate.
 
-**Step 1 is a prerequisite run once by the Gardener project admin** (who holds project-level admin
-access to the garden cluster). Step 2 is run by any team member with shoot cluster admin access.
-
-One-time setup per cluster:
-
-```bash
-# Step 1 — Garden cluster: enable structured auth (run by Gardener project admin)
-# Requires garden-cluster kubeconfig with project admin permissions.
-# Applies structured-auth-configmap.yaml and patches the shoot's kube-apiserver to trust
-# GitHub OIDC tokens from AI-Trust-Services/ai-trust-platform.
-# GARDENER_PROJECT defaults to "dev" (namespace garden-dev); override if your project differs.
-export KUBECONFIG=/path/to/kubeconfig-garden-<landscape>.yaml
-bash k8s/gardener_init/garden-cluster-init.sh <cluster-name>
-
-# Step 2 — Shoot cluster: install OCM controller + Flux, Traefik, DNS + TLS cert, RBAC
-# Requires shoot admin kubeconfig. Run by any team member.
-export KUBECONFIG=/path/to/kubeconfig-<shoot>.yaml
-bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name> [--namespace=<namespace>]
-# Hostnames read from k8s/gardener_init/env/<cluster-name>/.env
-# --namespace defaults to "ai-trust"; pass it to additionally provision a
-# developer/PR namespace on a shared cluster (e.g. ai-trust-dev --namespace=alice)
-```
+**Prerequisite (one-time, per shoot, applied by the Gardener project admin):** a ConfigMap named
+`ai-trust-platform-github-actions-auth` must exist in `garden-dev` on the garden cluster, and the
+shoot must reference it via `spec.kubernetes.kubeAPIServer.structuredAuthentication.configMapName`.
+This is a garden-cluster-level operation that requires project admin access — the team runs only
+Step 2 (shoot init) below.
 
 **Verify StructuredAuthentication is applied** (garden-cluster kubeconfig required):
 
 ```bash
-# Check the ConfigMap exists in the Gardener project namespace
+# Check the ConfigMap exists
 kubectl get configmap ai-trust-platform-github-actions-auth -n garden-dev
 
 # Confirm the shoot references it
@@ -317,10 +300,20 @@ kubectl get shoot <cluster-name> -n garden-dev \
   -o jsonpath='{.spec.kubernetes.kubeAPIServer.structuredAuthentication.configMapName}'
 # Expected output: ai-trust-platform-github-actions-auth
 
-# Check shoot reconciliation completed successfully
+# Check shoot reconciliation completed successfully after the patch
 kubectl get shoot <cluster-name> -n garden-dev \
   -o jsonpath='{.status.lastOperation.state}'
 # Expected output: Succeeded
+```
+
+Once StructuredAuthentication is confirmed, run shoot init (shoot admin kubeconfig required):
+
+```bash
+export KUBECONFIG=/path/to/kubeconfig-<shoot>.yaml
+bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name> [--namespace=<namespace>]
+# Hostnames read from k8s/gardener_init/env/<cluster-name>/.env
+# --namespace defaults to "ai-trust"; pass it to additionally provision a
+# developer/PR namespace on a shared cluster (e.g. ai-trust-dev --namespace=alice)
 ```
 
 `shoot-cluster-init.sh` runs the same 5 steps for every namespace (nothing is special-cased) and
@@ -350,7 +343,7 @@ All other config lives in `k8s/env/<cluster>/.env` (committed). No per-cluster G
 
 ### Adding a new cluster
 
-1. Run `bash k8s/gardener_init/garden-cluster-init.sh <cluster-name>` (Garden cluster — structured auth)
+1. Ask the Gardener project admin to apply StructuredAuthentication for the new shoot (see "Cluster authentication" above — one-time garden-cluster-level step)
 2. Copy `k8s/gardener_init/env/example/.env` → `k8s/gardener_init/env/<cluster-name>/.env` and fill in hostnames
 3. Run `bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name>` (installs OCM controller, Flux, Traefik, DNS, TLS cert, RBAC for the default `ai-trust` namespace; pass `--namespace=<name>` for additional namespaces)
 4. Create `k8s/env/<cluster-name>/.env` (copy from `k8s/env/ai-trust-dev/.env`, fill in Gardener connection vars and hostnames)

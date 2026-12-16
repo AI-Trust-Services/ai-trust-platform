@@ -37,8 +37,9 @@
 #   5. Applies rbac.yaml — grants the GitHub Actions OIDC identity the permissions
 #      needed by bootstrap-gardener.yml (target namespace + ocm-system namespace).
 #
-# Run garden-cluster-init.sh first (with the garden KUBECONFIG) for structured auth.
-# See k8s/README.md "Adding a new cluster" for the full walkthrough.
+# Prerequisite: StructuredAuthentication must already be applied to the garden cluster
+# by the Gardener project admin (one-time, ConfigMap lives on the garden cluster).
+# See k8s/README.md "Cluster authentication" for details.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

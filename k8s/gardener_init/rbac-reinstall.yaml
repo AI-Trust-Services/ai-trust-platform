@@ -28,7 +28,7 @@ metadata:
   namespace: ${NAMESPACE}
 subjects:
   - kind: User
-    name: "github.com:284992593:1285188431" # AI-Trust-Services/ai-trust-platform - see structured-auth-configmap.yaml
+    name: "github.com:284992593:1285188431" # AI-Trust-Services/ai-trust-platform (identity mapped by StructuredAuthentication on garden cluster)
     apiGroup: rbac.authorization.k8s.io
 roleRef:
   kind: Role

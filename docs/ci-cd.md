@@ -227,8 +227,9 @@ sequenceDiagram
 ```
 
 - **Garden side** (Gardener project `admin`): ConfigMap `ai-trust-platform-github-actions-auth`
-  (`k8s/gardener_init/structured-auth-configmap.yaml`) in the project namespace — `garden-dev` for
-  `ai-trust-dev` — referenced by the Shoot's `spec.kubernetes.kubeAPIServer.structuredAuthentication`.
+  in `garden-dev` — referenced by the Shoot's `spec.kubernetes.kubeAPIServer.structuredAuthentication`.
+  Applied once by the garden project admin; see k8s/README.md "Cluster authentication" for
+  verification commands.
 - **Shoot side** (team, shoot admin): RBAC for the GitHub identity and the ServiceAccount, per
   namespace, applied by `shoot-cluster-init.sh`.
 
