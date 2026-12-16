@@ -26,7 +26,7 @@ make lint                                    # format Python in-place + ruff lin
 **Stateful workloads** (`postgres`, `clickhouse`, `minio`) use `StatefulSet` + `volumeClaimTemplates` for stable PVC identity and safe RWO volume reattach on node reschedule. **OpenFGA store ID** is a Kubernetes `Secret` (`openfga-store-id`) written by the `openfga-provision` Job; backends mount it read-only at `/config/store_id`.
 
 ### Deploy to Gardener (OCM + Flux + GitHub Actions)
-The platform is packaged as an OCM component and deployed to Gardener shoot clusters via Flux HelmRelease. Deployments are **namespace-scoped** — a cluster can host several concurrent namespaces: `ai-trust` (long-running, default on `ai-trust-prod`) plus per-developer/PR namespaces derived from the GitHub username (used on `ai-trust-dev`). See [k8s/README.md](k8s/README.md) for the full guide.
+The platform is packaged as an OCM component and deployed to Gardener shoot clusters via Flux HelmRelease. Deployments are **namespace-scoped** — a cluster can host several concurrent namespaces: `ai-trust-platform` (long-running, default on `ai-trust-prod`) plus per-developer/PR namespaces derived from the GitHub username (used on `ai-trust-dev`). See [k8s/README.md](k8s/README.md) for the full guide.
 ```bash
 # Trigger a build + deploy to a specific cluster/namespace from any branch:
 gh workflow run build-push-deploy.yml \
@@ -34,7 +34,7 @@ gh workflow run build-push-deploy.yml \
   --field gardener_cluster=ai-trust-dev \
   --field namespace=<namespace>
 
-# Check deploy status on the cluster (namespace defaults to "ai-trust" on ai-trust-prod):
+# Check deploy status on the cluster (namespace defaults to "ai-trust-platform" on ai-trust-prod):
 kubectl get componentversion,resource,fluxdeployer -n ocm-system
 kubectl get helmrelease ai-trust-<namespace> -n ocm-system -o wide
 kubectl get pods -n <namespace>

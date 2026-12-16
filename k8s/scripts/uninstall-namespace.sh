@@ -59,7 +59,7 @@ run() {
 
 # This script wipes workloads and volumes - never allow it near system or long-running namespaces.
 case "$NS" in
-default | kube-system | kube-public | kube-node-lease | ocm-system | flux-system | ai-trust | traefik)
+default | kube-system | kube-public | kube-node-lease | ocm-system | flux-system | ai-trust | ai-trust-platform | traefik)
   die "refusing to clean protected namespace '$NS'"
   ;;
 esac

@@ -11,10 +11,10 @@
 #   export KUBECONFIG=/path/to/shoot-kubeconfig.yaml
 #   bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name> [--namespace=<namespace>]
 #
-# --namespace (default: ai-trust):
-#   "ai-trust" is the platform's existing, long-running namespace (currently
+# --namespace (default: ai-trust-platform):
+#   "ai-trust-platform" is the platform's existing, long-running namespace (currently
 #   deployed on ai-trust-prod) — the default when no --namespace flag is given.
-#   All 5 steps run identically for every namespace, ai-trust included — nothing
+#   All 5 steps run identically for every namespace, ai-trust-platform included — nothing
 #   is special-cased. Pass --namespace=<name> to additionally provision a
 #   developer/PR namespace on a shared cluster (e.g. ai-trust-dev), derived
 #   from the PR author, so it can coexist with others:
@@ -22,7 +22,7 @@
 #   Steps are idempotent — safe to re-run for a namespace that's already set up.
 #
 # Hostnames are read from k8s/gardener_init/env/<cluster-name>/.env. For any
-# namespace other than ai-trust, the app/keycloak/minio hostnames are instead
+# namespace other than ai-trust-platform, the app/keycloak/minio hostnames are instead
 # derived as subdomains of the shoot domain: <namespace>.<shoot-domain>,
 # keycloak.<namespace>.<shoot-domain>, minio.<namespace>.<shoot-domain>.
 # Copy k8s/gardener_init/env/example/.env to env/<cluster-name>/.env and fill in before running.
@@ -44,7 +44,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLUSTER_NAME="${1:-}"
-NAMESPACE="ai-trust"
+NAMESPACE="ai-trust-platform"
 
 # Parse optional --namespace=<value> argument
 for arg in "${@:2}"; do
@@ -81,11 +81,11 @@ fi
 # Derive the shoot base domain from the app host (everything after the first label)
 SHOOT_DOMAIN="${APP_HOST#*.}"
 
-# ai-trust's hostnames come straight from the cluster's .env file (the platform's
+# ai-trust-platform's hostnames come straight from the cluster's .env file (the platform's
 # canonical, already-registered domain). Any other namespace gets its own
-# subdomain derived from the shoot domain so it doesn't collide with ai-trust or
+# subdomain derived from the shoot domain so it doesn't collide with ai-trust-platform or
 # with other namespaces on the same cluster.
-if [[ "$NAMESPACE" != "ai-trust" ]]; then
+if [[ "$NAMESPACE" != "ai-trust-platform" ]]; then
   BASE_HOST="$APP_HOST"
   APP_HOST="${NAMESPACE}.${BASE_HOST}"
   KEYCLOAK_HOST="keycloak.${NAMESPACE}.${BASE_HOST}"

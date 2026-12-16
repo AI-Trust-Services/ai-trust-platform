@@ -38,7 +38,7 @@ flowchart LR
 
         subgraph actions["⚙️ GitHub Actions — build-push-deploy.yml"]
             direction LR
-            resolve_ns["Resolve namespace NS<br/>ai-trust-prod → ai-trust<br/>else namespace input<br/>or github.actor"]
+            resolve_ns["Resolve namespace NS<br/>ai-trust-prod → ai-trust-platform<br/>else namespace input<br/>or github.actor"]
             build_images["Build Docker images<br/>~22 services"]
             build_chart["Build Helm chart<br/>helm package"]
             build_component["Build OCM component<br/>0.0.0-NS-sha<br/>refs chart + images"]
@@ -105,7 +105,7 @@ flowchart LR
 
 ### One cluster, many namespaces
 
-**`ai-trust-prod` — production.** The namespace is always `ai-trust`, never derived from the actor.
+**`ai-trust-prod` — production.** The namespace is always `ai-trust-platform`, never derived from the actor.
 Every push to `main` deploys automatically; images, chart and OCM version are prefixed
 `ai-trust-prod-<sha>` (not the namespace name).
 
@@ -117,11 +117,11 @@ flowchart LR
 
     subgraph cluster["🟪 Gardener shoot: ai-trust-prod — production"]
         subgraph ocmsys["namespace: ocm-system — OCM + Flux"]
-            crs_main["ComponentVersion ai-trust-platform-ai-trust<br/>Resource ai-trust-platform-chart-ai-trust<br/>FluxDeployer + HelmRelease ai-trust-ai-trust<br/>Secret ai-trust-flux-values-ai-trust"]
+            crs_main["ComponentVersion ai-trust-platform-ai-trust-platform<br/>Resource ai-trust-platform-chart-ai-trust-platform<br/>FluxDeployer + HelmRelease ai-trust-ai-trust-platform<br/>Secret ai-trust-flux-values-ai-trust-platform"]
         end
 
         subgraph nss["workload namespace — fixed"]
-            ns_main["namespace: ai-trust<br/>release ai-trust-ai-trust<br/>pods · PVCs · secret ai-trust-env<br/>host: shoot-domain"]
+            ns_main["namespace: ai-trust-platform<br/>release ai-trust-ai-trust-platform<br/>pods · PVCs · secret ai-trust-platform-env<br/>host: ai-trust-platform.aitrust.msp-prod.ic.showroom.apeirora.eu"]
         end
 
         crs_main -->|helm-controller| ns_main

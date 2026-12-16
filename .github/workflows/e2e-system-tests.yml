@@ -99,7 +99,7 @@ jobs:
             namespace="${{ inputs.namespace }}"
             if [[ -z "${namespace}" ]]; then
               if [[ "${cluster}" == "ai-trust-prod" ]]; then
-                namespace="ai-trust"
+                namespace="ai-trust-platform"
               else
                 namespace="${GITHUB_ACTOR,,}"
               fi
@@ -118,7 +118,7 @@ jobs:
               # head_sha identifies the deployed commit — use it for checkout and commit status,
               # not workflow_run.head_sha which points to the workflow file's commit.
               cluster=$(cat /tmp/deployment-context/cluster 2>/dev/null | tr -d '[:space:]' || echo "ai-trust-prod")
-              namespace=$(cat /tmp/deployment-context/namespace 2>/dev/null | tr -d '[:space:]' || echo "ai-trust")
+              namespace=$(cat /tmp/deployment-context/namespace 2>/dev/null | tr -d '[:space:]' || echo "ai-trust-platform")
               head_sha=$(cat /tmp/deployment-context/head_sha 2>/dev/null | tr -d '[:space:]' || echo "${{ github.event.workflow_run.head_sha }}")
             else
               # PR Deployment Test — namespace is the PR author's login.
@@ -139,7 +139,7 @@ jobs:
           namespace="${namespace,,}"
 
           if [[ "${cluster}" == "ai-trust-prod" ]]; then
-            app_url="https://ai-trust.aitrust.msp-prod.ic.showroom.apeirora.eu"
+            app_url="https://ai-trust-platform.aitrust.msp-prod.ic.showroom.apeirora.eu"
           else
             app_url="https://${namespace}.aitrust.msp-dev.ic.showroom.apeirora.eu"
           fi

@@ -99,7 +99,7 @@ The platform is packaged as an **OCM (Open Component Model) component** and depl
 
 ```
 build-push-deploy.yml
-  ├─ prepare job: resolve namespace (ai-trust-prod → "ai-trust"; else namespace input or github.actor)
+  ├─ prepare job: resolve namespace (ai-trust-prod → "ai-trust-platform"; else namespace input or github.actor)
   └─ main-deployment job (single check run on the commit):
        ├─ build & push ~22 Docker images  →  ghcr.io/ai-trust-services/ai-trust-platform/<name>:<prefix>-<sha>
        ├─ build & push Helm chart OCI     →  ghcr.io/ai-trust-services/charts/ai-trust-platform:0.0.0-<prefix>-<sha>
@@ -312,7 +312,7 @@ Once StructuredAuthentication is confirmed, run shoot init (shoot admin kubeconf
 export KUBECONFIG=/path/to/kubeconfig-<shoot>.yaml
 bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name> [--namespace=<namespace>]
 # Hostnames read from k8s/gardener_init/env/<cluster-name>/.env
-# --namespace defaults to "ai-trust"; pass it to additionally provision a
+# --namespace defaults to "ai-trust-platform"; pass it to additionally provision a
 # developer/PR namespace on a shared cluster (e.g. ai-trust-dev --namespace=alice)
 ```
 

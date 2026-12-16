@@ -3,7 +3,7 @@ name: Deployment Workflow
 # Builds every locally-built image and pushes to ghcr.io, packages the Helm chart,
 # builds an OCM component, and deploys to a Gardener cluster.
 #
-# Automatic (push to main): deploys to ai-trust-prod, namespace=ai-trust.
+# Automatic (push to main): deploys to ai-trust-prod, namespace=ai-trust-platform.
 #
 # Manual (workflow_dispatch): optional branch (default: main branch),
 # gardener_cluster, and namespace inputs — useful for testing a feature branch
@@ -75,10 +75,10 @@ jobs:
           echo "cluster=${CLUSTER}" >> "$GITHUB_OUTPUT"
 
           # namespace: explicit input wins; ai-trust-prod always
-          # use ai-trust; other clusters fall through to compute-vars (defaults to github.actor)
+          # use ai-trust-platform; other clusters fall through to compute-vars (defaults to github.actor)
           NS="${{ inputs.namespace }}"
           if [[ -z "$NS" && "$CLUSTER" == "ai-trust-prod" ]]; then
-            NS="ai-trust"
+            NS="ai-trust-platform"
           fi
           echo "namespace=${NS}" >> "$GITHUB_OUTPUT"
 
