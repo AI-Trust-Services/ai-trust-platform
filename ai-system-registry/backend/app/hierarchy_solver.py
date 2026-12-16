@@ -15,7 +15,7 @@ import logging
 from app import minio_client
 from app.classification_config import DEFAULT_CLASSIFICATION_CONFIG_ID
 from app.llm.templates import load_questionnaire
-from app.questionnaire_tree import eval_label, get_question_ids_from_label
+from app.questionnaire_tree import _SPECIAL_ANSWERS, eval_label, get_question_ids_from_label
 from app.schemas.hierarchy_solver import LabelOverrides, ResolvedLabel, ResolveResponse
 
 logger = logging.getLogger(__name__)
@@ -78,9 +78,15 @@ def _validate_overrides(
             f"(must be one of {sorted(_RISK_LABEL_IDS)})"
         )
 
-    for qid in overrides.answers:
+    for qid, values in overrides.answers.items():
         if qid not in all_question_ids:
             raise ValueError(f"Unknown questionId in overrides.answers: '{qid}'")
+        invalid = [v for v in values if v is None or v in _SPECIAL_ANSWERS]
+        if invalid:
+            raise ValueError(
+                f"overrides.answers['{qid}'] contains invalid values {invalid!r}; "
+                f"special answers ({sorted(_SPECIAL_ANSWERS)}) and null are not permitted"
+            )
 
 
 def _pipeline_label(c: dict) -> ResolvedLabel:
@@ -189,6 +195,7 @@ def solve(
         answer_results[lbl["id"]] = eval_label(lbl, effective_answers)
 
     # Build combined: iterate pipeline classifications, then skipped labels revived by overrides.
+    # Invariant: all values are non-None ResolvedLabels (_validate_overrides rejects special/null answers).
     combined: dict[str, ResolvedLabel] = {}
 
     for c in classifications:

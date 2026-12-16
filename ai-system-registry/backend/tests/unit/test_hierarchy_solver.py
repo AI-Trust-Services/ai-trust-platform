@@ -447,7 +447,28 @@ def test_prohibited_wins_over_conflicting_high_risk():
     assert resp.risk.result is True
 
 
-def test_prohibited_wins_despite_unanswered_high_risk():
+# ---------------------------------------------------------------------------
+# Regression: special answers in overrides.answers must be rejected (422).
+# ---------------------------------------------------------------------------
+
+
+def test_special_answer_in_overrides_raises():
+    import pytest
+
+    pipeline_result = {
+        "classifications": [
+            {"labelId": "PROHIBITED", "result": False, "confidence": 80.0, "explanation": ""},
+            {"labelId": "HIGH_RISK", "result": False, "confidence": 60.0, "explanation": ""},
+        ],
+        "skipped_labels": [],
+    }
+    for special in ("NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"):
+        with pytest.raises(ValueError, match="invalid values"):
+            hierarchy_solver.solve(
+                pipeline_result,
+                LabelOverrides(answers={"Prohibited_1": [special]}),
+                None,
+            )
     """Case 4b — PROHIBITED=True wins and is NOT flagged incomplete even though
     HIGH_RISK could not be evaluated: the prohibited hit ends the resolution."""
     pipeline_result = {
