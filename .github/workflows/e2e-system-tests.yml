@@ -141,7 +141,7 @@ jobs:
           if [[ "${cluster}" == "ai-trust-prod" ]]; then
             app_url="https://ai-trust.prod.shoot.gardener.ic.showroom.apeirora.eu"
           else
-            app_url="https://${namespace}.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu"
+            app_url="https://${namespace}.aitrust.msp-dev.ic.showroom.apeirora.eu"
           fi
 
           echo "cluster=${cluster}"     >> "$GITHUB_OUTPUT"
