@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ENGINEER } from "../src/personas";
+import { COMPLIANCE_OFFICER, ENGINEER } from "../src/personas";
 
 /**
  * Smoke: each MVP MFE visible to an ai_engineer mounts and its backend is healthy.
@@ -14,11 +14,8 @@ const MFES = [
   { name: "registry", url: "/registry/#/systems", heading: "AI System Registry" },
   { name: "compliance", url: "/compliance/#/assessments", heading: "Assessments" },
   { name: "audit", url: "/audit/", heading: "Audit Trail" },
-  // The overview MFE serves several hash routes from one bundle. `/overview/` lands on the
-  // personalised Landing Zone (`#/overview`, greeting "Hi <name>,"); the "Compliance Overview"
-  // heading lives on `#/dashboard`. Cover both so a regression in either is caught.
+  // The overview MFE landing zone — personalised page accessible to all roles.
   { name: "overview landing", url: "/overview/#/overview", heading: /^Hi\b/ },
-  { name: "overview dashboard", url: "/overview/#/dashboard", heading: "Compliance Overview" },
 ] as const;
 
 for (const mfe of MFES) {
@@ -30,3 +27,17 @@ for (const mfe of MFES) {
     await expect(page.getByText("Backend is unavailable", { exact: false })).toHaveCount(0);
   });
 }
+
+// The overview dashboard (#/dashboard) is gated on assessments:approve — CO only.
+// Heading is "Organisation overview" (the old "Compliance Overview" view was removed).
+test.describe("CO-only smoke", () => {
+  test.use({ storageState: COMPLIANCE_OFFICER.storageState });
+
+  test("overview dashboard MFE renders and backend is healthy", async ({ page }) => {
+    await page.goto("/overview/#/dashboard");
+    await expect(
+      page.getByRole("heading", { name: "Organisation overview", exact: true }),
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Backend is unavailable", { exact: false })).toHaveCount(0);
+  });
+});
