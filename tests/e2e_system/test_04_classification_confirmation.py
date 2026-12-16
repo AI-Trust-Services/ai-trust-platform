@@ -7,7 +7,12 @@
 
 from __future__ import annotations
 
-from conftest import co_confirm_all, drive_to_pending_review, open_assessment, register_system
+from conftest import (
+    co_confirm_all,
+    drive_to_pending_review,
+    open_assessment,
+    register_system,
+)
 
 
 # ---------------------------------------------------------------------------

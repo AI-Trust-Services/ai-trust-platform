@@ -356,7 +356,9 @@ async def confirm_all(client: httpx.AsyncClient, system_id: str, state: dict) ->
         if s.startswith("["):
             try:
                 items = [v for v in _json.loads(s) if isinstance(v, str)]
-                return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
+                return any(
+                    v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items
+                )
             except (ValueError, TypeError):
                 return False
         return True
