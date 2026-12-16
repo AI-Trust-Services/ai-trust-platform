@@ -139,7 +139,7 @@ jobs:
           namespace="${namespace,,}"
 
           if [[ "${cluster}" == "ai-trust-prod" ]]; then
-            app_url="https://ai-trust.prod.shoot.gardener.ic.showroom.apeirora.eu"
+            app_url="https://ai-trust.aitrust.msp-prod.ic.showroom.apeirora.eu"
           else
             app_url="https://${namespace}.aitrust.msp-dev.ic.showroom.apeirora.eu"
           fi

@@ -268,4 +268,4 @@ echo "      kubectl describe certificate.cert.gardener.cloud ai-trust-tls -n ${N
 echo ""
 echo "    Bootstrap and deploy the platform:"
 echo "      ai-trust namespace: gh workflow run bootstrap-gardener.yml --field cluster=${CLUSTER_NAME}"
-echo "      other namespaces:   comment /garden-deploy on your PR (namespace ${NAMESPACE} is now ready)"
+echo "      other namespaces:   push to your branch and use the 'garden-deploy' PR label (namespace ${NAMESPACE} is now ready)"

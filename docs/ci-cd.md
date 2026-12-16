@@ -4,8 +4,8 @@
 
 | Cluster (`gardener_cluster`) | Purpose | Namespaces | Gardener landscape · project · shoot | App URL |
 |---|---|---|---|---|
-| `ai-trust-prod` | production | `ai-trust` only | `ic` (IC Gardener) · `prod` · `ai-trust` | `https://ai-trust.prod.shoot.gardener.ic.showroom.apeirora.eu` |
-| `ai-trust-dev` | development | one per developer / PR author | IC · `dev` · `ai-trust` | `https://<ns>.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu` |
+| `ai-trust-prod` | production | `ai-trust` only | `ic` (IC Gardener) · `prod` · `ai-trust` | `https://ai-trust.aitrust.msp-prod.ic.showroom.apeirora.eu` |
+| `ai-trust-dev` | development | one per developer / PR author | IC · `dev` · `ai-trust` | `https://<ns>.aitrust.msp-dev.ic.showroom.apeirora.eu` |
 
 The cluster name is the repo-side identifier (`k8s/env/<cluster>/`, workflow inputs). With
 `gardenctl` and the Gardener dashboard use the Gardener names — `ai-trust-dev` is shoot `ai-trust` in

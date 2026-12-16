@@ -50,7 +50,7 @@ jobs:
         run: |
           NAMESPACE="${{ github.event.pull_request.user.login }}"
           NAMESPACE="${NAMESPACE,,}"
-          APP_URL="https://${NAMESPACE}.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu"
+          APP_URL="https://${NAMESPACE}.aitrust.msp-dev.ic.showroom.apeirora.eu"
           echo "namespace=${NAMESPACE}" >> "$GITHUB_OUTPUT"
           echo "app_url=${APP_URL}"     >> "$GITHUB_OUTPUT"
           echo "==> namespace=${NAMESPACE}, app_url=${APP_URL}"
@@ -76,7 +76,7 @@ jobs:
           # k8s/env/ai-trust-dev/.env) when the repo secret is unset — the keys are the
           # project's, the host is the same cluster-wide rollout. Override via the secret
           # to point at a different Langfuse.
-          LANGFUSE_HOST:        ${{ secrets.LANGFUSE_HOST || 'https://langfuse.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu' }}
+          LANGFUSE_HOST:        ${{ secrets.LANGFUSE_HOST || 'https://langfuse.aitrust.msp-dev.ic.showroom.apeirora.eu' }}
           LANGFUSE_PUBLIC_KEY:  ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY:  ${{ secrets.LANGFUSE_SECRET_KEY }}
           # Tag the experiment's traces with the deploy namespace, matching how the

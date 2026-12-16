@@ -221,7 +221,7 @@ jobs:
       - name: Post success comment
         if: success()
         run: |
-          APP_URL="https://${{ steps.vars.outputs.namespace }}.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu"
+          APP_URL="https://${{ steps.vars.outputs.namespace }}.aitrust.msp-dev.ic.showroom.apeirora.eu"
           gh pr comment "${PR_NUMBER}" \
             --repo "${{ github.repository }}" \
             --body "✅ Test deployment successful: \`feature:${PR_SHA::12}\` deployed to namespace \`${{ steps.vars.outputs.namespace }}\` on \`ai-trust-dev\`."$'\n\n'"🔗 ${APP_URL}"
@@ -229,7 +229,7 @@ jobs:
       - name: Post app URL to linked issues
         if: success()
         run: |
-          APP_URL="https://${{ steps.vars.outputs.namespace }}.ai-trust.dev.shoot.gardener.ic.showroom.apeirora.eu"
+          APP_URL="https://${{ steps.vars.outputs.namespace }}.aitrust.msp-dev.ic.showroom.apeirora.eu"
           ISSUES=$(gh api graphql -f query='
             {
               repository(owner: "${{ github.repository_owner }}", name: "${{ github.event.repository.name }}") {

@@ -5,12 +5,13 @@
 # trusts GitHub's OIDC issuer so GitHub Actions runs in AI-Trust-Services/ai-trust-platform can
 # authenticate directly against the shoot's kube-apiserver - no kubeconfig secret needed.
 #
-# CHANGE metadata.namespace below to your Gardener project namespace (garden-$MY_PROJECT_NAME).
+# CHANGE metadata.namespace below to your Gardener project namespace (garden-$GARDENER_PROJECT,
+# e.g. garden-ai-trust for the AI-Trust-Services organization).
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: ai-trust-platform-github-actions-auth
-  namespace: garden-dev
+  namespace: garden-ai-trust
 data:
   config.yaml: |
     apiVersion: apiserver.config.k8s.io/v1beta1

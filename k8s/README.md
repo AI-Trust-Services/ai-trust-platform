@@ -283,14 +283,21 @@ Jobs still uses the `waitForJob` initContainer, which resolves the **same** per-
 GitHub's OIDC token is exchanged directly for cluster access via the shoot's kube-apiserver — no
 kubeconfig stored as a secret, nothing long-lived to rotate.
 
+**Step 1 is a prerequisite run once by the Gardener project admin** (who holds project-level admin
+access to the garden cluster). Step 2 is run by any team member with shoot cluster admin access.
+
 One-time setup per cluster:
 
 ```bash
-# Step 1 — Garden cluster: enable structured auth
+# Step 1 — Garden cluster: enable structured auth (run by Gardener project admin)
+# Requires garden-cluster kubeconfig with project admin permissions.
+# Applies structured-auth-configmap.yaml and patches the shoot's kube-apiserver to trust
+# GitHub OIDC tokens from AI-Trust-Services/ai-trust-platform.
 export KUBECONFIG=/path/to/kubeconfig-garden-<landscape>.yaml
 bash k8s/gardener_init/garden-cluster-init.sh <cluster-name>
 
 # Step 2 — Shoot cluster: install OCM controller + Flux, Traefik, DNS + TLS cert, RBAC
+# Requires shoot admin kubeconfig. Run by any team member.
 export KUBECONFIG=/path/to/kubeconfig-<shoot>.yaml
 bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name> [--namespace=<namespace>]
 # Hostnames read from k8s/gardener_init/env/<cluster-name>/.env
@@ -334,7 +341,7 @@ All other config lives in `k8s/env/<cluster>/.env` (committed). No per-cluster G
 
 ### Deploy to Gardener from a local machine (shoot admin kubeconfig)
 
-Use this when the CI `pr-deployment-test` workflow cannot authenticate to the shoot — for example, when the Gardener cluster provider owns `StructuredAuthentication` and the project-level shoot admin can no longer patch `shoot.spec.kubernetes.kubeAPIServer.structuredAuthentication.configMapName`.
+Use this when you need to deploy without triggering a CI workflow — for example, to bootstrap a fresh cluster before StructuredAuthentication is configured, or to redeploy a specific OCM version ad-hoc.
 
 **What it does:** mirrors `.github/actions/apply-to-cluster/action.yml` exactly — bootstrap → OCM apply → HelmRelease wait — but authenticates using an existing shoot kubeconfig instead of the GitHub OIDC token exchange. All cluster config (URLs, hostnames, feature flags) comes from `k8s/env/<cluster>/.env`. Credentials come from `secrets.env` at the repo root (gitignored).
 
@@ -375,8 +382,6 @@ kubectl get pods -n <github-username>
 ```
 
 Pass `--secrets-file=<path>` to use a credentials file at a different location.
-
-> **Note:** this script is a manual runbook, not a replacement for fixing the OIDC auth issue. Once StructuredAuthentication can be configured again (or an alternative auth mechanism is wired up), the normal `garden-deploy` label flow should be used.
 
 ## Known limitations / gaps (local kind scope)
 
