@@ -21,19 +21,22 @@ spec:
       securityContext:
         fsGroup: 101 # clickhouse/clickhouse-server:24.5-alpine runs as uid/gid 101
       initContainers:
-        # fixes crash-loop (exit 243 MISMATCHING_USERS_FOR_PROCESS_AND_DATA) when the PVC
-        # already has data from a prior run owned by a different uid - only bites on reuse,
-        # but always safe to run.
+        # Prevents exit 243 (MISMATCHING_USERS_FOR_PROCESS_AND_DATA): ClickHouse checks that
+        # the owner UID of its data directory matches the running process UID (101). On a fresh
+        # PVC the volume root is uid=0 at mount time (fsGroup sets gid only); on a reused PVC
+        # files may be owned by a previous uid. Chown the mount point explicitly first (not
+        # just recursive) so the stat() ClickHouse does on startup sees uid=101 immediately.
+        # Also remove uuid/status so ClickHouse regenerates them cleanly on PVC reuse.
         - name: fix-perms
           image: {{ .Values.waitImages.busybox }}
+          securityContext:
+            runAsUser: 0
           command:
             - sh
             - -c
             - |
+              chown 101:101 /var/lib/clickhouse
               chown -R 101:101 /var/lib/clickhouse
-              # Remove server identity files so ClickHouse regenerates them on fresh start,
-              # preventing exit 243 (MISMATCHING_USERS_FOR_PROCESS_AND_DATA) on PVC reuse
-              # after a namespace wipe. Safe: uuid is re-created at startup; not replicated.
               rm -f /var/lib/clickhouse/uuid /var/lib/clickhouse/status
           volumeMounts:
             - name: data
