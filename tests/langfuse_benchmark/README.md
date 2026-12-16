@@ -97,3 +97,11 @@ python tests/langfuse_benchmark/benchmark.py --self-check
 > **Note** — batch import is insert-only (no dedup); each run inserts a fresh copy of the
 > scenarios. The Langfuse dataset is keyed by scenario `name`, so dataset items are
 > idempotent across runs even though the imported systems are not.
+>
+> **Re-running against the same systems** (`--skip-import`) is safe: for each system the
+> benchmark first reads `GET /assessment/state` and only POSTs `/open` when no cycle is
+> prefilled yet (or the last prefill `failed`). So a run whose client-side poll timed out
+> while the server was still prefilling will reuse that in-flight cycle rather than
+> starting a second, racing prefill. `--skip-import` also requires that the already-present
+> systems were imported by the **same** `BENCH_USERNAME`, since `GET /systems` is
+> owner-scoped for a write-not-approve user.

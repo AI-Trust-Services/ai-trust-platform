@@ -257,10 +257,15 @@ async def classify(client: httpx.AsyncClient, system_id: str) -> str | None:
     """Drive the assessment pipeline for one system and return its resolved risk tier.
 
     Flow (replaces the removed single-shot /classify/evaluate endpoint):
-      1. POST /assessment/open — seeds the cycle and starts the AI prefill pipeline
+      1. GET /assessment/state — if a cycle is already prefilled and not failed
+         (e.g. a prior `--skip-import` run already opened it, or a previous run's
+         poll timed out while the server kept prefilling), skip the POST so we never
+         schedule a *second* background prefill that races the first on the tier.
+      2. POST /assessment/open — only when no usable cycle exists yet (not prefilled,
+         or `prefill_failed`); seeds the cycle and starts the AI prefill pipeline
          (questionnaire → classification → hierarchy solver) in the background.
-      2. Poll GET /assessment/state until ``prefill_pending`` flips false.
-      3. Return the resolved top-level ``tier``.
+      3. Poll GET /assessment/state until ``prefill_pending`` flips false.
+      4. Return the resolved top-level ``tier``.
 
     Returns ``None`` (scored as a miss) when:
       * the prefill failed (``prefill_failed``),
@@ -274,10 +279,17 @@ async def classify(client: httpx.AsyncClient, system_id: str) -> str | None:
 
     Mirrors the open→poll pattern in ``tests/integration/conftest.py``.
     """
-    open_resp = await client.post(f"{REGISTRY}/systems/{system_id}/assessment/open")
-    open_resp.raise_for_status()
+    # Open only when there is no usable cycle. Re-POSTing /open while the server still
+    # has llm_status=pending schedules a second background prefill that races the first
+    # (nondeterministic tier) — so check state first and reuse an in-flight/done cycle.
+    state = (
+        await client.get(f"{REGISTRY}/systems/{system_id}/assessment/state")
+    ).json()
+    if not state.get("prefilled") or state.get("prefill_failed"):
+        open_resp = await client.post(f"{REGISTRY}/systems/{system_id}/assessment/open")
+        open_resp.raise_for_status()
 
-    deadline = asyncio.get_event_loop().time() + POLL_TIMEOUT_SECONDS
+    deadline = asyncio.get_running_loop().time() + POLL_TIMEOUT_SECONDS
     while True:
         state_resp = await client.get(
             f"{REGISTRY}/systems/{system_id}/assessment/state"
@@ -292,7 +304,7 @@ async def classify(client: httpx.AsyncClient, system_id: str) -> str | None:
             # "pending", if the solver never landed a winner) is a non-answer, not a
             # prediction — count it as a miss so it isn't scored against ground truth.
             return tier if tier in RISK_TIERS else None
-        if asyncio.get_event_loop().time() >= deadline:
+        if asyncio.get_running_loop().time() >= deadline:
             return None
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
 
@@ -306,7 +318,8 @@ async def classify_all(
     """Classify every scenario with bounded concurrency; return ``name -> tier|None``.
 
     A scenario whose name has no imported system id (import/visibility gap) is recorded
-    as a miss. Any HTTP error during the pipeline is also a miss (never aborts the run).
+    as a miss. Any error during the pipeline (HTTP, non-JSON body, unexpected state
+    shape) is also a miss — a single scenario never aborts the run.
     """
     sem = asyncio.Semaphore(CLASSIFY_CONCURRENCY)
     preds: dict[str, str | None] = {}
@@ -322,7 +335,11 @@ async def classify_all(
             async with sem:
                 try:
                     preds[name] = await classify(client, system_id)
-                except httpx.HTTPError:
+                except (httpx.HTTPError, ValueError, KeyError):
+                    # httpx.HTTPError: transport/status error. ValueError: a 2xx with a
+                    # non-JSON body (e.g. an oauth2-proxy/nginx HTML page) → JSONDecodeError
+                    # on .json(). KeyError: an unexpected state shape. Any of these is one
+                    # scenario's miss — never abort the whole (~40 min) run before Langfuse.
                     preds[name] = None
 
         await asyncio.gather(*(_one(p["name"], id_map.get(p["name"])) for p in pairs))
@@ -500,7 +517,60 @@ def _self_check() -> None:
     # so classify() scores an unresolved cycle as a miss, not a mismatch (see classify).
     assert "pending" not in RISK_TIERS
 
+    _check_system_id_map_paging()
+    _check_classify_miss_rules()
+
     print("self-check ok")
+
+
+def _check_system_id_map_paging() -> None:
+    """build_system_id_map pages until a short page and keeps the first id per name."""
+    # Page 1 is full (SYSTEMS_PAGE_SIZE rows) so a second page must be fetched; "dup"
+    # appears on both pages and the first (page-1) id must win.
+    page1 = [{"name": f"s{i}", "id": f"SYS-{i:04d}"} for i in range(SYSTEMS_PAGE_SIZE)]
+    page1[0] = {"name": "dup", "id": "SYS-NEW"}
+    page2 = [{"name": "dup", "id": "SYS-OLD"}, {"name": "last", "id": "SYS-LAST"}]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        offset = int(request.url.params.get("offset", "0"))
+        return httpx.Response(200, json=page1 if offset == 0 else page2)
+
+    client = httpx.Client(
+        base_url="http://test", transport=httpx.MockTransport(handler)
+    )
+    mapping = build_system_id_map(client)
+    client.close()
+    assert mapping["dup"] == "SYS-NEW", mapping["dup"]  # first (page-1) id wins
+    assert mapping["last"] == "SYS-LAST", mapping  # second page was fetched
+    assert len(mapping) == SYSTEMS_PAGE_SIZE + 1, len(mapping)
+
+
+def _check_classify_miss_rules() -> None:
+    """classify() returns the tier on success and None for every miss variant."""
+
+    def run(state_body: dict) -> str | None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/assessment/open"):
+                return httpx.Response(200, json={})
+            # Always "not prefilled" so classify() issues the /open then reads state.
+            if request.method == "GET":
+                return httpx.Response(200, json=state_body)
+            return httpx.Response(200, json={})
+
+        async def _run() -> str | None:
+            async with httpx.AsyncClient(
+                base_url="http://test", transport=httpx.MockTransport(handler)
+            ) as client:
+                return await classify(client, "SYS-0001")
+
+        return asyncio.run(_run())
+
+    base = {"prefilled": False, "prefill_pending": False}
+    assert run({**base, "tier": "high"}) == "high"  # success
+    assert run({**base, "tier": "pending"}) is None  # unresolved tier -> miss
+    assert run({**base, "tier": None}) is None  # no tier -> miss
+    assert run({**base, "prefill_failed": True}) is None  # failed -> miss
+    assert run({**base, "prefill_stub": True}) is None  # offline stub -> miss
 
 
 if __name__ == "__main__":
