@@ -18,7 +18,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLUSTER_NAME="${1:-}"
-GARDENER_PROJECT="${GARDENER_PROJECT:-ai-trust}"
+GARDENER_PROJECT="${GARDENER_PROJECT:-dev}"
 GARDENER_NAMESPACE="garden-${GARDENER_PROJECT}"
 
 if [[ -z "$CLUSTER_NAME" ]]; then

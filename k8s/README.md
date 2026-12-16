@@ -293,6 +293,7 @@ One-time setup per cluster:
 # Requires garden-cluster kubeconfig with project admin permissions.
 # Applies structured-auth-configmap.yaml and patches the shoot's kube-apiserver to trust
 # GitHub OIDC tokens from AI-Trust-Services/ai-trust-platform.
+# GARDENER_PROJECT defaults to "dev" (namespace garden-dev); override if your project differs.
 export KUBECONFIG=/path/to/kubeconfig-garden-<landscape>.yaml
 bash k8s/gardener_init/garden-cluster-init.sh <cluster-name>
 
@@ -303,6 +304,23 @@ bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name> [--namespace=<namesp
 # Hostnames read from k8s/gardener_init/env/<cluster-name>/.env
 # --namespace defaults to "ai-trust"; pass it to additionally provision a
 # developer/PR namespace on a shared cluster (e.g. ai-trust-dev --namespace=alice)
+```
+
+**Verify StructuredAuthentication is applied** (garden-cluster kubeconfig required):
+
+```bash
+# Check the ConfigMap exists in the Gardener project namespace
+kubectl get configmap ai-trust-platform-github-actions-auth -n garden-dev
+
+# Confirm the shoot references it
+kubectl get shoot <cluster-name> -n garden-dev \
+  -o jsonpath='{.spec.kubernetes.kubeAPIServer.structuredAuthentication.configMapName}'
+# Expected output: ai-trust-platform-github-actions-auth
+
+# Check shoot reconciliation completed successfully
+kubectl get shoot <cluster-name> -n garden-dev \
+  -o jsonpath='{.status.lastOperation.state}'
+# Expected output: Succeeded
 ```
 
 `shoot-cluster-init.sh` runs the same 5 steps for every namespace (nothing is special-cased) and
