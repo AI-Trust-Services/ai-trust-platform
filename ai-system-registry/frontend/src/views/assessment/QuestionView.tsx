@@ -398,9 +398,15 @@ export default function QuestionView() {
     : [];
 
   const toggleOption = (val: string) => {
-    const next = selectedMulti.includes(val)
-      ? selectedMulti.filter((v) => v !== val)
-      : [...selectedMulti, val];
+    let next: string[];
+    if (val === "NOT_APPLICABLE") {
+      next = selectedMulti.includes(val) ? [] : ["NOT_APPLICABLE"];
+    } else {
+      const without = selectedMulti.filter((v) => v !== "NOT_APPLICABLE");
+      next = without.includes(val)
+        ? without.filter((v) => v !== val)
+        : [...without, val];
+    }
     const serialized = JSON.stringify(next);
     setAnswer(serialized);
     saveAnswer(serialized);
@@ -666,9 +672,15 @@ export default function QuestionView() {
                       type="checkbox"
                       checked={coValue.includes(opt.value)}
                       onChange={() => {
-                        const next = coValue.includes(opt.value)
-                          ? coValue.filter((v) => v !== opt.value)
-                          : [...coValue, opt.value];
+                        let next: string[];
+                        if (opt.value === "NOT_APPLICABLE") {
+                          next = coValue.includes(opt.value) ? [] : ["NOT_APPLICABLE"];
+                        } else {
+                          const without = coValue.filter((v) => v !== "NOT_APPLICABLE");
+                          next = without.includes(opt.value)
+                            ? without.filter((v) => v !== opt.value)
+                            : [...without, opt.value];
+                        }
                         setCoOverride(questionKey, next);
                       }}
                     />
