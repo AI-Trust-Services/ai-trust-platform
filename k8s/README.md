@@ -121,7 +121,7 @@ On the cluster (OCM controller + Flux), all scoped to one namespace:
 
 Deployments are **namespace-scoped**, so a single cluster can host several concurrent
 deployments side by side. Two namespace conventions are in use today:
-- `ai-trust-prod` always deploys to namespace **`ai-trust`** — the platform's existing,
+- `ai-trust-prod` always deploys to namespace **`ai-trust-platform`** — the platform's existing,
   long-running namespace, kept as the default so this cluster is never re-provisioned
   from scratch.
 - `ai-trust-dev` hosts one namespace per developer/PR, derived from the PR author or
@@ -133,7 +133,7 @@ deployments side by side. Two namespace conventions are in use today:
 - **`build-push-deploy.yml`** — runs on every push to `main` or manually via `workflow_dispatch`
   (inputs: `branch`, `gardener_cluster` [`ai-trust-prod` | `ai-trust-dev`], `namespace`). Produces a
   **single `main-deployment` check run** on the commit. Namespace is resolved in a `prepare` job:
-  `ai-trust-prod` always resolves to `ai-trust`; any other cluster uses the explicit `namespace` input,
+  `ai-trust-prod` always resolves to `ai-trust-platform`; any other cluster uses the explicit `namespace` input,
   falling back to `github.actor` (lowercase). Images are tagged `<prefix>-<short-sha>` where the prefix
   is `ai-trust-prod` for the production cluster and the namespace name otherwise — isolated per
   namespace so concurrent deployments never collide. OCM component version: `0.0.0-<prefix>-<sha>`.

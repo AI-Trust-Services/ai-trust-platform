@@ -129,6 +129,7 @@ inject LANGFUSE_SECRET_KEY         "${LANGFUSE_SECRET_KEY:-}"
 inject GHCR_PULL_TOKEN             "${GHCR_PULL_TOKEN:-}"
 
 cp "$_env_tmp" "$REPO_ROOT/.env"
+chmod 600 "$REPO_ROOT/.env"
 rm -f "$_env_tmp"
 echo "    .env written (cluster urls from k8s/env/${CLUSTER}/.env, credentials from ${SECRETS_FILE})"
 
@@ -207,9 +208,13 @@ while true; do
 
     case "$REASON" in
       InstallFailed|UpgradeFailed|RollbackFailed|UninstallFailed|TestFailed)
-        echo "error: HelmRelease failed with reason=${REASON}" >&2
-        kubectl get helmrelease "${RELEASE_NAME}" -n ocm-system -o yaml >&2 || true
-        exit 1 ;;
+        # Only fail if this error is for the revision we just deployed — a stale
+        # failure from a previous deploy must not abort before Flux reconciles.
+        if echo "$LAST" | grep -qF "${FULL_OCM_VERSION}"; then
+          echo "error: HelmRelease failed with reason=${REASON}" >&2
+          kubectl get helmrelease "${RELEASE_NAME}" -n ocm-system -o yaml >&2 || true
+          exit 1
+        fi ;;
     esac
 
     if [[ "$READY" == "True" ]] && echo "$LAST" | grep -qF "${FULL_OCM_VERSION}"; then
