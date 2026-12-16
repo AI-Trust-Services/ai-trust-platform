@@ -15,8 +15,7 @@ experiment run, scored per risk tier).
    with a clear message. The benchmark sets `business_owners` to the bench user on every
    record before upload, so the owner-scoped `GET /systems` lookup (next step) can see
    them.
-3. **Classifies** every scenario by driving the **assessment pipeline** (the single-shot
-   `/classify/evaluate` endpoint was removed in #492). Per system:
+3. **Classifies** every scenario by driving the **assessment pipeline**. Per system:
    `POST …/assessment/open` starts the AI prefill (questionnaire → classification →
    hierarchy solver) in the background → poll `GET …/assessment/state` until
    `prefill_pending` is false → read the resolved top-level `tier`. Systems are resolved

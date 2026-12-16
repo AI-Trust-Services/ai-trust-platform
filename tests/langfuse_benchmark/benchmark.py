@@ -12,8 +12,8 @@ On demand (via the ``langfuse-test`` PR label, see
 3. **classifies** every scenario by driving the assessment pipeline:
    ``POST /assessment/open`` (starts the background AI prefill) → poll
    ``GET /assessment/state`` until ``prefill_pending`` is false → read the resolved
-   ``tier``. Replaces the single-shot ``/classify/evaluate`` removed in issue #492
-   (#557). Runs bounded-concurrent over the systems. **Requires a live LLM** — in stub
+   ``tier``. Replaces the single-shot ``/classify/evaluate`` endpoint, which was
+   removed. Runs bounded-concurrent over the systems. **Requires a live LLM** — in stub
    mode every answer is "not enough information" (``prefill_stub``), which is counted as
    a miss, not a score.
 4. loads the whole run into Langfuse as a dataset + experiment, scoring predicted tier
@@ -248,7 +248,7 @@ def build_system_id_map(client: httpx.Client) -> dict[str, str]:
 async def classify(client: httpx.AsyncClient, system_id: str) -> str | None:
     """Drive the assessment pipeline for one system and return its resolved risk tier.
 
-    Flow (replaces the removed single-shot /classify/evaluate — issue #557):
+    Flow (replaces the removed single-shot /classify/evaluate endpoint):
       1. POST /assessment/open — seeds the cycle and starts the AI prefill pipeline
          (questionnaire → classification → hierarchy solver) in the background.
       2. Poll GET /assessment/state until ``prefill_pending`` flips false.
