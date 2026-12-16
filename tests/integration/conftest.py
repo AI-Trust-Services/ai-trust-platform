@@ -1,7 +1,7 @@
 """
 Integration test infrastructure.
 
-Tests run against a live platform (kind, ai-trust-test, or ai-trust-main).
+Tests run against a live platform (kind, ai-trust-dev, or ai-trust-main).
 Services are reached via kubectl port-forward — run `make forward-ports` in k8s/
 before executing tests locally, or let `make test-int` handle it automatically.
 
@@ -278,16 +278,28 @@ async def register_system(
         import json as _json
 
         _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
-        _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
 
         def _is_confirmable(q: dict) -> bool:
             ans = q.get("answer")
             if not ans or not str(ans).strip():
                 return False
             s = str(ans).strip()
-            if q["question_key"] in _MULTISELECT_KEYS or s.startswith("["):
-                return s not in ("[]", "")
-            return s not in _SCALAR_SENTINELS
+            # Mirror the backend's _has_confirmable_answer logic exactly.
+            _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+            _ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+            if s in _SCALAR_SENTINELS:
+                return False
+            if s.startswith("["):
+                try:
+                    import json as _j
+
+                    items = [v for v in _j.loads(s) if isinstance(v, str)]
+                    return any(
+                        v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items
+                    )
+                except (ValueError, TypeError):
+                    return False
+            return True
 
         for _ in range(10):  # bounded; gating depth is shallow, a few passes suffice
             state_r = await registry_client.get(

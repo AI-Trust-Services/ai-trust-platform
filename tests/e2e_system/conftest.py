@@ -1,6 +1,6 @@
 """E2E System test infrastructure.
 
-Runs black-box against a live platform (kind, ai-trust-test, or ai-trust-main) through the
+Runs black-box against a live platform (kind, ai-trust-dev, or ai-trust-main) through the
 single entry point (oauth2-proxy on APP_URL). Unlike tests/integration, this suite:
 
 - goes through the shell proxy on :8080 (``/api/<svc>/v1/...``), never backend ports;
@@ -337,14 +337,82 @@ async def open_assessment(client: httpx.AsyncClient, system_id: str) -> dict:
 
 
 async def confirm_all(client: httpx.AsyncClient, system_id: str, state: dict) -> None:
-    """Owner-confirm every question (the submit gate). A prefilled answer is
-    unchanged, so no mandatory comment is needed."""
+    """Owner-confirm every question (the submit gate). If a question has no
+    confirmable answer (sentinel/null — happens in stub mode with no AI prefill),
+    set a real answer first so the backend's confirm gate doesn't reject it."""
+    import json as _json
+
+    _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
+    _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+    _ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+
+    def _is_confirmable(q: dict) -> bool:
+        ans = q.get("answer")
+        if not ans or not str(ans).strip():
+            return False
+        s = str(ans).strip()
+        if s in _SCALAR_SENTINELS:
+            return False
+        if s.startswith("["):
+            try:
+                items = [v for v in _json.loads(s) if isinstance(v, str)]
+                return any(
+                    v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items
+                )
+            except (ValueError, TypeError):
+                return False
+        return True
+
     base = f"/api/registry/v1/systems/{system_id}/assessment"
-    for q in state["questions"]:
-        r = await client.post(f"{base}/questions/{q['question_key']}/confirm")
-        assert r.status_code == 200, (
-            f"confirm {q['question_key']} failed: {r.status_code} {r.text[:300]}"
-        )
+    # Re-fetch state each pass to pick up gating changes (appliesWhen); bounded loop.
+    for _ in range(10):
+        state_r = await client.get(f"{base}/state")
+        assert state_r.status_code == 200, state_r.text
+        progressed = False
+        for q in state_r.json().get("questions", []):
+            if q.get("owner_confirmed"):
+                continue
+            qkey = q["question_key"]
+            if not _is_confirmable(q):
+                answer = (
+                    _json.dumps(["NOT_APPLICABLE"])
+                    if qkey in _MULTISELECT_KEYS
+                    else "NO"
+                )
+                ans_r = await client.post(
+                    f"{base}/questions/{qkey}/answer",
+                    json={"answer": answer},
+                )
+                # 422 = gated ("locked by a dependency condition"); skip.
+                if ans_r.status_code == 422:
+                    continue
+                assert ans_r.status_code == 200, f"answer {qkey} failed: {ans_r.text}"
+            confirm_r = await client.post(f"{base}/questions/{qkey}/confirm")
+            assert confirm_r.status_code == 200, (
+                f"confirm {qkey} failed: {confirm_r.status_code} {confirm_r.text[:300]}"
+            )
+            progressed = True
+        if not progressed:
+            break
+
+
+async def co_confirm_all(co_client: httpx.AsyncClient, system_id: str) -> None:
+    """CO confirms every question via PUT /co-answers before issuing.
+
+    Sends all question keys as confirmed_keys. The /issue gate recomputes gated
+    questions from the effective answers and excludes them, so over-confirming is
+    harmless (mirrors the pattern in tests/integration/conftest.py).
+    """
+    state_r = await co_client.get(
+        f"/api/registry/v1/systems/{system_id}/assessment/state"
+    )
+    assert state_r.status_code == 200, state_r.text
+    all_keys = [q["question_key"] for q in state_r.json().get("questions", [])]
+    r = await co_client.put(
+        f"/api/registry/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": all_keys},
+    )
+    assert r.status_code == 200, f"co-answers failed: {r.status_code} {r.text[:300]}"
 
 
 async def drive_to_pending_review(

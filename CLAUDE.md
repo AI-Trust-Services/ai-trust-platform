@@ -26,22 +26,22 @@ make lint                                    # format Python in-place + ruff lin
 **Stateful workloads** (`postgres`, `clickhouse`, `minio`) use `StatefulSet` + `volumeClaimTemplates` for stable PVC identity and safe RWO volume reattach on node reschedule. **OpenFGA store ID** is a Kubernetes `Secret` (`openfga-store-id`) written by the `openfga-provision` Job; backends mount it read-only at `/config/store_id`.
 
 ### Deploy to Gardener (OCM + Flux + GitHub Actions)
-The platform is packaged as an OCM component and deployed to Gardener shoot clusters via Flux HelmRelease. Deployments are **namespace-scoped** — a cluster can host several concurrent namespaces: `ai-trust` (long-running, default on `ai-trust-main`) plus per-developer/PR namespaces derived from the GitHub username (used on `ai-trust-test`). See [k8s/README.md](k8s/README.md) for the full guide.
+The platform is packaged as an OCM component and deployed to Gardener shoot clusters via Flux HelmRelease. Deployments are **namespace-scoped** — a cluster can host several concurrent namespaces: `ai-trust-platform` (long-running, default on `ai-trust-prod`) plus per-developer/PR namespaces derived from the GitHub username (used on `ai-trust-dev`). See [k8s/README.md](k8s/README.md) for the full guide.
 ```bash
 # Trigger a build + deploy to a specific cluster/namespace from any branch:
 gh workflow run build-push-deploy.yml \
   --ref <branch> \
-  --field gardener_cluster=ai-trust-test \
+  --field gardener_cluster=ai-trust-dev \
   --field namespace=<namespace>
 
-# Check deploy status on the cluster (namespace defaults to "ai-trust" on ai-trust-main):
+# Check deploy status on the cluster (namespace defaults to "ai-trust-platform" on ai-trust-prod):
 kubectl get componentversion,resource,fluxdeployer -n ocm-system
 kubectl get helmrelease ai-trust-<namespace> -n ocm-system -o wide
 kubectl get pods -n <namespace>
 ```
 - Files: `.ocm/component-constructor.yaml` (descriptor), `k8s/ocm/manifests.yaml` (CRs, named per `${NAMESPACE}`), `k8s/env/<cluster>/.env` (`K8S_NAMESPACE` = cluster default namespace).
 - One-time setup: `k8s/gardener_init/shoot-cluster-init.sh <cluster> [--namespace=<namespace>]` — `--namespace` additionally provisions a developer/PR namespace on a shared cluster.
-- **PR deployment test** — the `garden-deploy` label deploys the PR to a namespace derived from the PR author on `ai-trust-test` (namespace must be initialized once via `shoot-cluster-init.sh ai-trust-test --namespace=<github-username>`). Details → [docs/ci-cd.md](docs/ci-cd.md).
+- **PR deployment test** — the `garden-deploy` label deploys the PR to a namespace derived from the PR author on `ai-trust-dev` (namespace must be initialized once via `shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>`). Details → [docs/ci-cd.md](docs/ci-cd.md).
 
 ### Run tests (any backend)
 ```bash
@@ -73,8 +73,8 @@ make test-int   # kind cluster, namespace ai-trust
 ### On-demand label workflows (deployed-namespace, OIDC)
 Three workflows test a **deployed** namespace through oauth2-proxy with a real Keycloak OIDC session (no kubeconfig/port-forward). None is a PR gate; each reports a commit status:
 - **`e2e-system-tests`** (`e2e-system-tests.yml`) → `tests/e2e_system/` black-box OIDC E2E. Runs after a successful deployment.
-- **`playwright-tests`** (`playwright-frontend-tests.yml`) → `tests/playwright/` browser smoke + registration flow. Runs after deployment; re-run on a PR via the `playwright-test` label. Details → [tests/playwright/README.md](tests/playwright/README.md).
-- **`langfuse-test`** (`langfuse-benchmark.yml`) → `tests/langfuse_benchmark/` scores the 339 ground-truth scenarios and pushes a Langfuse experiment run. Label-triggered on the PR author's namespace on `ai-trust-test`. Details → [tests/langfuse_benchmark/README.md](tests/langfuse_benchmark/README.md).
+- **`playwright-tests`** (`playwright-frontend-tests.yml`) → `tests/playwright/` browser smoke + registration flow. Runs after deployment. Details → [tests/playwright/README.md](tests/playwright/README.md).
+- **`langfuse-test`** (`langfuse-benchmark.yml`) → `tests/langfuse_benchmark/` scores the 339 ground-truth scenarios and pushes a Langfuse experiment run. Label-triggered on the PR author's namespace on `ai-trust-dev`. Details → [tests/langfuse_benchmark/README.md](tests/langfuse_benchmark/README.md).
 
 Full workflow semantics (status seeding, `workflow_run` triggers, enabled backends) → [docs/tests.md](docs/tests.md#ci-test-workflows).
 
