@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from conftest import drive_to_pending_review, open_assessment, register_system
+from conftest import co_confirm_all, drive_to_pending_review, open_assessment, register_system
 
 
 # ---------------------------------------------------------------------------
@@ -22,6 +22,7 @@ async def test_issue_locks_classification(owner, compliance):
 
     await drive_to_pending_review(sid, owner, compliance.e2e_username)
 
+    await co_confirm_all(compliance, sid)
     r = await compliance.post(
         f"/api/registry/v1/systems/{sid}/assessment/issue",
         json={"tier": "high", "confirmed": True},
@@ -66,6 +67,7 @@ async def test_issue_high_plus_transparency(owner, compliance):
 
     await drive_to_pending_review(sid, owner, compliance.e2e_username)
 
+    await co_confirm_all(compliance, sid)
     r = await compliance.post(
         f"/api/registry/v1/systems/{sid}/assessment/issue",
         json={"tier": "high", "transparency": True, "confirmed": True},

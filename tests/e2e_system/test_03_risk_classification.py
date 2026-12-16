@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from conftest import (
     VALID_TIERS,
+    co_confirm_all,
     confirm_all,
     drive_to_pending_review,
     open_assessment,
@@ -34,7 +35,8 @@ async def test_full_chain_issue(owner, compliance):
     assert got["tier"] in VALID_TIERS, f"unexpected tier: {got['tier']!r}"
     assert got["workflow_status"] == "pending_review"
 
-    # CO issues the final classification.
+    # CO confirms all questions, then issues the final classification.
+    await co_confirm_all(compliance, sid)
     r = await compliance.post(
         f"/api/registry/v1/systems/{sid}/assessment/issue",
         json={"tier": "high", "transparency": False, "confirmed": True},
@@ -80,6 +82,7 @@ async def test_bounce_back_reject_and_resubmit(owner, compliance):
     assert r.json()["workflow_status"] == "pending_review"
 
     # CO issues.
+    await co_confirm_all(compliance, sid)
     r = await compliance.post(
         f"/api/registry/v1/systems/{sid}/assessment/issue",
         json={"tier": "minimal_no", "confirmed": True},

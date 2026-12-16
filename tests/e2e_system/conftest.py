@@ -394,6 +394,25 @@ async def confirm_all(client: httpx.AsyncClient, system_id: str, state: dict) ->
             break
 
 
+async def co_confirm_all(co_client: httpx.AsyncClient, system_id: str) -> None:
+    """CO confirms every question via PUT /co-answers before issuing.
+
+    Sends all question keys as confirmed_keys. The /issue gate recomputes gated
+    questions from the effective answers and excludes them, so over-confirming is
+    harmless (mirrors the pattern in tests/integration/conftest.py).
+    """
+    state_r = await co_client.get(
+        f"/api/registry/v1/systems/{system_id}/assessment/state"
+    )
+    assert state_r.status_code == 200, state_r.text
+    all_keys = [q["question_key"] for q in state_r.json().get("questions", [])]
+    r = await co_client.put(
+        f"/api/registry/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": all_keys},
+    )
+    assert r.status_code == 200, f"co-answers failed: {r.status_code} {r.text[:300]}"
+
+
 async def drive_to_pending_review(
     system_id: str,
     owner_client: httpx.AsyncClient,
