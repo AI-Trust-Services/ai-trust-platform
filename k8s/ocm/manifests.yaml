@@ -43,8 +43,13 @@ spec:
     targetNamespace: ${NAMESPACE}
     install:
       timeout: 10m0s
+      remediation:
+        retries: 3
     upgrade:
       timeout: 10m0s
+      remediation:
+        retries: 3
+        remediateLastFailure: true
     valuesFrom:
       # ai-trust-flux-values-<namespace> holds the 6 non-sensitive URL/hostname/tag keys needed here.
       # Flux's HelmRelease valuesFrom has no cross-namespace support, so this secret

@@ -26,7 +26,15 @@ spec:
         # but always safe to run.
         - name: fix-perms
           image: {{ .Values.waitImages.busybox }}
-          command: ["sh", "-c", "chown -R 101:101 /var/lib/clickhouse"]
+          command:
+            - sh
+            - -c
+            - |
+              chown -R 101:101 /var/lib/clickhouse
+              # Remove server identity files so ClickHouse regenerates them on fresh start,
+              # preventing exit 243 (MISMATCHING_USERS_FOR_PROCESS_AND_DATA) on PVC reuse
+              # after a namespace wipe. Safe: uuid is re-created at startup; not replicated.
+              rm -f /var/lib/clickhouse/uuid /var/lib/clickhouse/status
           volumeMounts:
             - name: data
               mountPath: /var/lib/clickhouse
