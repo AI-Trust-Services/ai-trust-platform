@@ -161,7 +161,12 @@ async def list_systems(
     async with SessionLocal() as session:
         q = (
             select(AISystem)
-            .order_by(AISystem.created_at.desc())
+            # id is a secondary sort key so offset pagination is stable: a batch
+            # import inserts many rows in one transaction sharing the same
+            # created_at (func.now()), and without a tiebreaker Postgres may order
+            # successive LIMIT/OFFSET pages differently — dropping or duplicating
+            # rows across pages.
+            .order_by(AISystem.created_at.desc(), AISystem.id.desc())
             .limit(limit)
             .offset(offset)
         )
