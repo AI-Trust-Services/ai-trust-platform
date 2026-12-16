@@ -14,17 +14,12 @@ import logging
 
 from app import minio_client
 from app.classification_config import DEFAULT_CLASSIFICATION_CONFIG_ID
+from app.classification_constants import RISK_HIERARCHY, RISK_LABEL_IDS, SPECIAL_ANSWERS, TRANSPARENCY_LABEL_ID
 from app.llm.templates import load_questionnaire
-from app.questionnaire_tree import _SPECIAL_ANSWERS, eval_label, get_question_ids_from_label
+from app.questionnaire_tree import eval_label, get_question_ids_from_label
 from app.schemas.hierarchy_solver import LabelOverrides, ResolvedLabel, ResolveResponse
 
 logger = logging.getLogger(__name__)
-
-# Risk labels in descending priority order. First true one wins; MINIMAL is the fallback.
-_RISK_HIERARCHY = ["PROHIBITED", "HIGH_RISK", "MINIMAL"]
-_RISK_LABEL_IDS = frozenset(_RISK_HIERARCHY)
-
-_TRANSPARENCY_LABEL_ID = "TRANSPARENCY"
 
 _DEFAULT_THRESHOLDS = {"high": 90, "medium": 60}
 
@@ -71,21 +66,21 @@ def _validate_overrides(
 
     if (
         overrides.risk_winner is not None
-        and overrides.risk_winner not in _RISK_LABEL_IDS
+        and overrides.risk_winner not in RISK_LABEL_IDS
     ):
         raise ValueError(
             f"riskWinner '{overrides.risk_winner}' is not a valid risk label "
-            f"(must be one of {sorted(_RISK_LABEL_IDS)})"
+            f"(must be one of {sorted(RISK_LABEL_IDS)})"
         )
 
     for qid, values in overrides.answers.items():
         if qid not in all_question_ids:
             raise ValueError(f"Unknown questionId in overrides.answers: '{qid}'")
-        invalid = [v for v in values if v is None or v in _SPECIAL_ANSWERS]
+        invalid = [v for v in values if v is None or v in SPECIAL_ANSWERS]
         if invalid:
             raise ValueError(
                 f"overrides.answers['{qid}'] contains invalid values {invalid!r}; "
-                f"special answers ({sorted(_SPECIAL_ANSWERS)}) and null are not permitted"
+                f"special answers ({sorted(SPECIAL_ANSWERS)}) and null are not permitted"
             )
 
 
@@ -259,7 +254,7 @@ def solve(
     # cascade the hierarchy
     if not (is_indeterminate or has_overriden_riskwinner):
         winner_id = "MINIMAL"
-        for label_id in _RISK_HIERARCHY[:-1]:
+        for label_id in RISK_HIERARCHY[:-1]:
             if label_id in combined and combined[label_id].result:
                 winner_id = label_id
                 break
@@ -279,7 +274,7 @@ def solve(
     if risk is not None and risk.label_id == "PROHIBITED":
         transparency = None
     else:
-        transparency = combined.get(_TRANSPARENCY_LABEL_ID)
+        transparency = combined.get(TRANSPARENCY_LABEL_ID)
 
     return ResolveResponse(risk=risk, transparency=transparency, roles=roles)
 

@@ -29,7 +29,8 @@ from __future__ import annotations
 
 from typing import Any, NamedTuple
 
-_SPECIAL_ANSWERS = frozenset({"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"})
+from app.classification_constants import SPECIAL_ANSWERS
+
 
 
 def collect_question_ids(node: Any) -> set[str]:
@@ -103,7 +104,7 @@ def eval_tree(when: dict, answers_by_qid: dict[str, list[str]]) -> bool | None:
     configured_value = when.get("value")
 
     all_answers = answers_by_qid.get(qid, [])
-    eligible = [v for v in all_answers if v not in _SPECIAL_ANSWERS]
+    eligible = [v for v in all_answers if v not in SPECIAL_ANSWERS]
     if len(eligible) == 0:
         return None  # only special answers, or unanswered → unknown
 
