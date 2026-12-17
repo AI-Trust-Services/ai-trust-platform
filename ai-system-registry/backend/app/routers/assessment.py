@@ -1259,7 +1259,12 @@ async def save_answer(
                 )
                 if reverted_to_confirmed:
                     # User undid their change back to the confirmed value — restore
-                    # the confirmation and clear the stale gate flag.
+                    # the confirmation (confirmed_at/by were cleared by the earlier
+                    # change-away) and drop the stale gate flag, so a net-zero edit
+                    # does not demand a fresh comment. The reverting user re-owns the
+                    # confirmation.
+                    state.confirmed_at = datetime.now(UTC)
+                    state.confirmed_by = user
                     state.needs_fresh_comment = False
                 else:
                     if state.confirmed_at is not None:
