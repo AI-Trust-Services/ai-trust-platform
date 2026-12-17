@@ -17,6 +17,13 @@ from tests.e2e.conftest import (
     create_system,
 )
 
+# Personas for the delete/abort authorisation rules (Owner until submitted, then CO).
+_OWNER = "owner-user"
+_OWNER_H = {"x-forwarded-preferred-username": _OWNER}
+_CONTRIB_H = {"x-forwarded-preferred-username": "contributor-user"}
+_CO = "co-user"
+_CO_H = {"x-forwarded-preferred-username": _CO}
+
 # ---------------------------------------------------------------------------
 # Health
 # ---------------------------------------------------------------------------
@@ -420,12 +427,6 @@ async def test_abort_approved_assessment_returns_409(client: httpx.AsyncClient):
 # ---------------------------------------------------------------------------
 # Delete / abort authorisation: Owner until submitted, then CO only.
 # ---------------------------------------------------------------------------
-
-_OWNER = "owner-user"
-_OWNER_H = {"x-forwarded-preferred-username": _OWNER}
-_CONTRIB_H = {"x-forwarded-preferred-username": "contributor-user"}
-_CO = "co-user"
-_CO_H = {"x-forwarded-preferred-username": _CO}
 
 
 @pytest.fixture

@@ -1042,10 +1042,12 @@ function AssessmentsTab({
                                 View results
                               </Button>
                             )}
-                            {/* Only under-review assessments get mutation actions. Approved
-                                rows must go through /historicize (never a raw delete), and
-                                inactive rows are terminal — neither exposes Delete/Submit. */}
-                            {isUnderReview && (
+                            {/* Only under-review and returned assessments get mutation
+                                actions. Approved rows must go through /historicize (never a
+                                raw delete), and inactive rows are terminal — neither exposes
+                                Delete/Submit. Under review → the reviewing CO deletes; returned
+                                (back with the Owner) → the Owner deletes. */}
+                            {(isUnderReview || isReturned) && (
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                   <Button variant="ghost" size="icon" className="size-7">
@@ -1053,7 +1055,7 @@ function AssessmentsTab({
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem variant="destructive" disabled={!isAssignedCo} onSelect={() => setDeleteTarget(a)}>
+                                  <DropdownMenuItem variant="destructive" disabled={isUnderReview ? !isAssignedCo : !isSystemOwner} onSelect={() => setDeleteTarget(a)}>
                                     <Trash2 className="size-3.5" /> Delete
                                   </DropdownMenuItem>
                                 </DropdownMenuContent>
