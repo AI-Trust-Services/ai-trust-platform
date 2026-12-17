@@ -1247,16 +1247,26 @@ async def save_answer(
             if _norm_answer(new) != _norm_answer(prev):
                 # A genuine change: record when it happened (drives the mandatory-
                 # comment-on-change gate) and revert any prior confirmation (re-edit
-                # ⇒ Incomplete — including a revert back to the AI original).
+                # ⇒ Incomplete), UNLESS the user reverted back to the confirmed value
+                # (confirmed_answer), in which case the confirmation is restored.
                 # Rule C: if the answer was ALREADY confirmed, changing it voids the
                 # comment that justified that confirmation — require a fresh one before
                 # re-confirming. A change to a not-yet-confirmed answer carries no such
                 # debt (a comment made before the change still counts).
-                if state.confirmed_at is not None:
-                    state.needs_fresh_comment = True
-                state.answer_changed_at = change_ts
-                state.confirmed_at = None
-                state.confirmed_by = None
+                reverted_to_confirmed = (
+                    state.confirmed_answer is not None
+                    and _norm_answer(new) == _norm_answer(state.confirmed_answer)
+                )
+                if reverted_to_confirmed:
+                    # User undid their change back to the confirmed value — restore
+                    # the confirmation and clear the stale gate flag.
+                    state.needs_fresh_comment = False
+                else:
+                    if state.confirmed_at is not None:
+                        state.needs_fresh_comment = True
+                    state.answer_changed_at = change_ts
+                    state.confirmed_at = None
+                    state.confirmed_by = None
                 state.answer_source = (
                     "manual" if _changed_from_ai(state, new) else "ai_prefilled"
                 )
