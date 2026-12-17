@@ -63,7 +63,7 @@ permissions:
 # namespace and removes them in a Playwright teardown project. Cancelling mid-run would kill the
 # process before teardown, and the replacement run (new random suffix) cannot find the orphans.
 concurrency:
-  group: playwright-${{ github.event.workflow_run.pull_requests[0].user.login || github.event.workflow_run.actor.login || github.actor }}
+  group: playwright-${{ github.event.workflow_run.actor.login || github.actor }}
   cancel-in-progress: false
 
 jobs:
@@ -81,6 +81,15 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: deployment-context
+          path: /tmp/deployment-context
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download PR deployment context (PR Deployment Test only)
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.name == 'PR Deployment Test'
+        uses: actions/download-artifact@v4
+        with:
+          name: pr-deployment-context
           path: /tmp/deployment-context
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -111,19 +120,13 @@ jobs:
               namespace=$(cat /tmp/deployment-context/namespace 2>/dev/null | tr -d '[:space:]' || echo "ai-trust-platform")
               head_sha=$(cat /tmp/deployment-context/head_sha 2>/dev/null | tr -d '[:space:]' || echo "${{ github.event.workflow_run.head_sha }}")
             else
-              # PR Deployment Test — namespace is the PR author's login.
-              # Use pull_requests[0].head.sha (the actual PR head commit) rather
-              # than workflow_run.head_sha (the merge commit the workflow ran on).
-              # pr-deployment-test.yml seeds the status on pull_request.head.sha,
-              # so we must publish to the same SHA or the seeded status stays pending.
-              PR_AUTHOR="${{ github.event.workflow_run.pull_requests[0].user.login }}"
-              ACTOR="${{ github.event.workflow_run.actor.login }}"
-              namespace="${PR_AUTHOR:-${ACTOR}}"
-              cluster="ai-trust-dev"
-              head_sha="${{ github.event.workflow_run.pull_requests[0].head.sha }}"
-              # Fall back to workflow_run.head_sha only if there is no pull_request
-              # attached (e.g. a manual re-run of the deployment workflow).
-              head_sha="${head_sha:-${{ github.event.workflow_run.head_sha }}}"
+              # PR Deployment Test — read cluster/namespace/head_sha from the artifact uploaded
+              # by pr-deployment-test.yml. github.event.workflow_run.pull_requests[0] is empty
+              # when the triggering workflow fires on pull_request [labeled], so we can't derive
+              # the PR author from the event payload — the artifact is the only reliable source.
+              cluster=$(cat /tmp/deployment-context/cluster 2>/dev/null | tr -d '[:space:]' || echo "ai-trust-dev")
+              namespace=$(cat /tmp/deployment-context/namespace 2>/dev/null | tr -d '[:space:]' || echo "${{ github.event.workflow_run.actor.login }}")
+              head_sha=$(cat /tmp/deployment-context/head_sha 2>/dev/null | tr -d '[:space:]' || echo "${{ github.event.workflow_run.head_sha }}")
             fi
           fi
           namespace="${namespace,,}"

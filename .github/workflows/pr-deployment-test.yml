@@ -194,6 +194,19 @@ jobs:
           fi
           echo "Namespace cleanup finished successfully."
 
+      - name: Upload PR deployment context
+        run: |
+          mkdir -p /tmp/pr-deployment-context
+          echo -n "ai-trust-dev"                              > /tmp/pr-deployment-context/cluster
+          echo -n "${{ github.event.pull_request.user.login }}" > /tmp/pr-deployment-context/namespace
+          echo -n "${{ github.event.pull_request.head.sha }}"   > /tmp/pr-deployment-context/head_sha
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pr-deployment-context
+          path: /tmp/pr-deployment-context/
+          retention-days: 1
+
       - name: Deploy to cluster
         uses: ./.github/actions/apply-to-cluster
         with:
