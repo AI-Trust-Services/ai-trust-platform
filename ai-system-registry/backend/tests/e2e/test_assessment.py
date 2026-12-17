@@ -961,12 +961,16 @@ async def test_confirm_allowed_when_multiselect_answer_is_not_applicable(
 
 
 async def _first_multiselect_key(state: dict) -> str:
+    """First MULTISELECT question with no gate (e.g. Prohibited_1) — gated questions
+    reject answers with a different 422 before the exclusivity check is reached."""
     from app.assessment_catalogue import QUESTION_TYPES
+    from app.questionnaire_gating import is_gated
 
     return next(
         q["question_key"]
         for q in state["questions"]
         if QUESTION_TYPES.get(q["question_key"]) == "MULTISELECT"
+        and not is_gated(q["question_key"], {})
     )
 
 
