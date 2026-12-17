@@ -452,7 +452,7 @@ async def delete_assessment(assessment_id: str, request: Request) -> dict:
 
         await session.delete(row)
         await session.flush()
-        _unlock_system(system)
+        await _unlock_system(session, system, row.status)
         await sync_system_compliance(session, ai_system_id)
         log_audit_event(
             session,
@@ -479,6 +479,8 @@ async def delete_assessment(assessment_id: str, request: Request) -> dict:
 
 
 _SUBMITTED_STATUSES = ("submitted", "pending_review", "under_review")
+# Cycles that hold the system-wide review lock (AISystem.workflow_status).
+_LOCKING_STATUSES = (*_SUBMITTED_STATUSES, "returned")
 
 
 async def _assert_may_delete(
@@ -505,9 +507,29 @@ async def _assert_may_delete(
         raise HTTPException(403, "Only the system owner may delete this assessment")
 
 
-def _unlock_system(system: AISystem | None) -> None:
-    """A deleted in-flight cycle must not leave the system locked for review."""
-    if system and system.workflow_status in ("pending_review", "returned"):
+async def _unlock_system(
+    session: AsyncSession, system: AISystem | None, deleted_status: str
+) -> None:
+    """Release the system review lock when its in-flight cycle is deleted.
+
+    Only the cycle that holds the lock may release it, and only if no other
+    locking cycle remains — otherwise deleting a stray draft would reopen a
+    submitted cycle for editing without a CO decision. Call after the deleted
+    row has been flushed.
+    """
+    if (
+        not system
+        or deleted_status not in _LOCKING_STATUSES
+        or system.workflow_status not in ("pending_review", "returned")
+    ):
+        return
+    other_locking = await session.scalar(
+        select(Assessment.id)
+        .where(Assessment.ai_system_id == system.id)
+        .where(Assessment.status.in_(_LOCKING_STATUSES))
+        .limit(1)
+    )
+    if not other_locking:
         system.workflow_status = "draft"
 
 
@@ -824,7 +846,8 @@ async def abort_assessment(assessment_id: str, request: Request) -> dict:
         )
         await _delete_generated_requirements(session, assessment_id)
         await session.delete(row)
-        _unlock_system(system)
+        await session.flush()
+        await _unlock_system(session, system, row.status)
         if system:
             await sync_system_compliance(session, system.id)
         await session.commit()

@@ -501,6 +501,24 @@ async def test_only_assigned_co_can_delete_submitted(
     assert r.status_code == 403
 
 
+@pytest.mark.parametrize("path,method", [("", "delete"), ("/abort", "post")])
+async def test_deleting_stray_draft_keeps_review_lock(
+    client: httpx.AsyncClient, co_only_approves, path, method
+):
+    # A second (draft) cycle next to one under review: deleting the draft must not
+    # release the system lock, or the submitted cycle becomes editable without a
+    # CO decision.
+    system, _ = await _submitted(client, workflow_status="pending_review")
+    draft = await create_assessment(client, system["id"])
+    r = await getattr(client, method)(
+        f"/v1/assessments/{draft['id']}{path}", headers=_OWNER_H
+    )
+    assert r.status_code == 200
+    async with AsyncSession(_test_engine) as session:
+        row = await session.get(AISystem, system["id"])
+        assert row.workflow_status == "pending_review"
+
+
 # ---------------------------------------------------------------------------
 # POST /assessments/{id}/generate-obligations
 # ---------------------------------------------------------------------------
