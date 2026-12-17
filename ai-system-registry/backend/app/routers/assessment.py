@@ -1244,7 +1244,7 @@ async def save_answer(
             session.add(state)
         else:
             state.answer = body.answer or None
-            if new != prev:
+            if _norm_answer(new) != _norm_answer(prev):
                 # A genuine change: record when it happened (drives the mandatory-
                 # comment-on-change gate) and revert any prior confirmation (re-edit
                 # ⇒ Incomplete — including a revert back to the AI original).
@@ -1338,6 +1338,7 @@ async def confirm_question(
 
         state.confirmed_at = datetime.now(UTC)
         state.confirmed_by = user
+        state.confirmed_answer = current
         # NB: needs_fresh_comment is NOT cleared here. It is a sticky "this answer has
         # been changed-after-confirmation" mode flag; once set, the gate keeps requiring
         # a comment at/after answer_changed_at, so deleting the fresh comment and trying
