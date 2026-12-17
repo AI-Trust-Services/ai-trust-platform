@@ -4,12 +4,14 @@ Polls Postgres for assessments with ``llm_status='pending'``, claims one with
 ``FOR UPDATE SKIP LOCKED`` (safe at any replica count), flips it to ``'processing'``,
 then runs the same prefill pipeline that the registry backend runs in-process.
 
-On startup, any row stuck in ``'processing'`` from a previous crash is reset to
-``'pending'`` so it is claimed on the next poll cycle.
+On startup, rows stuck in ``'processing'`` for longer than ``STALE_TIMEOUT`` are reset
+to ``'pending'`` (pod-crash recovery). Only rows older than the threshold are reset so
+a concurrent replica's active claim is never interrupted during rolling updates.
 """
 
 import asyncio
 import os
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -24,6 +26,9 @@ from app.assessment_prefill_pipeline import run_assessment_prefill_pipeline  # n
 from app.routers.assessment import _run_prefill_background, _system_owner
 
 POLL_INTERVAL = int(os.environ.get("PREFILL_POLL_INTERVAL", "30"))
+# A processing row older than this is assumed abandoned (crashed executor).
+# Default: 10 × poll interval, minimum 5 minutes.
+STALE_TIMEOUT = int(os.environ.get("PREFILL_STALE_TIMEOUT", str(max(POLL_INTERVAL * 10, 300))))
 
 log = get_logger(__name__)
 
@@ -40,11 +45,20 @@ except ImportError:
 
 
 async def _reset_stale_processing() -> int:
-    """On startup flip any 'processing' rows back to 'pending' (pod-crash recovery)."""
+    """On startup flip abandoned 'processing' rows back to 'pending'.
+
+    Only rows whose llm_status_changed_at is older than STALE_TIMEOUT are
+    touched — rows claimed recently by a concurrent replica (rolling update)
+    are left alone.
+    """
+    stale_before = datetime.now(timezone.utc) - timedelta(seconds=STALE_TIMEOUT)
     async with SessionLocal() as session:
         result = await session.execute(
             update(Assessment)
-            .where(Assessment.llm_status == "processing")
+            .where(
+                Assessment.llm_status == "processing",
+                Assessment.llm_status_changed_at < stale_before,
+            )
             .values(llm_status="pending")
         )
         await session.commit()
@@ -96,6 +110,11 @@ async def _drain() -> None:
         try:
             await _run_prefill_background(system_id, assessment_id, user)
         except Exception as exc:
+            # _run_prefill_background is responsible for writing llm_status=failed.
+            # If that write itself fails (e.g. DB outage during error handling) the row
+            # stays processing indefinitely — /open does not retry processing, and
+            # _claim_one excludes it. Crashing here guarantees the startup stale-reset
+            # reclaims the row on the next pod start.
             log.exception(
                 "prefill_worker.error",
                 extra={
@@ -104,6 +123,7 @@ async def _drain() -> None:
                     "error": str(exc),
                 },
             )
+            raise SystemExit(1) from exc
 
 
 async def main() -> None:
