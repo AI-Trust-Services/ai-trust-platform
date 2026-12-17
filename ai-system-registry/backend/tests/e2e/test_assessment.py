@@ -2378,7 +2378,79 @@ async def test_state_has_qualifying_comment_tracks_change_gate(
     assert _q(st, qkey)["has_qualifying_comment"] is False
 
 
-# ── per-assessment-cycle: start-new + frozen history + by-id view ────────────
+@pytest.mark.asyncio
+async def test_revert_to_confirmed_answer_restores_confirmation(
+    client: httpx.AsyncClient,
+):
+    """Reverting an answer back to the confirmed value restores the confirmation
+    automatically and clears the needs_fresh_comment gate — no fresh comment required."""
+
+    def _q(state: dict, key: str) -> dict:
+        return next(x for x in state["questions"] if x["question_key"] == key)
+
+    system_id = await _create_system(client)
+    await _open_with_concrete(client, system_id)  # Scope_1 → HIGH "YES"
+    qkey = "Scope_1"
+
+    # Change answer and add comment, then confirm.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "NO"},
+        headers=_hdr(_OWNER),
+    )
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "switching to NO"},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+    # Change away from the confirmed value → confirmed=False, gate active.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    st = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assert _q(st, qkey)["confirmed"] is False
+    assert _q(st, qkey)["has_qualifying_comment"] is False
+
+    # Revert back to the confirmed value → confirmation restored, no comment needed.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "NO"},
+        headers=_hdr(_OWNER),
+    )
+    st = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assert _q(st, qkey)["confirmed"] is True
+    assert _q(st, qkey)["has_qualifying_comment"] is True
+
+    # Sanity: changing to a different value (not the confirmed one) still requires
+    # a fresh comment and unconfirms.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    st = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    assert _q(st, qkey)["confirmed"] is False
+    assert _q(st, qkey)["has_qualifying_comment"] is False
 
 
 async def _issue_as_co(client: httpx.AsyncClient, system_id: str, tier: str = "high"):
