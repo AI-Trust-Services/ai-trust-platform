@@ -352,6 +352,24 @@ def _needs_attention(
     return answer is None or (isinstance(answer, str) and not answer.strip())
 
 
+_NONE_OF_THE_ABOVE = "NOT_APPLICABLE"
+
+
+def _is_mixed_none_of_the_above(values: list) -> bool:
+    """True when a MULTISELECT value list combines ``NOT_APPLICABLE`` ("None of the
+    above") with any real option — a contradictory answer the UI never produces."""
+    real = [v for v in values if isinstance(v, str) and v.strip()]
+    return _NONE_OF_THE_ABOVE in real and any(v != _NONE_OF_THE_ABOVE for v in real)
+
+
+def _reject_mixed_none_of_the_above(values: list, question_key: str) -> None:
+    if _is_mixed_none_of_the_above(values):
+        raise HTTPException(
+            422,
+            f"{question_key}: 'None of the above' cannot be combined with other options",
+        )
+
+
 def _has_confirmable_answer(answer: str | None) -> bool:
     """True when ``answer`` is a real, actionable answer the owner chose.
 
@@ -375,6 +393,8 @@ def _has_confirmable_answer(answer: str | None) -> bool:
     if s.startswith("["):
         try:
             items = [v for v in json.loads(s) if isinstance(v, str)]
+            if _is_mixed_none_of_the_above(items):
+                return False  # contradictory legacy/non-UI answer — not confirmable
             return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
         except (ValueError, TypeError):
             return False  # unparseable array → no real answer
@@ -1208,6 +1228,18 @@ async def save_answer(
         if is_gated(question_key, _current_answers):
             raise HTTPException(422, "Question is locked by a dependency condition")
 
+        # "None of the above" is mutually exclusive with the real options (the UI
+        # enforces it; this guards non-UI clients, stale tabs and AI-written values).
+        if QUESTION_TYPES.get(
+            question_key
+        ) == "MULTISELECT" and body.answer.lstrip().startswith("["):
+            try:
+                _incoming = json.loads(body.answer)
+            except ValueError:
+                _incoming = []
+            if isinstance(_incoming, list):
+                _reject_mixed_none_of_the_above(_incoming, question_key)
+
         # Capture the previous stored value BEFORE overwriting, so we can detect a
         # genuine change (not just a change from the AI original).
         prev = (state.answer if state and state.answer is not None else None) or (
@@ -1813,6 +1845,9 @@ async def save_co_draft_answers(
         assessment = await _current_assessment(session, system_id)
         if assessment is None:
             raise HTTPException(404, "No active assessment cycle")
+
+        for _key, _vals in body.answers.items():
+            _reject_mixed_none_of_the_above(_vals, _key)
 
         # Rule C (server-derived, not client-trusted): stamp co_answer_changed_at[key]
         # when the CO's EFFECTIVE answer for a key changes AND that key was confirmed as

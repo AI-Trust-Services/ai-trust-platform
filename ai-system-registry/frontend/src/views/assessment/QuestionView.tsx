@@ -13,6 +13,7 @@ import {
   isMultiselect,
   isGated,
   withCoOverrides,
+  toggleMultiValue,
 } from "../../config/aiQuestionnaire";
 import {
   Dialog,
@@ -398,15 +399,7 @@ export default function QuestionView() {
     : [];
 
   const toggleOption = (val: string) => {
-    let next: string[];
-    if (val === "NOT_APPLICABLE") {
-      next = selectedMulti.includes(val) ? [] : ["NOT_APPLICABLE"];
-    } else {
-      const without = selectedMulti.filter((v) => v !== "NOT_APPLICABLE");
-      next = without.includes(val)
-        ? without.filter((v) => v !== val)
-        : [...without, val];
-    }
+    const next = toggleMultiValue(selectedMulti, val);
     const serialized = JSON.stringify(next);
     setAnswer(serialized);
     saveAnswer(serialized);
@@ -671,18 +664,7 @@ export default function QuestionView() {
                     <input
                       type="checkbox"
                       checked={coValue.includes(opt.value)}
-                      onChange={() => {
-                        let next: string[];
-                        if (opt.value === "NOT_APPLICABLE") {
-                          next = coValue.includes(opt.value) ? [] : ["NOT_APPLICABLE"];
-                        } else {
-                          const without = coValue.filter((v) => v !== "NOT_APPLICABLE");
-                          next = without.includes(opt.value)
-                            ? without.filter((v) => v !== opt.value)
-                            : [...without, opt.value];
-                        }
-                        setCoOverride(questionKey, next);
-                      }}
+                      onChange={() => setCoOverride(questionKey, toggleMultiValue(coValue, opt.value))}
                     />
                     <span>{opt.label}</span>
                     {sourceMarkers(opt.value)}

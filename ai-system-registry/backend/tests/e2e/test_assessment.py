@@ -960,6 +960,75 @@ async def test_confirm_allowed_when_multiselect_answer_is_not_applicable(
     assert r.status_code == 200, r.text
 
 
+async def _first_multiselect_key(state: dict) -> str:
+    from app.assessment_catalogue import QUESTION_TYPES
+
+    return next(
+        q["question_key"]
+        for q in state["questions"]
+        if QUESTION_TYPES.get(q["question_key"]) == "MULTISELECT"
+    )
+
+
+@pytest.mark.asyncio
+async def test_save_answer_rejects_none_of_the_above_mixed_with_options(
+    client: httpx.AsyncClient,
+):
+    """'None of the above' (NOT_APPLICABLE) is mutually exclusive with real options;
+    the server rejects a mixed array even though the UI never produces one."""
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    qkey = await _first_multiselect_key(state)
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": '["Defense","NOT_APPLICABLE"]'},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    assert "none of the above" in r.json()["detail"].lower()
+
+    # NOT_APPLICABLE alone and real options alone are still accepted.
+    for ok in ('["NOT_APPLICABLE"]', '["Defense"]'):
+        r = await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+            json={"answer": ok},
+            headers=_hdr(_OWNER),
+        )
+        assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_confirm_rejects_stored_none_of_the_above_mixed_with_options(
+    client: httpx.AsyncClient,
+):
+    """A legacy/AI-written mixed array already in the DB is not confirmable."""
+    from ai_trust_persistence.models.question_state import QuestionState
+    from ai_trust_persistence.database import SessionLocal
+    from sqlalchemy import select
+
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    qkey = await _first_multiselect_key(state)
+
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(QuestionState).where(
+                QuestionState.assessment_id == state["assessment_id"],
+                QuestionState.question_key == qkey,
+            )
+        )
+        qs = result.scalar_one()
+        qs.answer = '["Defense","NOT_APPLICABLE"]'
+        await session.commit()
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+
+
 # ── comments: soft-delete permissions ────────────────────────────────────────
 
 
