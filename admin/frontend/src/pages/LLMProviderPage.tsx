@@ -250,9 +250,6 @@ export default function LLMProviderPage() {
                   setTokenChanged(true);
                 }}
               />
-              <p className="text-xs text-muted-foreground">
-                Sent as <code>Authorization: Bearer</code>. Stored securely and never shown again.
-              </p>
             </div>
           </div>
         </div>
