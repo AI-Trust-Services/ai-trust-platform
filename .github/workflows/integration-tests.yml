@@ -5,7 +5,7 @@ name: Integration Tests
 #        PR   — "PR Deployment Test" (garden-deploy label) → ai-trust-dev / <pr-author>
 #        main — "Deployment Workflow" (push to main)       → ai-trust-prod  / ai-trust-platform
 #   2. workflow_dispatch — optional manual run / re-run against a live namespace,
-#      no redeploy. Both inputs are defaulted, so it is one click.
+#      no redeploy. namespace is required (no implicit fallback to the caller's login).
 #
 # How the PR reporting works (the `integration-tests` commit status):
 #   Results are published to ONE commit status context, `integration-tests`, which
@@ -34,7 +34,7 @@ on:
     types:
       - completed
   # Optional on-demand run: re-test an already-deployed namespace without
-  # redeploying. Both inputs have defaults, so "Run workflow" works with no edits.
+  # redeploying. namespace is required — provide the target namespace explicitly.
   workflow_dispatch:
     inputs:
       gardener_cluster:
@@ -46,8 +46,8 @@ on:
           - ai-trust-dev
           - ai-trust-prod
       namespace:
-        description: "Namespace to test (blank = ai-trust-platform on ai-trust-prod, else your username)"
-        required: false
+        description: "Namespace to test (use 'ai-trust-platform' for ai-trust-prod)"
+        required: true
         type: string
 
 permissions:
@@ -66,20 +66,11 @@ jobs:
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
 
     steps:
-      - name: Download deployment context (Deployment Workflow only)
-        if: github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Deployment Workflow'
-        uses: actions/download-artifact@v7
-        with:
-          name: deployment-context
-          path: /tmp/deployment-context
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Download PR deployment context (PR Deployment Test only)
-        if: github.event_name == 'workflow_run' && github.event.workflow_run.name == 'PR Deployment Test'
+      - name: Download deployment context
+        if: github.event_name == 'workflow_run'
         uses: actions/download-artifact@v4
         with:
-          name: pr-deployment-context
+          name: deployment-context
           path: /tmp/deployment-context
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -92,32 +83,13 @@ jobs:
             cluster="${{ inputs.gardener_cluster }}"
             cluster="${cluster:-ai-trust-dev}"
             namespace="${{ inputs.namespace }}"
-            if [[ -z "${namespace}" ]]; then
-              if [[ "${cluster}" == "ai-trust-prod" ]]; then
-                namespace="ai-trust-platform"
-              else
-                namespace="${GITHUB_ACTOR,,}"
-              fi
-            fi
             head_sha="${GITHUB_SHA}"
           else
-            WORKFLOW_NAME="${{ github.event.workflow_run.name }}"
-            if [[ "${WORKFLOW_NAME}" == "Deployment Workflow" ]]; then
-              # Read cluster/namespace/head_sha from the artifact uploaded by build-push-deploy.yml.
-              # head_sha identifies the deployed commit — use it for checkout and commit status,
-              # not workflow_run.head_sha which points to the workflow file's commit.
-              cluster=$(cat /tmp/deployment-context/cluster 2>/dev/null | tr -d '[:space:]' || echo "ai-trust-prod")
-              namespace=$(cat /tmp/deployment-context/namespace 2>/dev/null | tr -d '[:space:]' || echo "ai-trust-platform")
-              head_sha=$(cat /tmp/deployment-context/head_sha 2>/dev/null | tr -d '[:space:]' || echo "${{ github.event.workflow_run.head_sha }}")
-            else
-              # PR Deployment Test — read cluster/namespace/head_sha from the artifact uploaded
-              # by pr-deployment-test.yml. github.event.workflow_run.pull_requests[0] is empty
-              # when the triggering workflow fires on pull_request [labeled], so we can't derive
-              # the PR author from the event payload — the artifact is the only reliable source.
-              cluster=$(cat /tmp/deployment-context/cluster 2>/dev/null | tr -d '[:space:]' || echo "ai-trust-dev")
-              namespace=$(cat /tmp/deployment-context/namespace 2>/dev/null | tr -d '[:space:]' || echo "${{ github.event.workflow_run.actor.login }}")
-              head_sha=$(cat /tmp/deployment-context/head_sha 2>/dev/null | tr -d '[:space:]' || echo "${{ github.event.workflow_run.head_sha }}")
-            fi
+            # Both "PR Deployment Test" and "Deployment Workflow" upload a deployment-context
+            # artifact — always read cluster/namespace/head_sha from it.
+            cluster=$(cat /tmp/deployment-context/cluster   2>/dev/null | tr -d '[:space:]')
+            namespace=$(cat /tmp/deployment-context/namespace 2>/dev/null | tr -d '[:space:]')
+            head_sha=$(cat /tmp/deployment-context/head_sha  2>/dev/null | tr -d '[:space:]')
           fi
           namespace="${namespace,,}"
 
