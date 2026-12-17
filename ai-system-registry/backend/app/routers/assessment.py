@@ -1426,6 +1426,7 @@ async def unconfirm_question(
             )
         state.confirmed_at = None
         state.confirmed_by = None
+        state.confirmed_answer = None
         await session.commit()
         return ConfirmResponse(question_key=question_key, confirmed=False)
 
