@@ -8,17 +8,17 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import type { CustomRole, RoleInfo } from "../types";
 import { usePermissions } from "../hooks/usePermissions";
 import { ROLE_LABELS, PERMISSION_LABELS } from "../constants";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Separator } from "@/components/ui/separator";
+import { Button } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
+import { Alert, AlertDescription } from "@ai-trust/ui";
+import { Separator } from "@ai-trust/ui";
 
 const ROLE_DESCRIPTIONS: Record<string, string> = {
   platform_administrator: "Full access to all features and user management.",
   ai_engineer: "Register and manage AI systems, view monitoring and alerts.",
   business_owner: "Approve assessments and evidence, read-only access to systems.",
-  ai_compliance_officer: "Manage compliance assessments, obligations, controls and evidence.",
+  ai_compliance_officer: "Manage compliance assessments, obligations, requirements and evidence.",
   auditor: "Read-only access to systems, assessments, evidence and monitoring.",
   executive: "High-level read access to systems and monitoring dashboards.",
 };

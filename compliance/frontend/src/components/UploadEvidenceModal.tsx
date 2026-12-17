@@ -5,16 +5,16 @@ import { useToast } from "../App";
 import { EVIDENCE_TYPES, evidenceTypeLabel } from "../utils";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+} from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
+import { Textarea } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
-import ControlPicker from "./ControlPicker";
+import RequirementPicker from "./ControlPicker";
 
 interface Props {
   open: boolean;
@@ -149,7 +149,7 @@ export default function UploadEvidenceModal({ open, onClose, onSuccess }: Props)
             </div>
 
             {/* Right column: requirement picker */}
-            <ControlPicker
+            <RequirementPicker
               value={selectedRequirements}
               onChange={setSelectedRequirements}
             />

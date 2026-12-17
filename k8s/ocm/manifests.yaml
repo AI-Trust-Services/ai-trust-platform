@@ -43,8 +43,13 @@ spec:
     targetNamespace: ${NAMESPACE}
     install:
       timeout: 10m0s
+      remediation:
+        retries: 3
     upgrade:
       timeout: 10m0s
+      remediation:
+        retries: 3
+        remediateLastFailure: true
     valuesFrom:
       # ai-trust-flux-values-<namespace> holds the 6 non-sensitive URL/hostname/tag keys needed here.
       # Flux's HelmRelease valuesFrom has no cross-namespace support, so this secret
@@ -88,8 +93,8 @@ spec:
         targetPath: cogneeEval.graphImage
         # Only present once a cognee-graph has been mirrored from ai-test-lab for this
         # cluster (see mirror-cognee-graph action + bootstrap.sh). When absent, Flux
-        # falls back to the chart's committed cogneeEval.graphImage default instead of
-        # failing the HelmRelease reconcile.
+        # reconciles without setting cogneeEval.graphImage — the template skips
+        # rendering cognee-eval entirely (no fallback, no default image).
         optional: true
     values:
       image:

@@ -1,7 +1,7 @@
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+} from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
 
 interface Props {
   message: string;

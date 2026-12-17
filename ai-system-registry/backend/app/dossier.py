@@ -26,7 +26,7 @@ from ai_trust_persistence.models.assessment_dossier import (
     AssessmentDossierOutput,
 )
 from ai_trust_persistence.models.document import Document, DocumentVersion
-from app import classifier
+from app import hierarchy_solver
 from app.ids import new_id
 from app.llm.templates import load_questionnaire_text, load_template
 from app.questionnaire_pipeline import _evidence_fields
@@ -39,7 +39,7 @@ logger = get_logger(__name__)
 # and classifier use). Baked into the image under context/prompts/.
 _QUESTIONNAIRE_ID = "ai-questionnaire"
 _PREFILL_PROMPT_ID = "questionnaire_answer"
-_CLASSIFY_PROMPT_ID = "classify_questionnaire"
+_CLASSIFY_PROMPT_ID = "risk_classification/risk_role_classification"
 
 
 def _sha256(text: str) -> str:
@@ -116,14 +116,14 @@ def _build_config_snapshot() -> dict[str, Any]:
 
     ``questionnaire`` is captured verbatim (+ sha256). ``classification`` is the
     risk/role classification logic — there is no separate config *file* today (the
-    classifier is deterministic Python), so per the #366 design discussion it is a
-    **version reference**: the classifier source pinned by sha256, a "list entry"
+    hierarchy solver is deterministic Python), so per the #366 design discussion it is a
+    **version reference**: the hierarchy-solver source pinned by sha256, a "list entry"
     (not embedded content). This pins the exact label/threshold logic a run used.
     **PM-open (#366):** if a dedicated classification config file is introduced,
     capture it here the same way the questionnaire is.
     """
     content = load_questionnaire_text(_QUESTIONNAIRE_ID)
-    classifier_src = Path(classifier.__file__).read_text(encoding="utf-8")
+    hierarchy_solver_src = Path(hierarchy_solver.__file__).read_text(encoding="utf-8")
     return {
         "questionnaire": {
             "id": _QUESTIONNAIRE_ID,
@@ -131,9 +131,9 @@ def _build_config_snapshot() -> dict[str, Any]:
             "content": content,
         },
         "classification": {
-            "id": "classifier",
-            "source": "ai-system-registry/backend/app/classifier.py",
-            "sha256": _sha256(classifier_src),
+            "id": "hierarchy_solver",
+            "source": "ai-system-registry/backend/app/hierarchy_solver.py",
+            "sha256": _sha256(hierarchy_solver_src),
         },
     }
 

@@ -18,41 +18,41 @@ import { orgRoleLabel } from "../../constants/orgRoles";
 function labelToTier(labelId: string | undefined): TierKey | null {
   if (labelId === "HIGH_RISK") return "high";
   if (labelId === "PROHIBITED") return "prohibited";
-  if (labelId === "MINIMAL") return "minimal";
+  if (labelId === "MINIMAL") return "minimal_no";
   return null;
 }
 
 // Mockup wording for the three tiers the segment selector covers. Off-mockup
 // tiers (limited/GPAI/pending) fall back to TIER_META for the title.
 const TITLE_LABEL: Partial<Record<TierKey, string>> = {
-  minimal: "Minimal or no risk",
+  minimal_no: "Minimal or no risk",
   high: "High-risk",
   prohibited: "Prohibited practice",
 };
 
 // The four read-only segments, in mockup order. "Transparency obligations" is
 // spliced between "Minimal" and "High-risk".
-const SEGMENTS: { key: "minimal" | "transparency" | "high" | "prohibited"; label: string }[] = [
-  { key: "minimal", label: "Minimal or no risk" },
+const SEGMENTS: { key: "minimal_no" | "transparency" | "high" | "prohibited"; label: string }[] = [
+  { key: "minimal_no", label: "Minimal or no risk" },
   { key: "transparency", label: "Transparency Obligations" },
   { key: "high", label: "High-risk" },
   { key: "prohibited", label: "Prohibited practice" },
 ];
 
-/** Which tier segment the current tier maps onto. limited/GPAI/pending map to no
+/** Which tier segment the current tier maps onto. GPAI/pending map to no
  * active tier segment (transparency may still light up independently). */
-function activeTierSegment(tier: TierKey): "minimal" | "high" | "prohibited" | null {
+function activeTierSegment(tier: TierKey): "minimal_no" | "high" | "prohibited" | null {
   if (tier === "prohibited") return "prohibited";
   if (tier === "high") return "high";
-  if (tier === "minimal") return "minimal";
+  if (tier === "minimal_no") return "minimal_no";
   return null;
 }
 
 function title(tier: TierKey, transparency: boolean): string {
   const base = TITLE_LABEL[tier] ?? TIER_META[tier]?.label ?? tier;
   // The transparency companion is only an additional label, never the tier
-  // itself — so "limited" (transparency-only) renders just its base label.
-  return transparency && tier !== "limited"
+  // itself — so "transparency" (transparency-only) renders just its base label.
+  return transparency && tier !== "transparency"
     ? `${base} with transparency obligations`
     : base;
 }

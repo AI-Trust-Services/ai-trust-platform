@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
 import { Cpu, Plug, Power, AlertTriangle } from "lucide-react";
 import { api } from "@/api/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 import type { LLMProvider, LLMProviderHealth, LLMProviderUpdate } from "@/types";
 import { useToast } from "@/App";
@@ -250,9 +250,6 @@ export default function LLMProviderPage() {
                   setTokenChanged(true);
                 }}
               />
-              <p className="text-xs text-muted-foreground">
-                Sent as <code>Authorization: Bearer</code>. Stored securely and never shown again.
-              </p>
             </div>
           </div>
         </div>

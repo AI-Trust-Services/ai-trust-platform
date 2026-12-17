@@ -6,7 +6,7 @@ each turn. The agent grounds every answer in two tools (system-document RAG +
 EU AI Act knowledge base) and returns a structured ``{answer, sources}``.
 
 Gated ``systems:read`` — the advisor is read-only drill-down, matching the
-``/retrieve`` and ``/classify/evaluate`` surfaces, so a compliance officer
+``/retrieve`` surface, so a compliance officer
 (``systems:read`` + ``systems:approve``) can use it too.
 """
 

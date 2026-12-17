@@ -17,7 +17,7 @@ def _sys(created_at: datetime, **kwargs) -> AISystem:
     defaults = dict(
         id=f"SYS-{uuid.uuid4().hex[:8].upper()}",
         name="Test System",
-        tier="minimal",
+        tier="minimal_no",
         lifecycle="development",
         compliance=0.0,
         created_at=created_at,
@@ -42,7 +42,14 @@ async def test_recent_systems_newest_first_and_limited(client: httpx.AsyncClient
     await _add(
         _sys(_NOW - timedelta(days=3), id="SYS-OLD00001", name="Oldest"),
         _sys(_NOW - timedelta(days=1), id="SYS-MID00001", name="Middle"),
-        _sys(_NOW, id="SYS-NEW00001", name="Newest", tier="high", is_chatbot=True),
+        _sys(
+            _NOW,
+            id="SYS-NEW00001",
+            name="Newest",
+            tier="high",
+            is_chatbot=True,
+            co_issued_transparency=True,
+        ),
     )
     r = await client.get("/v1/recent-systems?limit=2")
     assert r.status_code == 200
@@ -51,6 +58,8 @@ async def test_recent_systems_newest_first_and_limited(client: httpx.AsyncClient
     assert rows[0]["name"] == "Newest"
     assert rows[0]["tier"] == "high"
     assert rows[0]["is_chatbot"] is True
+    # CO-issued transparency is exposed for the Art. 50 companion badge (#533).
+    assert rows[0]["co_issued_transparency"] is True
     assert rows[0]["created_at"] is not None
 
 

@@ -6,10 +6,6 @@ import type { APIRequestContext } from "@playwright/test";
  * intake → open (prefill) → confirm every question → finalize → submit. Used by
  * compliance-review-edit.spec.ts (issue #514) so the CO has a locked cycle to review.
  *
- * Offline-stub Thalamus (the CI/kind default) answers every question `NOT_ENOUGH_INFORMATION`,
- * a non-blank value that confirms without a change-comment — so the confirm loop needs no answer
- * edits. The system name carries `nameSuffix` so the cleanup teardown finds and deletes it.
- *
  * Returns the created system id (SYS-…).
  */
 export async function seedSubmittedAssessment(
@@ -41,13 +37,37 @@ export async function seedSubmittedAssessment(
   }
   if (questions.length === 0) throw new Error("prefill produced no questions");
 
-  // Confirm every question (gated ones are harmless extras; the submit gate ignores them).
-  // 422 = validation error (e.g. gated question), 409 = already confirmed — both safe to skip.
-  for (const q of questions) {
-    const r = await api.post(`${R}/systems/${id}/assessment/questions/${q.question_key}/confirm`);
-    if (!r.ok() && ![409, 422].includes(r.status())) {
-      throw new Error(`confirm ${q.question_key}: ${r.status()} ${await r.text()}`);
+  // Confirm every question. Stub mode returns NOT_ENOUGH_INFORMATION / CONFLICT (sentinels)
+  // which the backend now rejects on /confirm (422: "A valid answer is required before
+  // confirming"). Set a real answer first when that happens. Loop until no progress (handles
+  // appliesWhen gating — gated questions return 422 and are excluded from the submit gate).
+  const MULTISELECT_KEYS = new Set(["Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"]);
+  for (let pass = 0; pass < 10; pass++) {
+    const s = await api.get(`${R}/systems/${id}/assessment/state`);
+    if (!s.ok()) throw new Error(`state ${s.status()}: ${await s.text()}`);
+    const state = await s.json();
+    let progressed = false;
+    for (const q of (state.questions ?? []) as Array<{ question_key: string; owner_confirmed: boolean }>) {
+      if (q.owner_confirmed) continue;
+      const qk = q.question_key;
+
+      // Try confirm; if 422, set a real answer first then retry once.
+      let cr = await api.post(`${R}/systems/${id}/assessment/questions/${qk}/confirm`);
+      if (cr.status() === 422) {
+        const answer = MULTISELECT_KEYS.has(qk) ? JSON.stringify(["NOT_APPLICABLE"]) : "NO";
+        const ar = await api.post(`${R}/systems/${id}/assessment/questions/${qk}/answer`, {
+          data: { answer },
+        });
+        // 422 from /answer = gated question (locked by dependency); skip entirely.
+        if (ar.status() === 422) continue;
+        if (!ar.ok()) throw new Error(`answer ${qk}: ${ar.status()} ${await ar.text()}`);
+        cr = await api.post(`${R}/systems/${id}/assessment/questions/${qk}/confirm`);
+      }
+      if (cr.status() === 409) continue; // already confirmed
+      if (!cr.ok()) throw new Error(`confirm ${qk}: ${cr.status()} ${await cr.text()}`);
+      progressed = true;
     }
+    if (!progressed) break;
   }
 
   const finalize = await api.post(`${R}/systems/${id}/assessment/finalize`);

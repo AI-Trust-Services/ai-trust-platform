@@ -5,14 +5,14 @@ import { api } from "../api/client";
 import { useToast } from "../components/Toast";
 import { usePermissions } from "../hooks/usePermissions";
 import { fmtDateTime, fmtAge, fmtValue } from "../utils";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Card } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -36,10 +36,12 @@ const SEV_CLASS: Record<string, string> = {
 const SEV_DOT: Record<string, string> = {
   error: "#bb0000",
   warning: "#e9a922",
+  info: "var(--muted-foreground)",
 };
 const SEV_BORDER: Record<string, string> = {
   error: "#bb0000",
   warning: "#e9a922",
+  info: "var(--border)",
 };
 
 export function ActiveAlerts({ alerts, rules, onRefresh }: Props) {

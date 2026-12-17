@@ -1,4 +1,4 @@
-export type TierKey = "prohibited" | "gpai-systemic" | "gpai-standard" | "high" | "limited" | "minimal" | "pending";
+export type TierKey = "prohibited" | "gpai-systemic" | "gpai-standard" | "high" | "transparency" | "minimal_no" | "pending";
 export type LifecycleKey = "development" | "testing" | "prod_ready" | "market" | "service" | "updated" | "decommissioned";
 export type OrgRole = "pending" | "provider" | "deployer" | "both" | "importer" | "distributor" | "authorised_representative";
 export type SystemType = "application" | "model" | "component" | "service";
@@ -61,6 +61,10 @@ export interface AISystem {
   training_compute_flops: number;
   is_chatbot: boolean;
   generates_synthetic_content: boolean;
+  // CO-issued Art. 50 transparency companion to the tier (#348). The single
+  // source of truth for the transparency label — set only when a CO issues the
+  // classification, reset to false on start-new. Drives TierBadge's companion.
+  co_issued_transparency: boolean;
   subliminal_manipulation: boolean;
   exploits_vulnerability: boolean;
   social_scoring_public: boolean;
@@ -410,12 +414,6 @@ export interface ModelSystemResponse {
   role: string | null;
 }
 
-export interface PreviewResult {
-  tier: TierKey;
-  basis: string;
-  obligations: string[];
-}
-
 // ── AI-assisted registration ──────────────────────────────────────────────
 export type ChatRole = "user" | "assistant" | "system";
 
@@ -471,57 +469,6 @@ export interface ClassificationResult {
   annex_iii_area: number | null;
 }
 
-export interface AssistTurnResponse {
-  message: string;
-  extracted_fields: Record<string, unknown>;
-  next_field: string | null;
-  complete: boolean;
-  degraded: boolean;
-  inferred_flags: RationaleItem[] | null;
-  classification: ClassificationResult | null;
-}
-
-export interface AssistExtractResponse {
-  extracted_fields: Record<string, unknown>;
-  notes: string | null;
-}
-
-export interface AISystemFormData {
-  name: string;
-  version: string;
-  provider: string;
-  org_name: string;
-  org_role: OrgRole;
-  provider_country: string;
-  deployment_country: string | null;
-  system_type: SystemType;
-  autonomy_level: AutonomyLevel;
-  lifecycle: LifecycleKey;
-  description: string;
-  intended_purpose: string;
-  is_gpai: boolean;
-  training_compute_flops: number;
-  is_chatbot: boolean;
-  generates_synthetic_content: boolean;
-  subliminal_manipulation: boolean;
-  exploits_vulnerability: boolean;
-  social_scoring_public: boolean;
-  real_time_biometric_public: boolean;
-  emotion_recognition_workplace: boolean;
-  untargeted_facial_scraping: boolean;
-  predictive_policing: boolean;
-  biometric_categorisation_sensitive: boolean;
-  is_biometric_identification: boolean;
-  is_critical_infrastructure: boolean;
-  is_education_related: boolean;
-  is_employment_related: boolean;
-  is_credit_scoring: boolean;
-  is_public_service: boolean;
-  is_law_enforcement: boolean;
-  is_migration: boolean;
-  is_judicial_admin: boolean;
-}
-
 // Payload for the redesigned registration form. The owner is set server-side to
 // the creator, so it is not sent here. contributors is a roster of usernames.
 export interface RegisterSystemInput {
@@ -569,6 +516,7 @@ export interface ComplianceAssessment {
   notes: string;
   confirmed_by: string | null;
   tier: TierKey | null;
+  org_role: OrgRole | null;
   co_issued_transparency: boolean | null;
   created_at: string;
   updated_at: string;

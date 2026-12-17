@@ -352,6 +352,55 @@ def _needs_attention(
     return answer is None or (isinstance(answer, str) and not answer.strip())
 
 
+_NONE_OF_THE_ABOVE = "NOT_APPLICABLE"
+
+
+def _is_mixed_none_of_the_above(values: list) -> bool:
+    """True when a MULTISELECT value list combines ``NOT_APPLICABLE`` ("None of the
+    above") with any real option — a contradictory answer the UI never produces."""
+    real = [v for v in values if isinstance(v, str) and v.strip()]
+    return _NONE_OF_THE_ABOVE in real and any(v != _NONE_OF_THE_ABOVE for v in real)
+
+
+def _reject_mixed_none_of_the_above(values: list, question_key: str) -> None:
+    if _is_mixed_none_of_the_above(values):
+        raise HTTPException(
+            422,
+            f"{question_key}: 'None of the above' cannot be combined with other options",
+        )
+
+
+def _has_confirmable_answer(answer: str | None) -> bool:
+    """True when ``answer`` is a real, actionable answer the owner chose.
+
+    Sentinel values produced by the AI pipeline when it found no evidence
+    (``NOT_ENOUGH_INFORMATION``) or conflicting evidence (``CONFLICT``) are not
+    real answers. ``NOT_APPLICABLE`` is treated differently per question type:
+    - PREDEFINED scalar: hidden from the radio list, so it means "AI couldn't
+      determine an answer" — blocked as a sentinel.
+    - MULTISELECT array: a visible "none of the above" checkbox — allowed.
+    Covers both the PREDEFINED/DESCRIPTIVE scalar form and the MULTISELECT
+    JSON-array form."""
+    _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+    _ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+    if not answer or not answer.strip():
+        return False
+    s = answer.strip()
+    if s in _SCALAR_SENTINELS:
+        return False
+    # MULTISELECT JSON array: needs at least one trimmed, non-empty, non-sentinel entry.
+    # NOT_APPLICABLE is a valid "none of the above" selection in array context.
+    if s.startswith("["):
+        try:
+            items = [v for v in json.loads(s) if isinstance(v, str)]
+            if _is_mixed_none_of_the_above(items):
+                return False  # contradictory legacy/non-UI answer — not confirmable
+            return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
+        except (ValueError, TypeError):
+            return False  # unparseable array → no real answer
+    return True
+
+
 def _norm_answer(val: str | None) -> str:
     """Canonicalize an answer for change-detection. MULTISELECT answers are JSON
     arrays, so compare them as sets (order-insensitive) and collapse "[]"/blank
@@ -1179,6 +1228,18 @@ async def save_answer(
         if is_gated(question_key, _current_answers):
             raise HTTPException(422, "Question is locked by a dependency condition")
 
+        # "None of the above" is mutually exclusive with the real options (the UI
+        # enforces it; this guards non-UI clients, stale tabs and AI-written values).
+        if QUESTION_TYPES.get(
+            question_key
+        ) == "MULTISELECT" and body.answer.lstrip().startswith("["):
+            try:
+                _incoming = json.loads(body.answer)
+            except ValueError:
+                _incoming = []
+            if isinstance(_incoming, list):
+                _reject_mixed_none_of_the_above(_incoming, question_key)
+
         # Capture the previous stored value BEFORE overwriting, so we can detect a
         # genuine change (not just a change from the AI original).
         prev = (state.answer if state and state.answer is not None else None) or (
@@ -1275,6 +1336,8 @@ async def confirm_question(
             _read_answer(row, _answer_store(row), question_key) or ""
         )
         current = current.strip()
+        if not _has_confirmable_answer(current):
+            raise HTTPException(422, "A valid answer is required before confirming")
         changed = _changed_from_ai(state, current)
         # NOTE (binary vs multi-option): the gate only fires when the answer differs
         # from the AI original (`_changed_from_ai`). On a binary YES/NO question the
@@ -1782,6 +1845,9 @@ async def save_co_draft_answers(
         assessment = await _current_assessment(session, system_id)
         if assessment is None:
             raise HTTPException(404, "No active assessment cycle")
+
+        for _key, _vals in body.answers.items():
+            _reject_mixed_none_of_the_above(_vals, _key)
 
         # Rule C (server-derived, not client-trusted): stamp co_answer_changed_at[key]
         # when the CO's EFFECTIVE answer for a key changes AND that key was confirmed as

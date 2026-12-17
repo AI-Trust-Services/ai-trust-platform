@@ -26,22 +26,22 @@ make lint                                    # format Python in-place + ruff lin
 **Stateful workloads** (`postgres`, `clickhouse`, `minio`) use `StatefulSet` + `volumeClaimTemplates` for stable PVC identity and safe RWO volume reattach on node reschedule. **OpenFGA store ID** is a Kubernetes `Secret` (`openfga-store-id`) written by the `openfga-provision` Job; backends mount it read-only at `/config/store_id`.
 
 ### Deploy to Gardener (OCM + Flux + GitHub Actions)
-The platform is packaged as an OCM component and deployed to Gardener shoot clusters via Flux HelmRelease. Deployments are **namespace-scoped** — a cluster can host several concurrent namespaces: `ai-trust` (long-running, default on `ai-trust-main`) plus per-developer/PR namespaces derived from the GitHub username (used on `ai-trust-test`). See [k8s/README.md](k8s/README.md) for the full guide.
+The platform is packaged as an OCM component and deployed to Gardener shoot clusters via Flux HelmRelease. Deployments are **namespace-scoped** — a cluster can host several concurrent namespaces: `ai-trust-platform` (long-running, default on `ai-trust-prod`) plus per-developer/PR namespaces derived from the GitHub username (used on `ai-trust-dev`). See [k8s/README.md](k8s/README.md) for the full guide.
 ```bash
 # Trigger a build + deploy to a specific cluster/namespace from any branch:
 gh workflow run build-push-deploy.yml \
   --ref <branch> \
-  --field gardener_cluster=ai-trust-test \
+  --field gardener_cluster=ai-trust-dev \
   --field namespace=<namespace>
 
-# Check deploy status on the cluster (namespace defaults to "ai-trust" on ai-trust-main):
+# Check deploy status on the cluster (namespace defaults to "ai-trust-platform" on ai-trust-prod):
 kubectl get componentversion,resource,fluxdeployer -n ocm-system
 kubectl get helmrelease ai-trust-<namespace> -n ocm-system -o wide
 kubectl get pods -n <namespace>
 ```
 - Files: `.ocm/component-constructor.yaml` (descriptor), `k8s/ocm/manifests.yaml` (CRs, named per `${NAMESPACE}`), `k8s/env/<cluster>/.env` (`K8S_NAMESPACE` = cluster default namespace).
 - One-time setup: `k8s/gardener_init/shoot-cluster-init.sh <cluster> [--namespace=<namespace>]` — `--namespace` additionally provisions a developer/PR namespace on a shared cluster.
-- **PR deployment test** — the `garden-deploy` label deploys the PR to a namespace derived from the PR author on `ai-trust-test` (namespace must be initialized once via `shoot-cluster-init.sh ai-trust-test --namespace=<github-username>`). Details → [docs/ci-cd.md](docs/ci-cd.md).
+- **PR deployment test** — the `garden-deploy` label deploys the PR to a namespace derived from the PR author on `ai-trust-dev` (namespace must be initialized once via `shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>`). Details → [docs/ci-cd.md](docs/ci-cd.md).
 
 ### Run tests (any backend)
 ```bash
@@ -73,8 +73,8 @@ make test-int   # kind cluster, namespace ai-trust
 ### On-demand label workflows (deployed-namespace, OIDC)
 Three workflows test a **deployed** namespace through oauth2-proxy with a real Keycloak OIDC session (no kubeconfig/port-forward). None is a PR gate; each reports a commit status:
 - **`e2e-system-tests`** (`e2e-system-tests.yml`) → `tests/e2e_system/` black-box OIDC E2E. Runs after a successful deployment.
-- **`playwright-tests`** (`playwright-frontend-tests.yml`) → `tests/playwright/` browser smoke + registration flow. Runs after deployment; re-run on a PR via the `playwright-test` label. Details → [tests/playwright/README.md](tests/playwright/README.md).
-- **`langfuse-test`** (`langfuse-benchmark.yml`) → `tests/langfuse_benchmark/` scores the 339 ground-truth scenarios and pushes a Langfuse experiment run. Label-triggered on the PR author's namespace on `ai-trust-test`. Details → [tests/langfuse_benchmark/README.md](tests/langfuse_benchmark/README.md).
+- **`playwright-tests`** (`playwright-frontend-tests.yml`) → `tests/playwright/` browser smoke + registration flow. Runs after deployment. Details → [tests/playwright/README.md](tests/playwright/README.md).
+- **`langfuse-test`** (`langfuse-benchmark.yml`) → `tests/langfuse_benchmark/` scores the 339 ground-truth scenarios and pushes a Langfuse experiment run. Label-triggered on the PR author's namespace on `ai-trust-dev`. Details → [tests/langfuse_benchmark/README.md](tests/langfuse_benchmark/README.md).
 
 Full workflow semantics (status seeding, `workflow_run` triggers, enabled backends) → [docs/tests.md](docs/tests.md#ci-test-workflows).
 
@@ -85,8 +85,10 @@ Run these from the repo root before pushing to avoid CI failures:
 python3 -m ruff check .
 python3 -m ruff format --check .
 
-# TypeScript typecheck (run for each frontend you touched)
-cd <component>/frontend && npm ci && npm run typecheck
+# TypeScript typecheck — frontends are one npm workspace; install once at the repo root,
+# then typecheck any frontend by its workspace path (no per-frontend `npm ci`).
+npm ci                                   # repo root — installs + hoists all frontends
+npm -w <component>/frontend run typecheck
 ```
 All three checks run as PR gates (`.github/workflows/pr-lint.yml`, `pr-typecheck.yml`, `pr-unit-tests.yml`).
 
@@ -131,7 +133,7 @@ All traffic enters through port 8080 (oauth2-proxy). Frontend and backend ports 
 |---|---|
 | Luigi shell / entry point | http://localhost:8080 |
 | Keycloak (browser login) | http://localhost:8180 |
-| Frontends | `/registry/`, `/overview/`, `/monitoring/`, `/alerts/`, `/dta/`, `/compliance/`, `/iam/`, `/audit/`, `/admin/`, `/ai-test-bed/` under `:8080` |
+| Frontends | `/registry/`, `/overview/`, `/monitoring/`, `/alerts/`, `/dta/`, `/compliance/`, `/iam/`, `/audit/`, `/admin/` under `:8080` |
 | Backend APIs | `/api/{registry,overview,monitoring,alerts,dta,compliance,audit,admin}/v1` under `:8080` (health at `/api/*/health`, docs at `/api/registry/docs`) |
 | IAM / roles API | `/api/users/v1/iam` · current-user permissions `/api/users/v1/me/permissions` |
 | PostgreSQL | localhost:5432 / db `ai_trust` |
@@ -181,7 +183,7 @@ See [docs/architecture.md](docs/architecture.md) for repo layout, GenAI observab
 
 ## Frontend stacks
 
-All React frontends (registry, alerts, DTA, compliance, monitoring, overview, users, iam, audit, admin, ai-test-bed) share:
+All React frontends (registry, alerts, DTA, compliance, monitoring, overview, users, iam, audit, admin) share:
 - **Stack** — React 19, React Router 8, TypeScript 5.8. Use React 19 APIs (no `forwardRef`/`React.FC`, `use()` where applicable).
 - **Build** — Vite 6 (`npm run build → dist/`), multi-stage Dockerfile (`node:24-alpine` build → `nginx:alpine` serve).
 - **Base path** — `base` in `vite.config.ts` (e.g. `/registry/`) for correct asset resolution under the shell sub-path.
@@ -207,6 +209,11 @@ All backends are **FastAPI 0.115 + Python 3.12** on port 8001+:
 - **`libs/clickhouse`** — connection factory (`database.py`, reads `CLICKHOUSE_*`, fail-fast), `tables.py` (single source for table/column names), versioned SQL `migrations/` (tracked in `otel.schema_migrations`).
 - **`libs/logging`** — JSON formatter (UTC timestamp, level, logger, correlation ID, `extra={}` fields). `correlation_id_var` is a `contextvars.ContextVar` set per request in `logging_middleware`. Usage: `from ai_trust_logging import get_logger, correlation_id_var`.
 - **`libs/react-hooks`** — shared React hooks: `useBranding()` and `useTheme()`. Imported via `@ai-trust/react-hooks` path alias in each MFE's `tsconfig.json` + `vite.config.ts`.
+- **`libs/ui`** (`@ai-trust/ui`) — shared shadcn UI primitives (the ~22 `components/*`), the `cn` helper, and the single `tokens.css` (design tokens). Every MFE imports primitives from `@ai-trust/ui` and `@import "@ai-trust/ui/tokens.css"` in its `index.css`; there are **no per-MFE `components/ui/` copies** any more (issue #535). Each app keeps its own `@/lib/utils` `cn` and its top-level composites (`NoAccess`, `RequirePermission`, `Badges`, `Pagination`, `InitialsAvatar`) local. Resolved via the `@ai-trust/ui` path alias (source), same mechanism as `react-hooks`.
+
+### npm workspace (frontends + shared libs)
+The 9 frontends plus `libs/ui` / `libs/react-hooks` are one **npm workspace** — root `package.json` (`workspaces`) + a single root `package-lock.json`; there are no per-frontend lockfiles. Install once at the root (`npm ci`), which hoists deps to `/node_modules` (a single React instance; each `vite.config.ts` also sets `resolve.dedupe: ["react","react-dom"]`). Build/typecheck a frontend with `npm -w <component>/frontend run <script>`. Frontend Dockerfiles do a root-first install (preserving the repo tree under `/app` so the `@ai-trust/*` aliases resolve) and copy **every** workspace manifest before `npm ci`.
+- **Native-binary caveat (npm optional-deps bug [#4828]).** `npm install` on macOS writes only the host platform's native optional deps into the lock, so the Linux Docker/CI builds can't find them (`rollup`, `lightningcss`, `@tailwindcss/oxide`, `esbuild`). The root `package.json` pins the Linux x64+arm64 (gnu+musl) variants explicitly under `optionalDependencies` so the lock is cross-platform. **When a `vite`/`tailwindcss` bump changes the resolved `rollup`/`lightningcss`/`@tailwindcss/oxide`/`esbuild` version, bump these pins to match** (exact version, or `npm ci` fails with a binary/version mismatch).
 
 ### ClickHouse cold storage (tiered MergeTree → MinIO)
 `gen_ai_spans` and `alert_events` use two tiers: **hot** (local disk, default) and **cold** (MinIO S3, triggered by age > 7 days or hot disk > 90% full). Cold data stays queryable; no delete TTL. Swap to AWS S3 via three env vars, no code change. Storage policy in `otel-pipeline/clickhouse-config/config.d/storage.xml`.
@@ -221,7 +228,7 @@ Static HTML + `luigi-config.js` served by nginx (Luigi core from CDN). The shell
 
 ## MVP scope — disabling services without removing code
 
-**Enabled:** core governance (registry, compliance, overview, users/IAM, admin, shell + Postgres/Keycloak/OpenFGA/MinIO), RAG indexing (document-indexing, embedding-service), Audit (backend/frontend, audit-flush-worker, ClickHouse). **Disabled:** AI test-bed MFE + `testbed-seed` Job, GenAI-Observability (monitoring, alerts, decision-trace-analyzer), OTLP pipeline (otel-collector, otel-rmq-bridge, otel-clickhouse-consumer) and with them RabbitMQ. ClickHouse stays — Audit always needs it.
+**Enabled:** core governance (registry, compliance, overview, users/IAM, admin, shell + Postgres/Keycloak/OpenFGA/MinIO), RAG indexing (document-indexing, embedding-service), Audit (backend/frontend, audit-flush-worker, ClickHouse). **Disabled:** GenAI-Observability (monitoring, alerts, decision-trace-analyzer), OTLP pipeline (otel-collector, otel-rmq-bridge, otel-clickhouse-consumer) and with them RabbitMQ. ClickHouse stays — Audit always needs it.
 
 **Nothing is deleted** — a service is switched off by config across build, OCM, Helm, nginx and nav layers; grep `[MVP-off]` to find every toggle.
 
@@ -232,7 +239,7 @@ Static HTML + `luigi-config.js` served by nginx (Luigi core from CDN). The shell
 | Build (kind) | `k8s/scripts/build-and-load-images.sh` | `MVP_DISABLED` guard in `build()`; override with `--service <name>` |
 | Deploy (MFE pairs) | `values.yaml` `components[].enabled` + `templates/components.yaml` | `enabled: false` skips rendering |
 | Deploy (infra/workers) | `values.yaml` `rabbitmq`/`otel`/`policyChecker` `.enabled` | template wrapped in `{{- if .Values.<x>.enabled }}`. ClickHouse + audit-flush-worker render unconditionally |
-| Seed Jobs | `templates/jobs.yaml` | `testbed-seed` Job gated by `{{- if $testbedEnabled }}` — toggled with the `ai-test-bed` component flag |
+| Seed Jobs | `templates/jobs.yaml` | Jobs for MVP-off services are removed |
 | Proxy | `shell/nginx.conf` | `location` blocks commented out — **mandatory**: static `proxy_pass` hostnames resolve at startup; missing upstream stops the shell |
 | Nav | `shell/public/luigi-config.js` | nav node + alerts bell injection commented out |
 
@@ -250,9 +257,8 @@ When you add a new service, update all of these together — nothing enforces pa
 - Add the image as an `ociImage` resource in `.ocm/component-constructor.yaml` — must mirror the bake list exactly (missing entry ships broken; extra entry aborts deploy).
 - New/changed env var or secret → add to `.env.example`; it flows to k8s via `k8s/scripts/bootstrap.sh`'s Secret.
 - New `depends_on: condition:` → add the matching `waitForTcp`/`waitForHttp`/`waitForJob` initContainer (helpers in `_helpers.tpl`).
-- New one-shot Job → use `ai-trust.jobName` helper for `metadata.name` (appends `-r<.Release.Revision>`). Do **not** add `helm.sh/hook` annotations. A Job reusing an existing image does **not** need a new bake target, `build-and-load-images.sh` entry, or OCM resource — see `testbed-seed` Job as the reference.
+- New one-shot Job → use `ai-trust.jobName` helper for `metadata.name` (appends `-r<.Release.Revision>`). Do **not** add `helm.sh/hook` annotations. A Job reusing an existing image does **not** need a new bake target, `build-and-load-images.sh` entry, or OCM resource.
 - Renamed/moved a mounted file → update both `docker-compose.yml` `volumes:` **and** `bootstrap.sh` `--from-file`. Nothing enforces this in CI.
-- **Data-artifact images** (`cognee-eval/graph-image/`) are built only by `promote-graph.yml` — intentionally **not** in `docker-bake.hcl` `group "default"` or `build-and-load-images.sh`. See [cognee-eval/CLAUDE.md](cognee-eval/CLAUDE.md).
 
 ### Adding a new component
 1. Create `new-component/frontend/` and `new-component/backend/`.
@@ -300,10 +306,8 @@ Keycloak-backed user management plus the IAM/roles API (see "Authorization — R
 Platform administration — SMTP mail config, platform settings, branding/white-labeling, summary dashboard. Details → [admin/CLAUDE.md](admin/CLAUDE.md).
 
 ### document-indexing/ (port 8011, `/api/indexing/`) — k8s-only
-Reusable document indexing + retrieval service (chunk → embed → hybrid dense+FTS retrieval), served by `document-indexing/backend`, `document-indexing-worker`, and `embedding-service`. No frontend MFE — UI lives in `ai-test-bed/`. Details → [document-indexing/CLAUDE.md](document-indexing/CLAUDE.md).
+Reusable document indexing + retrieval service (chunk → embed → hybrid dense+FTS retrieval), served by `document-indexing/backend`, `document-indexing-worker`, and `embedding-service`. No frontend MFE. Details → [document-indexing/CLAUDE.md](document-indexing/CLAUDE.md).
 
-### ai-test-bed/ (port 8013, `/api/ai-test-bed/`) — k8s-only — **[MVP-off]**
-EU AI Act classification test harness consuming document-indexing and registry. **Disabled in the MVP** (images + `testbed-seed` Job toggled off; RAG layer stays enabled — grep `[MVP-off]`). Details → [ai-test-bed/CLAUDE.md](ai-test-bed/CLAUDE.md).
 
 ## Environment variables
 

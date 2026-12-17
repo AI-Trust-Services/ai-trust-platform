@@ -57,9 +57,14 @@ COGNEE_GRAPH_IMAGE = $(if $(COGNEE_GRAPH_TAG),$(shell \
   if [ -z "$$_result" ]; then \
     echo >&2 "WARNING: COGNEE_GRAPH_TAG is set but imagetools inspect failed (GHCR auth?)."; \
     echo >&2 "         Run: echo \$$GHCR_PULL_TOKEN | docker login ghcr.io -u <github-user> --password-stdin"; \
-    echo >&2 "         Falling back to StatefulSet (ingest mode, no frozen graph)."; \
+    echo >&2 "         cognee-eval will be disabled (no graph image available)."; \
   fi; \
   echo "$$_result"))
+
+# When COGNEE_GRAPH_IMAGE resolves to a digest-pinned ref, pass it; the template
+# renders cognee-eval. When empty (COGNEE_GRAPH_TAG unset or imagetools failed),
+# the flag is omitted and the template is skipped (graphImage unset).
+_COGNEE_HELM_ARGS = $(if $(COGNEE_GRAPH_IMAGE),--set cogneeEval.graphImage=$(COGNEE_GRAPH_IMAGE))
 
 install:
 	@if helm status $(RELEASE) -n $(NAMESPACE) >/dev/null 2>&1; then \
@@ -67,11 +72,11 @@ install:
 		kubectl delete job -n $(NAMESPACE) -l app.kubernetes.io/instance=$(RELEASE) --ignore-not-found; \
 	fi
 	helm upgrade --install $(RELEASE) $(CHART) -n $(NAMESPACE) -f $(CHART)/values-kind.yaml \
-		$(if $(COGNEE_GRAPH_IMAGE),--set cogneeEval.graphImage=$(COGNEE_GRAPH_IMAGE))
+		$(_COGNEE_HELM_ARGS)
 
 upgrade:
 	helm upgrade $(RELEASE) $(CHART) -n $(NAMESPACE) -f $(CHART)/values-kind.yaml \
-		$(if $(COGNEE_GRAPH_IMAGE),--set cogneeEval.graphImage=$(COGNEE_GRAPH_IMAGE))
+		$(_COGNEE_HELM_ARGS)
 
 # After `make build && make upgrade`, pods that weren't restarted by Helm (because
 # their rendered template didn't change) still run the old :local image. This target
@@ -117,7 +122,7 @@ test-e2e:
 		kubectl port-forward svc/postgres   5432:5432 -n $(NAMESPACE) > /tmp/ai-trust-pg-fwd.log 2>&1 & PG_PID=$$!; \
 		kubectl port-forward svc/clickhouse 8123:8123 -n $(NAMESPACE) > /tmp/ai-trust-ch-fwd.log 2>&1 & CH_PID=$$!; \
 		sleep 2; \
-		COMPONENTS="admin/backend ai-system-registry/backend ai-test-bed/backend alerts/backend audit/backend cognee-eval/backend compliance/backend decision-trace-analyzer/backend document-indexing/backend monitoring/backend overview/backend users/backend"; \
+		COMPONENTS="admin/backend ai-system-registry/backend alerts/backend audit/backend cognee-eval/backend compliance/backend decision-trace-analyzer/backend document-indexing/backend monitoring/backend overview/backend users/backend"; \
 		FAILED=""; \
 		for component in $$COMPONENTS; do \
 			echo "==> $$component"; \
