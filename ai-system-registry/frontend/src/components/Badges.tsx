@@ -1,19 +1,20 @@
-import type { TierKey, LifecycleKey } from "../types";
+import type { TierKey, LifecycleKey, OrgRole } from "../types";
 import { TIER_META, LIFECYCLE_LABELS, fmtDate } from "../utils";
-import { Badge } from "@/components/ui/badge";
+import { orgRoleLabel } from "../constants/orgRoles";
+import { Badge } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 // Identity color maps — these hues encode meaning (risk tier / lifecycle /
 // model type), so they keep their existing values rather than moving onto the
 // governed status ramp.
 const TIER_CLASSES: Record<TierKey, string> = {
-  prohibited: "bg-[#ffd5d5] text-[#8b0000]",
-  high: "bg-[#fde8d0] text-[#8b3a00]",
-  "gpai-systemic": "bg-[#f0e8ff] text-[#4108A0]",
-  "gpai-standard": "bg-[#f4edff] text-[#6C1AF4]",
-  limited: "bg-[#e8f0fb] text-[#1147E9]",
-  minimal: "bg-[#d5f5e3] text-[#1a5c35]",
-  pending: "bg-[#eaecee] text-[#556b82]",
+  prohibited:       "bg-[#ffd5d5] text-[#8b0000]",
+  high:             "bg-[#fde8d0] text-[#8b3a00]",
+  "gpai-systemic":  "bg-[#f0e8ff] text-[#4108A0]",
+  "gpai-standard":  "bg-[#f4edff] text-[#6C1AF4]",
+  transparency:     "bg-[#e8f0fb] text-[#1147E9]",
+  minimal_no:       "bg-[#d5f5e3] text-[#1a5c35]",
+  pending:          "bg-[#eaecee] text-[#556b82]",
 };
 
 const LIFECYCLE_CLASSES: Record<LifecycleKey, string> = {
@@ -29,39 +30,41 @@ const LIFECYCLE_CLASSES: Record<LifecycleKey, string> = {
 export function TierBadge({
   tier,
   workflowStatus,
-  isChatbot,
-  generatesSyntheticContent,
   transparency,
 }: {
   tier: TierKey;
   workflowStatus?: string;
-  isChatbot?: boolean;
-  generatesSyntheticContent?: boolean;
-  /** Pre-derived Art.50 companion (e.g. CO-issued transparency) — when set,
-   *  overrides the isChatbot/generatesSyntheticContent derivation. */
   transparency?: boolean;
 }) {
-  const effectiveTier = workflowStatus === "draft" ? "pending" : tier;
+  const effectiveTier = workflowStatus !== undefined && workflowStatus !== "approved" ? "pending" : tier;
   const meta = TIER_META[effectiveTier] || { label: tier };
-  // EU AI Act: Art. 50 transparency stacks on top of a high-risk classification —
-  // the only tier pair that co-applies. The classifier waterfall only records the
-  // high tier, so derive the companion flag from the row's Art. 50 triggers.
-  const alsoTransparency =
-    transparency !== undefined
-      ? transparency
-      : effectiveTier === "high" && (isChatbot || generatesSyntheticContent);
+  const alsoTransparency = transparency === true;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      <Badge className={cn("rounded-full font-medium", TIER_CLASSES[effectiveTier] ?? TIER_CLASSES.minimal)}>
+    <span className="inline-flex flex-col items-start gap-1">
+      <Badge className={cn("whitespace-nowrap rounded-full font-medium", TIER_CLASSES[effectiveTier] ?? TIER_CLASSES.minimal_no)}>
         {meta.label}
       </Badge>
       {alsoTransparency && (
-        <Badge className={cn("rounded-full font-medium", TIER_CLASSES.limited)}>
-          {TIER_META.limited.label}
+        <Badge className={cn("whitespace-nowrap rounded-full font-medium", TIER_CLASSES.transparency)}>
+          {TIER_META.transparency.label}
         </Badge>
       )}
     </span>
   );
+}
+
+// EU AI Act organisation-role badge. Renders the role it is GIVEN — any
+// pending-masking (e.g. "hold until approved" on the systems list) is the
+// caller's decision, passed in as the resolved role. The detail-page
+// assessment table deliberately shows the *preliminary* role for submitted
+// cycles, so it must not be masked here (#529).
+export function RoleBadge({ role }: { role: OrgRole | string | null | undefined }) {
+  const effective = role || "pending";
+  const cls =
+    effective === "provider" ? "bg-[#e8f0fb] text-[#1147E9]"
+    : effective === "deployer" ? "bg-[#d5f5e3] text-[#1a5c35]"
+    : "bg-[#eaecee] text-[#556b82]";
+  return <Badge className={cn("rounded-full font-medium", cls)}>{orgRoleLabel(effective)}</Badge>;
 }
 
 export function LifecycleBadge({ lc }: { lc: LifecycleKey }) {

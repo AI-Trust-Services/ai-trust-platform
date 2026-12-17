@@ -14,6 +14,7 @@ import AssessmentStartPage from "./views/assessment/AssessmentStartPage";
 import QuestionView from "./views/assessment/QuestionView";
 import AssessmentSubmitPage from "./views/assessment/AssessmentSubmitPage";
 import CoIssueView from "./views/assessment/CoIssueView";
+import HierarchySolverTester from "./views/HierarchySolverTester";
 
 const SYSTEM_PERMS = ["systems:read", "systems:write"];
 
@@ -59,7 +60,13 @@ const router = createHashRouter([
         children: [
           { index: true, element: <AssessmentStartPage /> },
           { path: "q/:questionKey", element: <QuestionView /> },
+          // Read-only "issued classification" view for an approved cycle (#481).
+          { path: "issue", element: <CoIssueView /> },
         ],
+      },
+      {
+        path: "systems/:id/hierarchy-test",
+        element: <RequirePermission anyOf={SYSTEM_PERMS}><HierarchySolverTester /></RequirePermission>,
       },
       {
         path: "models",

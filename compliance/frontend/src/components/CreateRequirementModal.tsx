@@ -2,18 +2,18 @@ import { useState, useEffect } from "react";
 import { Loader2 } from "lucide-react";
 import { api } from "../api/client";
 import { useToast } from "../App";
-import { CONTROL_CATEGORIES, humanize } from "../utils";
+import { REQUIREMENT_CATEGORIES, humanize } from "../utils";
 import type { AISystem, Obligation } from "../types";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+} from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
+import { Textarea } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 
 interface Props {
   open: boolean;
@@ -109,7 +109,7 @@ export default function CreateRequirementModal({ open, onClose, onSuccess }: Pro
             <Select value={form.category} onValueChange={setVal("category")}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {CONTROL_CATEGORIES.map((c) => <SelectItem key={c} value={c}>{humanize(c)}</SelectItem>)}
+                {REQUIREMENT_CATEGORIES.map((c) => <SelectItem key={c} value={c}>{humanize(c)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

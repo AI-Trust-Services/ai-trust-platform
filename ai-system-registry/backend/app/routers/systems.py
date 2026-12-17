@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import httpx
-from ai_trust_authorization import check_permission, require_permission
+from ai_trust_authorization import (
+    check_permission,
+    get_current_user,
+    require_permission,
+)
 from ai_trust_authorization.constants import (
     SYSTEMS_APPROVE,
     SYSTEMS_READ,
@@ -17,7 +22,6 @@ from ai_trust_persistence.models.ai_system import AISystem
 from ai_trust_persistence.models.ai_system_model_card import AISystemModelCard
 from ai_trust_persistence.models.model_card import ModelCard
 from app import minio_client
-from app.classifier import CLASSIFIER_INPUTS, classify
 from app.routers.workflow import _active_sub_assignment, _get_steps
 from app.schemas import (
     VALID_LIFECYCLES,
@@ -25,7 +29,6 @@ from app.schemas import (
     AISystemResponse,
     AISystemUpdate,
     DownloadUrlResponse,
-    IntakeResponse,
     QuestionnaireAnswersPatch,
     RegistrationDocument,
     SystemModelLinkBody,
@@ -33,7 +36,8 @@ from app.schemas import (
 )
 from app.workflow_utils import section_owner
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from sqlalchemy import delete, select
+from sqlalchemy import cast, delete, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 router = APIRouter(tags=["systems"])
@@ -83,7 +87,9 @@ async def _assert_valid_contributors(usernames: list[str]) -> None:
 _IMMUTABLE_FIELDS = frozenset({"tier", "basis", "annex_iii_area"})
 
 # Fields backed by NOT NULL columns — an explicit null in an update is a 422, not a 500.
-_REQUIRED_FIELDS = frozenset({"name", "lifecycle", "org_role"})
+_REQUIRED_FIELDS = frozenset(
+    {"name", "lifecycle", "org_role", "description", "intended_purpose"}
+)
 
 # Supporting documents accepted for full-manual registration (extension allowlist).
 _ALLOWED_DOC_EXTENSIONS = frozenset(
@@ -138,16 +144,40 @@ async def _assert_can_edit_section(
     dependencies=[Depends(require_permission(SYSTEMS_READ))],
 )
 async def list_systems(
+    request: Request,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> list[AISystemResponse]:
+    current_user = get_current_user(request)
+    # CO (systems:approve) and read-only roles (no systems:write) see everything.
+    # Business Owners and AI Engineers (write but not approve) see only systems
+    # where they are the owner or an explicit contributor.
+    is_co, has_write = await asyncio.gather(
+        check_permission(current_user, SYSTEMS_APPROVE),
+        check_permission(current_user, SYSTEMS_WRITE),
+    )
+    scope_to_contributor = has_write and not is_co
+
     async with SessionLocal() as session:
-        result = await session.execute(
+        q = (
             select(AISystem)
-            .order_by(AISystem.created_at.desc())
+            # id is a secondary sort key so offset pagination is stable: a batch
+            # import inserts many rows in one transaction sharing the same
+            # created_at (func.now()), and without a tiebreaker Postgres may order
+            # successive LIMIT/OFFSET pages differently — dropping or duplicating
+            # rows across pages.
+            .order_by(AISystem.created_at.desc(), AISystem.id.desc())
             .limit(limit)
             .offset(offset)
         )
+        if scope_to_contributor:
+            q = q.where(
+                or_(
+                    AISystem.business_owners == current_user,
+                    AISystem.contributors.contains(cast([current_user], JSONB)),
+                )
+            )
+        result = await session.execute(q)
         return [AISystemResponse.model_validate(r) for r in result.scalars().all()]
 
 
@@ -180,7 +210,7 @@ async def update_system(
     if immutable_attempted:
         raise HTTPException(
             422,
-            f"Fields are immutable (use /reclassify): {sorted(immutable_attempted)}",
+            f"Fields are immutable: {sorted(immutable_attempted)}",
         )
 
     # These map to NOT NULL columns. With exclude_unset an explicit null is "set",
@@ -204,44 +234,12 @@ async def update_system(
         if not row:
             raise HTTPException(404, f"System {system_id} not found")
 
-        flag_updates = CLASSIFIER_INPUTS & updates.keys()
-        # The technical section (manual_questionnaire flag checkboxes) is editable in
-        # technical_pending, and while an info request has reopened the technical section.
-        technical_reopened = (
-            row.workflow_status == "info_requested"
-            and row.info_requested_section == "technical"
-        )
-        technical_section_edit = bool(flag_updates) and (
-            row.workflow_status == "technical_pending" or technical_reopened
-        )
-
-        if technical_section_edit:
-            # Manual-questionnaire mode: the technical section is a checkbox form. Who may
-            # fill it is governed by the section edit-lock (owner, or the active
-            # sub-assignee) — this supersedes the plain workflow-level assignee guard.
-            await _assert_can_edit_section(session, row, "technical", current_user)
-        elif row.assignee_username and current_user != row.assignee_username:
+        if row.assignee_username and current_user != row.assignee_username:
             raise HTTPException(403, "Only the assigned user may update this system")
-
-        if (
-            flag_updates
-            and row.workflow_status not in ("draft", "rejected", "technical_pending")
-            and not technical_reopened
-        ):
-            raise HTTPException(
-                422,
-                "Risk flags can only be changed while the system is in draft, rejected, or technical_pending state",
-            )
 
         for field, value in updates.items():
             setattr(row, field, value)
-        row.updated_at = datetime.now(timezone.utc)
-
-        if flag_updates:
-            classification = classify(row)
-            row.tier = classification.tier
-            row.basis = classification.basis
-            row.annex_iii_area = classification.annex_iii_area
+        row.updated_at = datetime.now(UTC)
 
         await session.commit()
         await session.refresh(row)
@@ -290,58 +288,6 @@ async def delete_system(system_id: str, request: Request) -> dict:
         await session.commit()
     logger.info("system.deleted", extra={"system_id": system_id, "system_name": name})
     return {"status": "deleted", "id": system_id, "name": name}
-
-
-@router.post(
-    "/systems/{system_id}/reclassify",
-    response_model=IntakeResponse,
-    dependencies=[Depends(require_permission(SYSTEMS_WRITE))],
-)
-async def reclassify_system(system_id: str, request: Request) -> IntakeResponse:
-    current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
-    async with SessionLocal() as session:
-        result = await session.execute(select(AISystem).where(AISystem.id == system_id))
-        row = result.scalar_one_or_none()
-        if not row:
-            raise HTTPException(404, f"System {system_id} not found")
-
-        old_tier = row.tier
-        classification = classify(row)
-
-        row.tier = classification.tier
-        row.basis = classification.basis
-        row.annex_iii_area = classification.annex_iii_area
-        row.updated_at = datetime.now(timezone.utc)
-
-        log_audit_event(
-            session,
-            actor=current_user,
-            action="system.reclassified",
-            resource_type="ai_system",
-            resource_id=system_id,
-            ai_system_id=system_id,
-            ai_system_name=row.name,
-            changes={"tier": {"before": old_tier, "after": classification.tier}}
-            if old_tier != classification.tier
-            else None,
-        )
-        await session.commit()
-        await session.refresh(row)
-
-    logger.info(
-        "system.reclassified",
-        extra={
-            "system_id": system_id,
-            "old_tier": old_tier,
-            "new_tier": classification.tier,
-            "basis": classification.basis,
-        },
-    )
-
-    return IntakeResponse(
-        system=AISystemResponse.model_validate(row),
-        classification=classification,
-    )
 
 
 @router.get(
@@ -496,7 +442,7 @@ async def patch_questionnaire_answers(
         else:
             answers.update(body.answers)
         row.questionnaire_answers = answers
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = datetime.now(UTC)
         await session.commit()
         await session.refresh(row)
 
@@ -569,11 +515,11 @@ async def upload_registration_document(
                 RegistrationDocument(
                     filename=filename,
                     minio_key=key,
-                    uploaded_at=datetime.now(timezone.utc),
+                    uploaded_at=datetime.now(UTC),
                 ).model_dump(mode="json")
             )
             row.registration_documents = docs
-            row.updated_at = datetime.now(timezone.utc)
+            row.updated_at = datetime.now(UTC)
             await session.commit()
             await session.refresh(row)
         except Exception:

@@ -21,19 +21,19 @@ fails a build (see [Test Code Coverage](#test-code-coverage)).
 
 ## Development loop
 
-One change goes round the loop: develop → PR checks → deploy to `ai-trust-test` → live tests →
-merge → deploy to `ai-trust-main` → live tests → next change. A red step sends the change back to
+One change goes round the loop: develop → PR checks → deploy to `ai-trust-dev` → live tests →
+merge → deploy to `ai-trust-prod` → live tests → next change. A red step sends the change back to
 **Develop**.
 
 ```mermaid
 flowchart LR
     DEV(["① Local<br/>development: lint · typecheck · unit · e2e · integration · E2E"])
     PR["② PR checks<br/>lint · typecheck · unit · e2e"]
-    DT["③ Deploy PR<br/><b>ai-trust-test</b><br/>PR namespace"]
-    LT["④ Live tests on ai-trust-test<br/>integration · E2E"]
+    DT["③ Deploy PR<br/><b>ai-trust-dev</b><br/>PR namespace"]
+    LT["④ Live tests on ai-trust-dev<br/>integration · E2E"]
     MG{{"⑤ Merge to main"}}
-    DM["⑥ Deploy main<br/><b>ai-trust-main</b><br/>namespace ai-trust"]
-    LM["⑦ Live tests on ai-trust-main<br/>integration · E2E"]
+    DM["⑥ Deploy main<br/><b>ai-trust-prod</b><br/>namespace ai-trust"]
+    LM["⑦ Live tests on ai-trust-prod<br/>integration · E2E"]
 
     DEV ==> PR ==> DT ==> LT ==> MG ==> DM ==> LM
     LM -- "next change" --> DEV
@@ -191,8 +191,8 @@ in [`tests/playwright/`](../tests/playwright/) and drives a **real browser** bla
 **How it runs.** Locally against kind (`APP_URL=http://localhost:8080`) or any deployed namespace;
 in CI automatically after every successful deployment
 ([`.github/workflows/playwright-frontend-tests.yml`](../.github/workflows/playwright-frontend-tests.yml)):
-after `PR Deployment Test` (the PR author's `ai-trust-test` namespace, `garden-deploy` label) and after
-`Deployment Workflow` on main (`ai-trust-main`), or on demand via **Run workflow** (`workflow_dispatch`). The result is
+after `PR Deployment Test` (the PR author's `ai-trust-dev` namespace, `garden-deploy` label) and after
+`Deployment Workflow` on main (`ai-trust-prod`), or on demand via **Run workflow** (`workflow_dispatch`). The result is
 published as the `playwright-tests` commit status. The HTML report and `test-results/` (traces, **failure screenshots**, videos) are
 uploaded as CI artifacts. **Not a PR gate** (same model as `integration-tests` / `e2e-system-tests`).
 
@@ -237,7 +237,7 @@ expose no `data-testid`.
   environment-sensitive (fonts/rendering) and a common cross-runner flake source. Revisit once the
   interaction baseline is stable and a canonical rendering environment is pinned.
 - Additional browsers (firefox/webkit), the deep self-assessment / classification flows, and the
-  MVP-off MFEs (ai-test-bed, monitoring, alerts, dta).
+  MVP-off MFEs (monitoring, alerts, dta).
 
 ---
 
@@ -320,9 +320,8 @@ Two workflows run automatically after a successful deployment, exactly like `int
 (`workflow_run` after `PR Deployment Test` / `Deployment Workflow`, plus `workflow_dispatch`; result
 reported as a commit status — `e2e-system-tests` / `playwright-tests` — seeded pending by the deploy
 workflows). Both authenticate through oauth2-proxy with a real Keycloak OIDC session — no kubeconfig
-or port-forward (contrast `tests/integration/`). Neither is a PR gate. Playwright can also be
-(re-)run on a PR via the `playwright-test` label (runs the branch's copy of the workflow). The third
-(`langfuse-test`) is label-triggered against the PR author's deployed namespace on `ai-trust-test`.
+or port-forward (contrast `tests/integration/`). Neither is a PR gate. The third
+(`langfuse-test`) is label-triggered against the PR author's deployed namespace on `ai-trust-dev`.
 - **`e2e-system-tests`** → `.github/workflows/e2e-system-tests.yml` runs `tests/e2e_system/` (black-box OIDC
   E2E: auth, registration, self-assessment, classification) against the deployed namespace.
 - **`playwright-tests`** → `.github/workflows/playwright-frontend-tests.yml` runs `tests/playwright/`
@@ -335,6 +334,6 @@ or port-forward (contrast `tests/integration/`). Neither is a PR gate. Playwrigh
 - **`langfuse-test`** → `.github/workflows/langfuse-benchmark.yml` runs
   `tests/langfuse_benchmark/benchmark.py`: batch-imports the 339 ground-truth scenarios via
   `POST /api/registry/v1/intake/batch` (needs `ENABLE_BATCH_IMPORT=true`, set in
-  `k8s/env/ai-trust-test/.env`), classifies each through `/classify/evaluate`, and pushes a scored
+  `k8s/env/ai-trust-dev/.env`), scores each scenario, and pushes a scored
   dataset + experiment run to Langfuse (`LANGFUSE_*` repo secrets). Details →
   [tests/langfuse_benchmark/README.md](../tests/langfuse_benchmark/README.md).

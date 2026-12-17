@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_trust_persistence.database import engine
+from ai_trust_persistence.models import AISystem, Assessment, AuditEvent, Obligation
 from tests.e2e.conftest import (
+    _test_engine,
     create_assessment,
-    create_requirement,
     create_obligation,
+    create_requirement,
     create_system,
 )
-
 
 # ---------------------------------------------------------------------------
 # Health
@@ -132,7 +136,7 @@ async def test_create_assessment_tier_without_obligations_yields_none(
 ):
     # The cluster catalogue only defines obligations for EU high/limited tiers.
     # A minimal-tier system yields zero obligations — a valid state (logged as a warning).
-    system = await create_system(tier="minimal")
+    system = await create_system(tier="minimal_no")
     ass = await create_assessment(client, system["id"])
     obs = (await client.get(f"/v1/obligations?assessment_id={ass['id']}")).json()
     assert len(obs) == 0
@@ -143,9 +147,9 @@ async def test_create_assessment_obligation_failure_rolls_back_assessment(
 ):
     # If obligation generation raises inside the transaction, the assessment row must
     # also be rolled back — no orphaned assessments with zero obligations from errors.
-    from unittest.mock import patch, AsyncMock
+    from unittest.mock import AsyncMock, patch
 
-    system = await create_system(tier="minimal")
+    system = await create_system(tier="minimal_no")
 
     try:
         with patch(
@@ -247,6 +251,33 @@ async def test_get_assessment_returns_detail(client: httpx.AsyncClient):
 async def test_get_assessment_404_on_missing(client: httpx.AsyncClient):
     r = await client.get("/v1/assessments/ASS-NOTFOUND")
     assert r.status_code == 404
+
+
+async def test_get_assessment_exposes_co_issued_snapshot(client: httpx.AsyncClient):
+    """AssessmentResponse surfaces the per-cycle classification snapshot.
+
+    tier / org_role / co_issued_transparency are frozen onto the Assessment row
+    when the CO issues (written by the registry's single-page flow). Exposing them
+    lets the registry's assessment table show a superseded cycle's own frozen
+    values instead of the live system row (#529). Compliance has no endpoint that
+    writes the snapshot, so seed it directly.
+    """
+    system = await create_system()
+    ass = await create_assessment(client, system["id"])
+    # Freshly created cycle has no snapshot yet — fields present but null.
+    assert ass["org_role"] is None
+    assert ass["tier"] is None
+    async with AsyncSession(_test_engine) as session:
+        await session.execute(
+            update(Assessment)
+            .where(Assessment.id == ass["id"])
+            .values(org_role="deployer", tier="high", co_issued_transparency=True)
+        )
+        await session.commit()
+    body = (await client.get(f"/v1/assessments/{ass['id']}")).json()
+    assert body["org_role"] == "deployer"
+    assert body["tier"] == "high"
+    assert body["co_issued_transparency"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -407,6 +438,22 @@ async def test_generate_obligations_deployer_high_count(client: httpx.AsyncClien
     assert len(obs) == 10  # deployer high-risk has 10 obligation clusters
 
 
+async def test_generate_obligations_pending_role_coerces_to_provider(
+    client: httpx.AsyncClient,
+):
+    # #436: a system whose org_role is still the "pending" intake default (never
+    # resolved by an assessment — e.g. reclassified straight to high) must still
+    # generate its governance chain. generate_obligations_in_session coerces
+    # "pending" to the conservative provider default so obligation generation
+    # never silently no-ops, matching the full provider cluster count.
+    system = await create_system(tier="high", org_role="pending")
+    ass = await create_assessment(client, system["id"])
+    obs = (await client.get(f"/v1/obligations?assessment_id={ass['id']}")).json()
+    assert len(obs) == 15  # same as provider — coerced, not dropped
+    reqs = (await client.get(f"/v1/requirements?assessment_id={ass['id']}")).json()
+    assert len(reqs) > 0  # requirements coerce too
+
+
 async def test_generate_obligations_importer_yields_none(client: httpx.AsyncClient):
     # Only provider/deployer are supported for EU High/Limited — importer gets none.
     system = await create_system(tier="high", org_role="importer")
@@ -435,9 +482,6 @@ async def test_generated_obligations_carry_cluster_id(
 ):
     # cluster_id is internal (not exposed in the API) but must be persisted so
     # carry-forward and control generation key off it.
-    from sqlalchemy import select
-    from ai_trust_persistence.models import Obligation
-
     system = await create_system(tier="high")
     ass = await create_assessment(client, system["id"])
     rows = (
@@ -457,7 +501,7 @@ async def test_generated_obligations_carry_cluster_id(
 async def test_generate_obligations_minimal_tier(client: httpx.AsyncClient):
     # The cluster catalogue defines obligations only for EU high/limited tiers, so a
     # minimal-tier system yields none.
-    system = await create_system(tier="minimal")
+    system = await create_system(tier="minimal_no")
     ass = await create_assessment(client, system["id"])
     obs = (await client.get(f"/v1/obligations?assessment_id={ass['id']}")).json()
     assert len(obs) == 0
@@ -584,7 +628,7 @@ async def test_approve_updates_system_compliance(client: httpx.AsyncClient):
     from sqlalchemy import select
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    system = await create_system(tier="minimal")
+    system = await create_system(tier="minimal_no")
     ass = await create_assessment(client, system["id"])
     await client.post(f"/v1/assessments/{ass['id']}/generate-obligations")
     await client.post(f"/v1/assessments/{ass['id']}/submit")
@@ -630,7 +674,7 @@ async def test_generated_requirements_linked_to_obligations(client: httpx.AsyncC
     system = await create_system(tier="high")
     ass = await create_assessment(client, system["id"])
     obs = (await client.get(f"/v1/obligations?assessment_id={ass['id']}")).json()
-    art9 = [o for o in obs if o["cluster_id"] == "P-RM"][0]
+    art9 = next(o for o in obs if o["cluster_id"] == "P-RM")
     linked = (await client.get(f"/v1/requirements?obligation_id={art9['id']}")).json()
     assert len(linked) == 7  # P-RM cluster -> 7 Requirements
 
@@ -641,7 +685,7 @@ async def test_high_tier_requirement_ref_is_requirement_id(client: httpx.AsyncCl
     system = await create_system(tier="high")
     ass = await create_assessment(client, system["id"])
     obs = (await client.get(f"/v1/obligations?assessment_id={ass['id']}")).json()
-    art9 = [o for o in obs if o["cluster_id"] == "P-RM"][0]
+    art9 = next(o for o in obs if o["cluster_id"] == "P-RM")
     linked = (await client.get(f"/v1/requirements?obligation_id={art9['id']}")).json()
     refs = {c["requirement_ref"] for c in linked}
     assert "P-RM-01" in refs
@@ -659,7 +703,7 @@ async def test_generated_requirements_flip_obligations_in_progress(
 
 
 async def test_generated_requirements_start_open(client: httpx.AsyncClient):
-    system = await create_system(tier="minimal")
+    system = await create_system(tier="minimal_no")
     await create_assessment(client, system["id"])
     requirements = (
         await client.get(f"/v1/requirements?ai_system_id={system['id']}")
@@ -680,7 +724,7 @@ async def test_prohibited_tier_generates_no_requirements(client: httpx.AsyncClie
 
 async def test_unknown_tier_generates_no_requirements(client: httpx.AsyncClient):
     # A tier with no obligation clusters -> no requirements, assessment still created.
-    system = await create_system(tier="minimal")
+    system = await create_system(tier="minimal_no")
     await create_assessment(client, system["id"])
     requirements = (
         await client.get(f"/v1/requirements?ai_system_id={system['id']}")
@@ -708,7 +752,7 @@ async def test_generate_requirements_creates_for_obligations_without_requirement
     client: httpx.AsyncClient,
 ):
     # Manually create an obligation (no requirements), then generate.
-    system = await create_system(tier="minimal")
+    system = await create_system(tier="minimal_no")
     ass = await create_assessment(client, system["id"])
     # Manual obligation keyed to the P-REG cluster, which carries a "Risk = All"
     # requirement (P-REG-02) that generates regardless of tier. A minimal-tier
@@ -725,7 +769,7 @@ async def test_generate_requirements_creates_for_obligations_without_requirement
 async def test_generate_requirements_approved_assessment_returns_409(
     client: httpx.AsyncClient,
 ):
-    system = await create_system(tier="minimal")
+    system = await create_system(tier="minimal_no")
     ass = await create_assessment(client, system["id"])
     await client.post(f"/v1/assessments/{ass['id']}/submit")
     await client.post(f"/v1/assessments/{ass['id']}/approve")
@@ -736,7 +780,7 @@ async def test_generate_requirements_approved_assessment_returns_409(
 async def test_generate_requirements_no_obligations_returns_422(
     client: httpx.AsyncClient,
 ):
-    system = await create_system(tier="minimal")  # yields zero obligations
+    system = await create_system(tier="minimal_no")  # yields zero obligations
     ass = await create_assessment(client, system["id"])
     r = await client.post(f"/v1/assessments/{ass['id']}/generate-requirements")
     assert r.status_code == 422
@@ -781,12 +825,6 @@ async def test_requirement_owner_carried_forward_from_prior(client: httpx.AsyncC
 
 async def _set_system_tier(system_id: str, tier: str) -> None:
     """Directly set a system's tier (simulates risk classification completing)."""
-    from sqlalchemy import update
-    from sqlalchemy.ext.asyncio import AsyncSession
-
-    from ai_trust_persistence.models import AISystem
-    from tests.e2e.conftest import _test_engine
-
     async with AsyncSession(_test_engine) as session:
         await session.execute(
             update(AISystem).where(AISystem.id == system_id).values(tier=tier)
@@ -841,3 +879,77 @@ async def test_advance_from_classification_is_idempotent_after_reopen(
     req2 = (await client.get(f"/v1/requirements?ai_system_id={system['id']}")).json()
     assert len(obs2) == len(obs1)
     assert len(req2) == len(req1)
+
+
+# ---------------------------------------------------------------------------
+# Audit events
+# ---------------------------------------------------------------------------
+
+
+async def _get_audit_events(assessment_id: str) -> list[dict]:
+    async with AsyncSession(_test_engine) as session:
+        rows = (
+            (
+                await session.execute(
+                    select(AuditEvent).where(AuditEvent.resource_id == assessment_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return [
+            {
+                "action": r.action,
+                "actor": r.actor_username,
+                "ai_system_id": r.ai_system_id,
+            }
+            for r in rows
+        ]
+
+
+async def test_create_assessment_pending_tier_emits_audit_event(
+    client: httpx.AsyncClient,
+):
+    system = await create_system(tier="pending")
+    ass = await create_assessment(client, system["id"])
+    assert ass["status"] == "questionnaire_pending"
+
+    events = await _get_audit_events(ass["id"])
+    assert any(
+        e["action"] == "assessment.created" and e["ai_system_id"] == system["id"]
+        for e in events
+    )
+
+
+async def test_advance_from_classification_emits_audit_event(client: httpx.AsyncClient):
+    system = await create_system(tier="pending")
+    ass = await create_assessment(client, system["id"])
+    await _set_system_tier(system["id"], "high")
+
+    r = await client.post(f"/v1/assessments/{ass['id']}/advance-from-classification")
+    assert r.status_code == 200, r.text
+
+    events = await _get_audit_events(ass["id"])
+    assert any(
+        e["action"] == "assessment.sent_for_review"
+        and e["ai_system_id"] == system["id"]
+        for e in events
+    )
+
+
+async def test_reopen_assessment_emits_assessment_rejected_audit_event(
+    client: httpx.AsyncClient,
+):
+    system = await create_system(tier="pending")
+    ass = await create_assessment(client, system["id"])
+    await _set_system_tier(system["id"], "high")
+
+    await client.post(f"/v1/assessments/{ass['id']}/advance-from-classification")
+    r = await client.post(f"/v1/assessments/{ass['id']}/reopen")
+    assert r.status_code == 200, r.text
+
+    events = await _get_audit_events(ass["id"])
+    assert any(
+        e["action"] == "assessment.rejected" and e["ai_system_id"] == system["id"]
+        for e in events
+    )

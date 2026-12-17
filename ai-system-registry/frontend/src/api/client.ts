@@ -1,12 +1,12 @@
 import type {
   AISystem, ModelCard, ModelCardCreate, ModelCardPatch, Metric,
   Source, Dataset, MetricCreate, SourceCreate, DatasetCreate,
-  DatasetPatch, ModelSystemResponse, AISystemFormData, PermissionsResponse,
-  UserSummary, ChatMessage, AssistTurnResponse, AssistExtractResponse, ClassificationResult,
+  DatasetPatch, ModelSystemResponse, PermissionsResponse,
+  UserSummary, ChatMessage,
   RegisterSystemInput, IndexedDocument, AssessmentRow,
   ComplianceAssessment, AuditEventListResponse,
   AssessmentState, QuestionState, QuestionComment,
-  AdvisorAnswer,
+  AdvisorAnswer, AssessmentFile, ResolveResponse, LabelOverrides,
 } from "../types"
 
 const API_BASE = import.meta.env.VITE_REGISTRY_API_BASE;
@@ -34,7 +34,7 @@ export const api = {
   // derive the Systems-table assessment state. Uses VITE_COMPLIANCE_API_BASE.
   getAllAssessments: () =>
     request<AssessmentRow[]>("/assessments?limit=500", {}, COMPLIANCE_API_BASE),
-  updateSystem: (id: string, data: Partial<AISystemFormData & RegisterSystemInput>) =>
+  updateSystem: (id: string, data: Partial<RegisterSystemInput>) =>
     request<AISystem>(`/systems/${id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -46,56 +46,6 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     }).then((r) => r.system),
-  // ── System ↔ Model links (dead code, rework deferred) ────────────────────
-  // ponytail: these endpoints exist but no UI calls them yet; rework together
-  // with the System↔Model link UI pass.
-  getSystemModels: (systemId: string) =>
-    request<Array<ModelCard & { role: string | null }>>(`/systems/${systemId}/models`),
-  addSystemModel: (systemId: string, modelCardId: string, role?: string) =>
-    request<ModelCard & { role: string | null }>(`/systems/${systemId}/models`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model_card_id: modelCardId, role }),
-    }),
-  removeSystemModel: (systemId: string, modelCardId: string) =>
-    request<null>(`/systems/${systemId}/models/${modelCardId}`, { method: "DELETE" }),
-
-  // AI-assisted registration — one stateless turn (frontend resends transcript + fields).
-  assistTurn: (transcript: ChatMessage[], fields: Record<string, unknown>) =>
-    request<AssistTurnResponse>("/intake/assist/turn", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ transcript, fields }),
-    }),
-
-  // AI-assisted registration — extract fields from an uploaded document/image.
-  assistExtract: (file: File) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    return request<AssistExtractResponse>("/intake/assist/extract", { method: "POST", body: fd });
-  },
-
-  // Register with AI-collected fields + inferred flags + rationale; returns the classified system.
-  intakeAssisted: (data: Record<string, unknown>) =>
-    request<{ system: AISystem; classification: ClassificationResult }>("/intake", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    }),
-  // Engineer AI-assisted registration — one stateless turn, fetches owner fields from DB via system_id.
-  engineerAssistTurn: (systemId: string, transcript: ChatMessage[], fields: Record<string, unknown>) =>
-    request<AssistTurnResponse>(`/intake/assist/engineer/${encodeURIComponent(systemId)}/turn`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ transcript, fields }),
-    }),
-
-  // Engineer AI-assisted registration — extract technical fields from an uploaded document/image.
-  engineerAssistExtract: (systemId: string, file: File) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    return request<AssistExtractResponse>(`/intake/assist/engineer/${encodeURIComponent(systemId)}/extract`, { method: "POST", body: fd });
-  },
 
   // Merge field confirmation state — only the keys sent are merged, never replaced wholesale.
   patchFieldConfirmations: (systemId: string, confirmations: Record<string, boolean>) =>
@@ -196,7 +146,14 @@ export const api = {
   // Compliance Officer end view (#348).
   issueClassification: (
     systemId: string,
-    data: { tier: string; transparency: boolean; note?: string; confirmed: boolean },
+    data: {
+      tier: string;
+      transparency: boolean;
+      note?: string;
+      confirmed: boolean;
+      org_role?: string;
+      co_answers?: Record<string, string[]>;
+    },
   ) =>
     request<AssessmentState>(`/systems/${encodeURIComponent(systemId)}/assessment/issue`, {
       method: "POST",
@@ -209,6 +166,23 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ note }),
     }),
+  // #481/#498 — autosave the CO's in-review answer overrides + confirm progress
+  // (non-destructive; never touches the owner's submitted answers). Only valid while
+  // the cycle is locked.
+  saveCoAnswers: (
+    systemId: string,
+    answers: Record<string, string[]>,
+    confirmedKeys: string[] = [],
+  ) =>
+    request<AssessmentState>(`/systems/${encodeURIComponent(systemId)}/assessment/co-answers`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ answers, confirmed_keys: confirmedKeys }),
+    }),
+  getAssessmentFiles: (systemId: string, assessmentId: string) =>
+    request<AssessmentFile[]>(
+      `/systems/${encodeURIComponent(systemId)}/assessment/files?assessment_id=${encodeURIComponent(assessmentId)}`,
+    ),
 
   // ── Model Cards ────────────────────────────────────────────────────────────
   getModels: () => request<ModelCard[]>("/model-cards?limit=200"),
@@ -295,20 +269,6 @@ export const api = {
       seen.add(u.username);
       return true;
     });
-  },
-
-  // Questionnaire chatbot — stateful, system must exist in DB.
-  questionnaireTurn: (systemId: string, section: "business" | "technical", transcript: ChatMessage[], fields: Record<string, unknown>) =>
-    request<AssistTurnResponse>(`/intake/assist/questionnaire/${encodeURIComponent(systemId)}/turn`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ section, transcript, fields }),
-    }),
-
-  questionnaireExtract: (systemId: string, section: "business" | "technical", file: File) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    return request<AssistExtractResponse>(`/intake/assist/questionnaire/${encodeURIComponent(systemId)}/extract?section=${section}`, { method: "POST", body: fd });
   },
 
   // Full-manual supporting documents.
@@ -437,6 +397,33 @@ export const api = {
         (versionId ? `?version_id=${encodeURIComponent(versionId)}` : ""),
       {},
       INDEXING_API_BASE,
+    ),
+
+  // ── Hierarchy Solver tester ────────────────────────────────────────────────
+  runQuestionnaire: (systemId: string) =>
+    request<{ run_key: string; presigned_url: string; result: unknown }>(
+      `/systems/${encodeURIComponent(systemId)}/questionnaire-llm-run`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+    ),
+
+  runClassification: (systemId: string, questionnaireRunKey: string) =>
+    request<{ run_key: string; presigned_url: string; result: unknown }>(
+      `/systems/${encodeURIComponent(systemId)}/classification-llm-run`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ questionnaire_run_key: questionnaireRunKey }),
+      },
+    ),
+
+  resolveClassification: (systemId: string, overrides: LabelOverrides) =>
+    request<ResolveResponse>(
+      `/systems/${encodeURIComponent(systemId)}/classification/resolve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(overrides),
+      },
     ),
 };
 

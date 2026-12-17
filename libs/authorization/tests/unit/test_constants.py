@@ -1,22 +1,22 @@
 from ai_trust_authorization.constants import (
-    ALL_PERMISSIONS,
-    RELATION_BY_PERMISSION,
-    ROLE_PERMISSIONS,
-    ALERTS_READ,
     ALERTS_HANDLE,
     ALERTS_MANAGE_RULES,
+    ALERTS_READ,
+    ALL_PERMISSIONS,
+    ASSESSMENTS_APPROVE,
     ASSESSMENTS_READ,
     ASSESSMENTS_WRITE,
-    ASSESSMENTS_APPROVE,
     AUDIT_READ,
+    EVIDENCE_APPROVE,
     EVIDENCE_READ,
     EVIDENCE_WRITE,
-    EVIDENCE_APPROVE,
     IAM_MANAGE,
     MONITORING_READ,
+    RELATION_BY_PERMISSION,
+    ROLE_PERMISSIONS,
+    SYSTEMS_APPROVE,
     SYSTEMS_READ,
     SYSTEMS_WRITE,
-    SYSTEMS_APPROVE,
 )
 
 
@@ -90,6 +90,7 @@ def test_business_owner_permissions():
         EVIDENCE_WRITE,
         EVIDENCE_APPROVE,
         ALERTS_READ,
+        AUDIT_READ,
     }
 
 
@@ -110,6 +111,7 @@ def test_executive_permissions():
         ASSESSMENTS_READ,
         MONITORING_READ,
         ALERTS_READ,
+        AUDIT_READ,
     }
 
 

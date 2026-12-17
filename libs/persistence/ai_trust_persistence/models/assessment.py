@@ -14,7 +14,7 @@ class Assessment(Base):
 
     Assessments are the entry point into the governance lifecycle: they
     auto-generate obligations (from the system's risk tier), which are satisfied
-    by controls and demonstrated by evidence. Multiple assessments may exist per
+    by requirements and demonstrated by evidence. Multiple assessments may exist per
     (ai_system_id, framework_id); the most recent by created_at is the current
     one. Once approved, an assessment is immutable (see routers/assessments.py).
     """
@@ -56,6 +56,31 @@ class Assessment(Base):
     generates_synthetic_content: Mapped[bool | None] = mapped_column(nullable=True)
     assessment_sources: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     classification_rationale: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
+    # #481 — Compliance-Officer draft answer overrides for THIS cycle (map
+    # {question_key: [values]}). Non-destructive: the owner's submitted answers stay
+    # in question_states.answer; these are the CO's in-review adjustments, persisted
+    # server-side so they survive leaving and returning to the review (like the
+    # owner's autosaved answers). Applied at /issue, recorded in the co_issued dossier.
+    co_draft_answers: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
+    # #481 — the CO's covering comment recorded at /issue, snapshotted per cycle so a
+    # read-only "issued classification" view can show it (it also lives in the
+    # workflow audit trail + co_issued dossier).
+    co_issued_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # #498 — the question_keys the Compliance Officer has explicitly confirmed during
+    # review of THIS (locked) cycle. The CO must confirm every non-gated question
+    # before issuing — the issue gate mirrors the owner's submit gate. Persisted so
+    # the CO's confirm progress survives leaving/returning the review (like
+    # co_draft_answers); empty/NULL for the owner/contributor flow.
+    co_confirmed_keys: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+
+    # Rule C (CO flow): map {question_key: iso8601} stamped SERVER-SIDE when the CO
+    # changes a previously-confirmed answer (derived by diffing the persisted draft +
+    # confirmations — NOT trusted from the client). /issue requires a CO comment recorded
+    # at/after this instant. Cleared on reject alongside the other CO review state.
+    co_answer_changed_at: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     # Tracks whether the AI prefill pipeline is running in the background.
     # "pending" = pipeline running; null = done (or not started); "failed" = errored.

@@ -145,14 +145,14 @@ export function ReviewQueueTable({ rows, userMap }: ReviewQueueTableProps) {
                   key={`${row.system_id}:${row.assignment_id}`}
                   className="border-b border-border last:border-b-0 hover:bg-muted/30"
                 >
-                  <td className="max-w-[260px] px-4 py-3">
+                  <td className="px-4 py-3">
                     <button
                       type="button"
                       onClick={() => openSystem(row)}
-                      className="flex flex-col items-start text-left"
+                      className="flex w-full max-w-[260px] flex-col items-start text-left"
                     >
                       <span
-                        className="truncate font-medium text-foreground underline underline-offset-2"
+                        className="block w-full truncate font-medium text-foreground underline underline-offset-2"
                         title={row.system_name}
                       >
                         {row.system_name}
@@ -179,10 +179,7 @@ export function ReviewQueueTable({ rows, userMap }: ReviewQueueTableProps) {
                       <TierBadge
                         tier={row.tier as TierKey}
                         workflowStatus={row.workflow_status ?? undefined}
-                        isChatbot={!!row.is_chatbot}
-                        generatesSyntheticContent={
-                          !!row.generates_synthetic_content
-                        }
+                        transparency={!!row.co_issued_transparency}
                       />
                     ) : (
                       <span className="text-xs text-muted-foreground">—</span>

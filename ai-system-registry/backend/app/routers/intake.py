@@ -13,14 +13,18 @@ from ai_trust_persistence.audit import log_audit_event
 from ai_trust_persistence.models.ai_system import AISystem
 from ai_trust_persistence.models.system_workflow_step import SystemWorkflowStep
 from app import email_sender
-from app.classifier import ClassificationResult
 from app.ids import new_id
 from app.routers.systems import (
     _assert_valid_contributors,
     _blocked_contributor_usernames,
 )
 from app.schemas import AISystemCreate, AISystemResponse, IntakeResponse
-from app.schemas.ai_system import AISystemImport, ImportFailure, ImportResult
+from app.schemas.ai_system import (
+    AISystemImport,
+    ClassificationResult,
+    ImportFailure,
+    ImportResult,
+)
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -75,7 +79,7 @@ async def intake_system(
         annex_iii_area=None,
         compliance=0.0,
         workflow_status="draft",
-        org_role=body.org_role or "provider",
+        org_role=body.org_role or "pending",
         registration_mode="ai",
     )
 
@@ -227,6 +231,19 @@ if BATCH_IMPORT_ENABLED:
                         index=i,
                         name=rec.name,
                         error="tier is pending; supply a classified tier to import as approved",
+                    )
+                )
+                continue
+            # Same invariant for org_role: "pending" is a valid VALID_ROLES member
+            # (so Pydantic no longer rejects it), but an approved row must carry a
+            # concrete role. The issue-time pending→provider coercion never runs for
+            # batch imports, so reject here rather than store an approved+pending row.
+            if target_status == "approved" and rec.org_role == "pending":
+                failed.append(
+                    ImportFailure(
+                        index=i,
+                        name=rec.name,
+                        error="org_role is pending; supply a resolved org_role to import as approved",
                     )
                 )
                 continue

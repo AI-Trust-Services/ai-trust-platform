@@ -219,7 +219,7 @@ def _answer_errors(
     * PREDEFINED has exactly one item; no duplicate values
     * NOT_ENOUGH_INFORMATION / CONFLICT are the only item and carry a null
       answerStrength; every other value carries HIGH/MEDIUM/LOW
-    * NOT_APPLICABLE is exclusive and never LOW
+    * NOT_APPLICABLE is exclusive; LOW is permitted (applicability via weak prerequisites)
     * with ``options``: values are configured options or one of the three outcomes
     """
     errors: list[str] = []
@@ -254,10 +254,6 @@ def _answer_errors(
                 errors.append(
                     f"{path}: value {value!r} needs answerStrength HIGH, MEDIUM or LOW (null is only for "
                     f"{_NOT_ENOUGH_INFORMATION}/{_CONFLICT})"
-                )
-            if value == _NOT_APPLICABLE and strength == "LOW":
-                errors.append(
-                    f"{path}: {_NOT_APPLICABLE} must not have answerStrength LOW"
                 )
 
     if _NOT_APPLICABLE in values and any(v != _NOT_APPLICABLE for v in values):

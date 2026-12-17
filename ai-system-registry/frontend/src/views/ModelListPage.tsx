@@ -4,13 +4,13 @@ import { RefreshCw, Loader2 } from "lucide-react";
 import { api } from "../api/client";
 import { useToast, useModalControls } from "../App";
 import type { ModelCard, ModelCardCreate } from "../types";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { Input } from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
 
 // ── Create dialog ────────────────────────────────────────────────────────────
 

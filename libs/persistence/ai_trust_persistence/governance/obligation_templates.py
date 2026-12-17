@@ -22,7 +22,7 @@ from ai_trust_persistence.governance.requirement_templates import requirements_f
 # --- EU AI Act: High / Limited obligation clusters ---------------------------
 # Display metadata only. article_ref is the primary article shown for the cluster;
 # whether a cluster is applicable to a (tier, org_role) is decided by whether its
-# controls survive the filter, not by any field here. Titles are the cluster names
+# requirements survive the filter, not by any field here. Titles are the cluster names
 # from the "Obligation" column of the AI Act Requirements catalogue verbatim; for
 # the clusters the catalogue leaves unnamed, a concise title is derived from the
 # cluster's theme. Clusters carry no description of their own — the catalogue
@@ -196,37 +196,63 @@ _EU_CLUSTERS = [
 ]
 
 
+_TRANSPARENCY_CLUSTERS = frozenset({"P-LIM", "D-LIM"})
+
+
 def obligations_for(
-    framework_id: str, tier: str, org_role: str = "provider"
+    framework_id: str,
+    tier: str,
+    org_role: str = "provider",
+    *,
+    transparency: bool = False,
 ) -> list[dict]:
     """Return the obligation template list for a framework + risk tier + org_role.
 
     For the EU AI Act at High/Limited tiers, obligation clusters are emitted only
-    when at least one of their controls survives the (tier, org_role) filter — so
+    when at least one of their requirements survives the (tier, org_role) filter — so
     provider systems get the provider set, deployer systems get the deployer set,
     a "both" system gets the union of the two, and unsupported roles
     (importer/distributor) get an empty list.
 
+    When `transparency=True` (Art. 50 applies — CO issued transparency obligations,
+    or the system is a chatbot / generates synthetic content), the P-LIM / D-LIM
+    clusters are added regardless of tier (except prohibited, where transparency
+    cannot apply). This is orthogonal to the high/limited tier gate.
+
     Returns an empty list when no obligations apply. Callers treat an empty result
     as "no obligations to generate".
     """
-    if framework_id == "FRM-EU-AI-ACT":
-        if tier in ("high", "limited"):
-            result: list[dict] = []
-            for c in _EU_CLUSTERS:
-                if org_role == "both":
-                    if c["role"] not in ("provider", "deployer"):
-                        continue
-                elif c["role"] != org_role:
+    include_transparency = (
+        framework_id == "FRM-EU-AI-ACT" and transparency and tier != "prohibited"
+    )
+    if framework_id == "FRM-EU-AI-ACT" and (
+        tier in ("high", "transparency") or include_transparency
+    ):
+        result: list[dict] = []
+        for c in _EU_CLUSTERS:
+            if org_role == "both":
+                if c["role"] not in ("provider", "deployer"):
                     continue
-                if requirements_for(c["cluster_id"], tier, org_role):
-                    result.append(
-                        {
-                            "cluster_id": c["cluster_id"],
-                            "title": c["title"],
-                            "article_ref": c["article_ref"],
-                        }
-                    )
-            return result
+            elif c["role"] != org_role:
+                continue
+            is_lim = c["cluster_id"] in _TRANSPARENCY_CLUSTERS
+            # Transparency clusters: include only when transparency flag is set.
+            # Non-transparency clusters: include only for high/limited tiers.
+            if is_lim and not include_transparency:
+                continue
+            if not is_lim and tier not in ("high", "transparency"):
+                continue
+            # Probe with the effective tier for this cluster: LIM clusters need
+            # "transparency" to pass _tier_allows even when the assessed tier is "minimal_no".
+            probe_tier = "transparency" if is_lim else tier
+            if requirements_for(c["cluster_id"], probe_tier, org_role):
+                result.append(
+                    {
+                        "cluster_id": c["cluster_id"],
+                        "title": c["title"],
+                        "article_ref": c["article_ref"],
+                    }
+                )
+        return result
 
     return []

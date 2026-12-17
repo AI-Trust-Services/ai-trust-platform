@@ -2,15 +2,15 @@ import { Filter, CircleAlert, RotateCcw } from "lucide-react";
 import { type TraceFilters } from "../api/traces";
 import { TimeframePicker } from "./TimeframePicker";
 import { TraceIdSearch } from "./TraceIdSearch";
-import { Button } from "@/components/ui/button";
-import { Toggle } from "@/components/ui/toggle";
+import { Button } from "@ai-trust/ui";
+import { Toggle } from "@ai-trust/ui";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 
 interface Props {
   filters: TraceFilters;

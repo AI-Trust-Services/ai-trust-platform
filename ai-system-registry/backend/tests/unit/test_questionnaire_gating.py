@@ -11,14 +11,12 @@ Tests cover:
 import json
 
 import pytest
-
 from app.questionnaire_gating import (
     QUESTIONS_WITH_GATE,
     evaluate_applies_when,
     get_all_gated_question_ids,
     is_gated,
 )
-
 
 # ---------------------------------------------------------------------------
 # evaluate_applies_when
@@ -61,7 +59,11 @@ class TestEvaluateAppliesWhen:
     def test_in_match(self):
         node = {
             "all": [
-                {"questionId": "Q1", "operator": "IN", "values": ["YES", "PARTIALLY"]}
+                {
+                    "questionId": "Q1",
+                    "operator": "IN",
+                    "values": ["YES", "NOT_APPLICABLE"],
+                }
             ]
         }
         assert evaluate_applies_when(node, {"Q1": "YES"})
@@ -69,7 +71,11 @@ class TestEvaluateAppliesWhen:
     def test_in_no_match(self):
         node = {
             "all": [
-                {"questionId": "Q1", "operator": "IN", "values": ["YES", "PARTIALLY"]}
+                {
+                    "questionId": "Q1",
+                    "operator": "IN",
+                    "values": ["YES", "NOT_APPLICABLE"],
+                }
             ]
         }
         assert not evaluate_applies_when(node, {"Q1": "NO"})
@@ -200,7 +206,7 @@ class TestIsGated:
 
     def test_high_risk_32_gated_when_high_risk_31_gated(self):
         # High_Risk_32 requires High_Risk_31 == NO.
-        # High_Risk_31 requires any of High_Risk_3..30 to be YES or PARTIALLY.
+        # High_Risk_31 requires any of High_Risk_3..30 to be YES or NOT_APPLICABLE.
         # If High_Risk_2 has no answer, High_Risk_3..30 are all gated, so High_Risk_31
         # is also gated, so High_Risk_32's dependency (High_Risk_31) is treated as
         # None — condition fails → High_Risk_32 is gated.

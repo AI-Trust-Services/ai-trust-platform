@@ -3,29 +3,27 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from sqlalchemy import text
-
 from ai_trust_logging import correlation_id_var, get_logger
-from ai_trust_tenancy import install_tenant_middleware
 from ai_trust_persistence import SessionLocal
+from ai_trust_tenancy import install_tenant_middleware
 from app import minio_client
 from app.routers import (
     advisor,
     assessment,
     classification,
-    classify,
     external,
+    hierarchy_solver,
     intake,
-    intake_assist,
     me,
     model_cards,
     questionnaire,
     systems,
     workflow,
 )
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 logger = get_logger(__name__)
 
@@ -75,7 +73,7 @@ async def logging_middleware(request: Request, call_next) -> Response:
     start = time.perf_counter()
     try:
         response = await call_next(request)
-    except Exception as exc:
+    except Exception:
         logger.exception(
             "request.failed",
             extra={
@@ -83,7 +81,7 @@ async def logging_middleware(request: Request, call_next) -> Response:
                 "path": request.url.path,
             },
         )
-        raise exc
+        raise
 
     duration_ms = round((time.perf_counter() - start) * 1000, 2)
     status = response.status_code
@@ -105,16 +103,15 @@ async def logging_middleware(request: Request, call_next) -> Response:
 
 
 app.include_router(intake.router, prefix="/v1")
-app.include_router(intake_assist.router, prefix="/v1")
 app.include_router(systems.router, prefix="/v1")
 app.include_router(model_cards.router, prefix="/v1")
 app.include_router(workflow.router, prefix="/v1")
 app.include_router(assessment.router, prefix="/v1")
-app.include_router(classify.router, prefix="/v1")
 app.include_router(me.router, prefix="/v1")
 app.include_router(external.router, prefix="/v1")
 app.include_router(questionnaire.router, prefix="/v1")
 app.include_router(classification.router, prefix="/v1")
+app.include_router(hierarchy_solver.router, prefix="/v1")
 app.include_router(advisor.router, prefix="/v1")
 
 

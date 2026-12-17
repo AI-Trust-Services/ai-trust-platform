@@ -34,3 +34,13 @@ export const ENGINEER = {
   storageState: `${STORAGE_DIR}/engineer.json`,
   usernameFor: (suffix: string) => `e2e-pw-engineer-${suffix}`,
 } as const;
+
+// Compliance Officer — the reviewer. Holds systems:approve, so it is the only role
+// that can edit a submitted (locked) assessment. Used by compliance-review-edit.spec.ts
+// (issue #514) to assert the CO-only "Review / Edit" entry on the Assessment tab.
+export const COMPLIANCE_OFFICER = {
+  key: "compliance",
+  role: "ai_compliance_officer",
+  storageState: `${STORAGE_DIR}/compliance.json`,
+  usernameFor: (suffix: string) => `e2e-pw-compliance-${suffix}`,
+} as const;

@@ -48,6 +48,7 @@ async def get_recent_systems(limit: int = Query(default=5, ge=1, le=20)) -> list
             "workflow_status": r.workflow_status,
             "is_chatbot": bool(r.is_chatbot),
             "generates_synthetic_content": bool(r.generates_synthetic_content),
+            "co_issued_transparency": bool(r.co_issued_transparency),
             "created_at": r.created_at.isoformat() if r.created_at else None,
         }
         for r in rows
@@ -330,7 +331,7 @@ async def get_compliance_stats(
             )
         ).scalar_one()
 
-        # Obligations with no approved evidence via linked controls — NOT EXISTS subquery
+        # Obligations with no approved evidence via linked requirements — NOT EXISTS subquery
         missing_count = (
             await session.execute(
                 select(func.count())
@@ -405,8 +406,8 @@ async def get_compliance_stats(
 
         # Risk heat map — GROUP BY tier x compliance bucket, max 20 rows
         tier_x = case(
-            (AISystem.tier == "minimal", 1),
-            (AISystem.tier == "limited", 2),
+            (AISystem.tier == "minimal_no", 1),
+            (AISystem.tier == "transparency", 2),
             (AISystem.tier == "gpai-standard", 2),
             (AISystem.tier == "high", 3),
             (AISystem.tier == "gpai-systemic", 3),

@@ -135,6 +135,15 @@ async def create_assessment(
                 status="questionnaire_pending",
             )
             session.add(row)
+            log_audit_event(
+                session,
+                actor=current_user,
+                action="assessment.created",
+                resource_type="assessment",
+                resource_id=row.id,
+                ai_system_id=body.ai_system_id,
+                ai_system_name=system.name,
+            )
             await session.commit()
             await session.refresh(row)
             logger.info(
@@ -205,7 +214,9 @@ async def create_assessment(
     response_model=AssessmentResponse,
     dependencies=[Depends(require_permission(SYSTEMS_WRITE))],
 )
-async def advance_from_classification(assessment_id: str) -> AssessmentResponse:
+async def advance_from_classification(
+    assessment_id: str, request: Request
+) -> AssessmentResponse:
     """Called after risk classification sets the system tier.
 
     Generates obligations + requirements for the now-known tier, then advances
@@ -230,7 +241,7 @@ async def advance_from_classification(assessment_id: str) -> AssessmentResponse:
                 422, "System tier is still pending — complete risk classification first"
             )
 
-        # Idempotent: only generate obligations/controls on the first advance. A
+        # Idempotent: only generate obligations/requirements on the first advance. A
         # bounce-back (CO reject / request-info) reopens the assessment and re-runs
         # this endpoint on resubmit — regenerating here would duplicate every row.
         existing = (
@@ -258,6 +269,20 @@ async def advance_from_classification(assessment_id: str) -> AssessmentResponse:
         # diverge on failure.
         system.workflow_status = "pending_review"
 
+        current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
+        log_audit_event(
+            session,
+            actor=current_user,
+            action="assessment.sent_for_review",
+            resource_type="assessment",
+            resource_id=assessment_id,
+            ai_system_id=row.ai_system_id,
+            ai_system_name=system.name,
+            changes={
+                "status": {"before": "questionnaire_pending", "after": "pending_review"}
+            },
+        )
+
         await session.commit()
         await session.refresh(row)
 
@@ -277,14 +302,14 @@ async def advance_from_classification(assessment_id: str) -> AssessmentResponse:
     response_model=AssessmentResponse,
     dependencies=[Depends(require_permission(ASSESSMENTS_WRITE))],
 )
-async def reopen_assessment(assessment_id: str) -> AssessmentResponse:
+async def reopen_assessment(assessment_id: str, request: Request) -> AssessmentResponse:
     """Revert a pending_review assessment back to questionnaire_pending.
 
     Called by the compliance officer's reject / request-info actions (via the
     frontend, after the registry workflow is already bounced back to a *_pending
     state). The row-click gate opens the editable questionnaire only for
     questionnaire_pending assessments, so this reopens the section for the owner
-    to edit. Obligations/controls are left intact — advance-from-classification is
+    to edit. Obligations/requirements are left intact — advance-from-classification is
     idempotent, so the eventual resubmit reuses them rather than duplicating.
 
     Gated on ASSESSMENTS_WRITE (which the compliance officer holds) — SYSTEMS_WRITE
@@ -304,6 +329,26 @@ async def reopen_assessment(assessment_id: str) -> AssessmentResponse:
 
         row.status = "questionnaire_pending"
         row.updated_at = datetime.now(timezone.utc)
+
+        system = (
+            await session.execute(
+                select(AISystem).where(AISystem.id == row.ai_system_id)
+            )
+        ).scalar_one_or_none()
+
+        current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
+        log_audit_event(
+            session,
+            actor=current_user,
+            action="assessment.rejected",
+            resource_type="assessment",
+            resource_id=assessment_id,
+            ai_system_id=row.ai_system_id,
+            ai_system_name=system.name if system else "",
+            changes={
+                "status": {"before": "pending_review", "after": "questionnaire_pending"}
+            },
+        )
 
         await session.commit()
         await session.refresh(row)

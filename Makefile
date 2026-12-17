@@ -1,6 +1,4 @@
 CLUSTER_NAME := ai-trust
-THALAMUS_HOST := api.thalamus.eu-de-1.cloud.sap
-THALAMUS_IP   := $(shell dig +short $(THALAMUS_HOST) 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$$' | tail -1)
 # Fixed for the local kind cluster. These targets are kind-only — a remote Gardener
 # namespace is never passed in here (CI calls scripts/ directly with its own namespace).
 NAMESPACE := ai-trust
@@ -35,16 +33,6 @@ cluster:
 		kind create cluster --name $(CLUSTER_NAME) --config k8s/kind-config.yaml; \
 	fi
 	kind export kubeconfig --name $(CLUSTER_NAME)
-	@echo "==> patching CoreDNS: static host entry for Thalamus"
-	@echo "    Docker Desktop on macOS routes DNS through an internal gateway that cannot"
-	@echo "    resolve external hostnames. A static hosts entry bypasses DNS entirely for"
-	@echo "    this one hostname."
-	@[ -n "$(THALAMUS_IP)" ] || { echo "ERROR: cannot resolve $(THALAMUS_HOST)"; exit 1; }
-	@echo "    Resolved $(THALAMUS_HOST) => $(THALAMUS_IP)"
-	kubectl patch configmap coredns -n kube-system --type merge -p \
-		'{"data":{"Corefile":".:53 {\n    errors\n    health {\n       lameduck 5s\n    }\n    ready\n    hosts {\n      $(THALAMUS_IP) $(THALAMUS_HOST)\n      fallthrough\n    }\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\n       pods insecure\n       fallthrough in-addr.arpa ip6.arpa\n       ttl 30\n    }\n    prometheus :9153\n    forward . /etc/resolv.conf {\n       max_concurrent 1000\n    }\n    cache 30 {\n       disable success cluster.local\n       disable denial cluster.local\n    }\n    loop\n    reload\n    loadbalance\n}\n"}}'
-	kubectl rollout restart deployment/coredns -n kube-system
-	kubectl rollout status deployment/coredns -n kube-system --timeout=60s
 
 delete-cluster:
 	kind delete cluster --name $(CLUSTER_NAME)
@@ -69,9 +57,14 @@ COGNEE_GRAPH_IMAGE = $(if $(COGNEE_GRAPH_TAG),$(shell \
   if [ -z "$$_result" ]; then \
     echo >&2 "WARNING: COGNEE_GRAPH_TAG is set but imagetools inspect failed (GHCR auth?)."; \
     echo >&2 "         Run: echo \$$GHCR_PULL_TOKEN | docker login ghcr.io -u <github-user> --password-stdin"; \
-    echo >&2 "         Falling back to StatefulSet (ingest mode, no frozen graph)."; \
+    echo >&2 "         cognee-eval will be disabled (no graph image available)."; \
   fi; \
   echo "$$_result"))
+
+# When COGNEE_GRAPH_IMAGE resolves to a digest-pinned ref, pass it; the template
+# renders cognee-eval. When empty (COGNEE_GRAPH_TAG unset or imagetools failed),
+# the flag is omitted and the template is skipped (graphImage unset).
+_COGNEE_HELM_ARGS = $(if $(COGNEE_GRAPH_IMAGE),--set cogneeEval.graphImage=$(COGNEE_GRAPH_IMAGE))
 
 install:
 	@if helm status $(RELEASE) -n $(NAMESPACE) >/dev/null 2>&1; then \
@@ -79,11 +72,11 @@ install:
 		kubectl delete job -n $(NAMESPACE) -l app.kubernetes.io/instance=$(RELEASE) --ignore-not-found; \
 	fi
 	helm upgrade --install $(RELEASE) $(CHART) -n $(NAMESPACE) -f $(CHART)/values-kind.yaml \
-		$(if $(COGNEE_GRAPH_IMAGE),--set cogneeEval.graphImage=$(COGNEE_GRAPH_IMAGE))
+		$(_COGNEE_HELM_ARGS)
 
 upgrade:
 	helm upgrade $(RELEASE) $(CHART) -n $(NAMESPACE) -f $(CHART)/values-kind.yaml \
-		$(if $(COGNEE_GRAPH_IMAGE),--set cogneeEval.graphImage=$(COGNEE_GRAPH_IMAGE))
+		$(_COGNEE_HELM_ARGS)
 
 # After `make build && make upgrade`, pods that weren't restarted by Helm (because
 # their rendered template didn't change) still run the old :local image. This target
@@ -129,7 +122,7 @@ test-e2e:
 		kubectl port-forward svc/postgres   5432:5432 -n $(NAMESPACE) > /tmp/ai-trust-pg-fwd.log 2>&1 & PG_PID=$$!; \
 		kubectl port-forward svc/clickhouse 8123:8123 -n $(NAMESPACE) > /tmp/ai-trust-ch-fwd.log 2>&1 & CH_PID=$$!; \
 		sleep 2; \
-		COMPONENTS="admin/backend ai-system-registry/backend ai-test-bed/backend alerts/backend audit/backend cognee-eval/backend compliance/backend decision-trace-analyzer/backend document-indexing/backend monitoring/backend overview/backend users/backend"; \
+		COMPONENTS="admin/backend ai-system-registry/backend alerts/backend audit/backend cognee-eval/backend compliance/backend decision-trace-analyzer/backend document-indexing/backend monitoring/backend overview/backend users/backend"; \
 		FAILED=""; \
 		for component in $$COMPONENTS; do \
 			echo "==> $$component"; \

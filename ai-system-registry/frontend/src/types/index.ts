@@ -1,6 +1,6 @@
-export type TierKey = "prohibited" | "gpai-systemic" | "gpai-standard" | "high" | "limited" | "minimal" | "pending";
+export type TierKey = "prohibited" | "gpai-systemic" | "gpai-standard" | "high" | "transparency" | "minimal_no" | "pending";
 export type LifecycleKey = "development" | "testing" | "prod_ready" | "market" | "service" | "updated" | "decommissioned";
-export type OrgRole = "provider" | "deployer" | "both" | "importer" | "distributor" | "authorised_representative";
+export type OrgRole = "pending" | "provider" | "deployer" | "both" | "importer" | "distributor" | "authorised_representative";
 export type SystemType = "application" | "model" | "component" | "service";
 export type AutonomyLevel = "decision_support" | "human_in_the_loop" | "human_on_the_loop" | "fully_automated";
 export type WorkflowStatus = "draft" | "business_pending" | "technical_pending" | "pending_review" | "info_requested" | "approved" | "rejected" | "returned";
@@ -61,6 +61,10 @@ export interface AISystem {
   training_compute_flops: number;
   is_chatbot: boolean;
   generates_synthetic_content: boolean;
+  // CO-issued Art. 50 transparency companion to the tier (#348). The single
+  // source of truth for the transparency label — set only when a CO issues the
+  // classification, reset to false on start-new. Drives TierBadge's companion.
+  co_issued_transparency: boolean;
   subliminal_manipulation: boolean;
   exploits_vulnerability: boolean;
   social_scoring_public: boolean;
@@ -115,9 +119,19 @@ export interface QuestionState {
     quote?: string | null;
   }>;
   ai_explanation: string | null;
+  // The AI's originally-proposed answer, retained even after the owner overrides
+  // it (answer_source flips to "manual"); null when the AI did not answer. Confidence
+  // and references describe THIS answer, so the reviewer can see both the AI
+  // suggestion and the user's answer (#435).
+  ai_original_answer: string | null;
   // True while the background prefill pipeline is running and this question
   // has not yet received an AI answer. Clears when the batch covering it completes.
   llm_pending: boolean;
+  // True when `answer` is the compliance officer's FINAL override issued at /issue
+  // (#498), shown on the owner's read-only "View results" so the questionnaire is
+  // consistent with the issued classification. UI labels it "Adjusted by Compliance
+  // Officer". Optional — only present on an approved cycle.
+  co_overridden?: boolean;
 }
 
 export interface ConfidenceCounts {
@@ -169,6 +183,33 @@ export interface AssessmentState {
   prefill_pending: boolean;
   // True if the background pipeline failed — user may retry via /open.
   prefill_failed: boolean;
+  // True if the completed prefill ran on the offline stub (no live LLM) — answers
+  // are placeholder and the classification is not meaningful; show a contact-admin banner.
+  prefill_stub: boolean;
+  // #481 — the CO's persisted in-review answer overrides for this cycle
+  // ({question_key: [values]}); empty for owner/contributor. Re-seeds the CO's
+  // working selection after leaving and returning to the review.
+  co_draft_answers: Record<string, string[]>;
+  // #481 — the CO's covering comment from /issue (per-cycle); shown in the read-only
+  // issued-classification view. null until issued.
+  co_issued_note: string | null;
+  // #498 — the question_keys the CO has confirmed while reviewing this (locked) cycle.
+  // Drives the sidebar Complete/Incomplete in CO review mode + the issue gate; empty
+  // for the owner/contributor view.
+  co_confirmed_keys: string[];
+  // Rule C: {question_key: iso8601} of when the CO changed a previously-confirmed answer
+  // (server-derived). A CO comment at/after it satisfies the re-change gate; drives the
+  // per-question Confirm-button gate. Empty for the owner/contributor view.
+  co_answer_changed_at?: Record<string, string>;
+  // #482: the CO's most recent rejection note while the cycle is `returned`.
+  // null unless the live cycle was sent back with comments.
+  review_note: ReviewNote | null;
+}
+
+export interface ReviewNote {
+  note: string;
+  author: string;
+  created_at: string;
 }
 
 export interface QuestionComment {
@@ -177,6 +218,22 @@ export interface QuestionComment {
   author_username: string;
   body: string;
   created_at: string;
+}
+
+export interface AssessmentFileCitation {
+  question_key: string;
+  question_position: number;
+  quote?: string | null;
+  location?: string | null;
+}
+
+export interface AssessmentFile {
+  document_id: string;
+  version_id: string;
+  filename: string;
+  version_label?: string | null;
+  indexed_at?: string | null;
+  citations: AssessmentFileCitation[];
 }
 
 export interface UserSummary {
@@ -357,12 +414,6 @@ export interface ModelSystemResponse {
   role: string | null;
 }
 
-export interface PreviewResult {
-  tier: TierKey;
-  basis: string;
-  obligations: string[];
-}
-
 // ── AI-assisted registration ──────────────────────────────────────────────
 export type ChatRole = "user" | "assistant" | "system";
 
@@ -418,61 +469,11 @@ export interface ClassificationResult {
   annex_iii_area: number | null;
 }
 
-export interface AssistTurnResponse {
-  message: string;
-  extracted_fields: Record<string, unknown>;
-  next_field: string | null;
-  complete: boolean;
-  degraded: boolean;
-  inferred_flags: RationaleItem[] | null;
-  classification: ClassificationResult | null;
-}
-
-export interface AssistExtractResponse {
-  extracted_fields: Record<string, unknown>;
-  notes: string | null;
-}
-
-export interface AISystemFormData {
-  name: string;
-  version: string;
-  provider: string;
-  org_name: string;
-  org_role: OrgRole;
-  provider_country: string;
-  deployment_country: string | null;
-  system_type: SystemType;
-  autonomy_level: AutonomyLevel;
-  lifecycle: LifecycleKey;
-  description: string;
-  intended_purpose: string;
-  is_gpai: boolean;
-  training_compute_flops: number;
-  is_chatbot: boolean;
-  generates_synthetic_content: boolean;
-  subliminal_manipulation: boolean;
-  exploits_vulnerability: boolean;
-  social_scoring_public: boolean;
-  real_time_biometric_public: boolean;
-  emotion_recognition_workplace: boolean;
-  untargeted_facial_scraping: boolean;
-  predictive_policing: boolean;
-  biometric_categorisation_sensitive: boolean;
-  is_biometric_identification: boolean;
-  is_critical_infrastructure: boolean;
-  is_education_related: boolean;
-  is_employment_related: boolean;
-  is_credit_scoring: boolean;
-  is_public_service: boolean;
-  is_law_enforcement: boolean;
-  is_migration: boolean;
-  is_judicial_admin: boolean;
-}
-
 // Payload for the redesigned registration form. The owner is set server-side to
 // the creator, so it is not sent here. contributors is a roster of usernames.
 export interface RegisterSystemInput {
   name: string;
+  description?: string;
   intended_purpose: string;
   lifecycle?: LifecycleKey;
   planned_rollout_date?: string | null;
@@ -515,6 +516,7 @@ export interface ComplianceAssessment {
   notes: string;
   confirmed_by: string | null;
   tier: TierKey | null;
+  org_role: OrgRole | null;
   co_issued_transparency: boolean | null;
   created_at: string;
   updated_at: string;
@@ -535,6 +537,28 @@ export interface AuditEvent {
 export interface AuditEventListResponse {
   total: number;
   items: AuditEvent[];
+}
+
+// ── Hierarchy Solver (POST /classification/resolve) ──────────────────────────
+export interface ResolvedLabel {
+  labelId: string;
+  result: boolean;
+  source: "pipeline" | "user" | "skipped";
+  confidence: number | null;
+  confidenceBand: "High" | "Medium" | "Low" | null;
+  explanation: string | null;
+}
+
+export interface ResolveResponse {
+  risk: ResolvedLabel;
+  transparency: ResolvedLabel | null;
+  roles: ResolvedLabel[];
+}
+
+export interface LabelOverrides {
+  answers?: Record<string, string[]>;
+  labels?: Record<string, boolean>;
+  riskWinner?: string;
 }
 
 
