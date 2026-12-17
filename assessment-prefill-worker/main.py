@@ -28,7 +28,9 @@ from app.routers.assessment import _run_prefill_background, _system_owner
 POLL_INTERVAL = int(os.environ.get("PREFILL_POLL_INTERVAL", "30"))
 # A processing row older than this is assumed abandoned (crashed executor).
 # Default: 10 × poll interval, minimum 5 minutes.
-STALE_TIMEOUT = int(os.environ.get("PREFILL_STALE_TIMEOUT", str(max(POLL_INTERVAL * 10, 300))))
+STALE_TIMEOUT = int(
+    os.environ.get("PREFILL_STALE_TIMEOUT", str(max(POLL_INTERVAL * 10, 300)))
+)
 
 log = get_logger(__name__)
 
