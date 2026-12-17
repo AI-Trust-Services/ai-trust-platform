@@ -366,7 +366,7 @@ async def test_update_system_rejects_null_notnull_fields(client: httpx.AsyncClie
 
 async def test_delete_system_removes_record(client: httpx.AsyncClient):
     system_id = (await _create_system(client))["system"]["id"]
-    r = await client.delete(f"/v1/systems/{system_id}")
+    r = await client.delete(f"/v1/systems/{system_id}", headers=_HEADERS)
     assert r.status_code == 200
     assert r.json()["id"] == system_id
     assert (await client.get(f"/v1/systems/{system_id}")).status_code == 404
@@ -375,6 +375,28 @@ async def test_delete_system_removes_record(client: httpx.AsyncClient):
 async def test_delete_system_404_on_missing(client: httpx.AsyncClient):
     r = await client.delete("/v1/systems/SYS-NOTFOUND")
     assert r.status_code == 404
+
+
+async def test_delete_system_only_by_owner(client: httpx.AsyncClient):
+    # A non-owner is refused even with systems:approve (conftest grants every
+    # permission) — the CO bypass is gone; only the Owner may delete.
+    system_id = (await _create_system(client))["system"]["id"]
+    r = await client.delete(
+        f"/v1/systems/{system_id}",
+        headers={"x-forwarded-preferred-username": "some-co"},
+    )
+    assert r.status_code == 403
+    assert (await client.get(f"/v1/systems/{system_id}")).status_code == 200
+
+
+async def test_delete_system_blocked_while_assessment_exists(
+    client: httpx.AsyncClient,
+):
+    system_id = (await _create_system(client))["system"]["id"]
+    r = await client.post(f"/v1/systems/{system_id}/assessment/open", headers=_HEADERS)
+    assert r.status_code == 200, r.text
+    r = await client.delete(f"/v1/systems/{system_id}", headers=_HEADERS)
+    assert r.status_code == 409
 
 
 # ---------------------------------------------------------------------------

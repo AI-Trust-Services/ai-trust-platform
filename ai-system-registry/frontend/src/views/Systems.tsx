@@ -125,7 +125,7 @@ export default function Systems() {
   const [refreshing, setRefreshing] = useState(false);
   const [indexing, setIndexing] = useState<Record<string, { pct: number; active: boolean; failed: boolean }>>({});
   const [deleteTarget, setDeleteTarget] = useState<AISystem | null>(null);
-  const { mayWrite, mayApprove } = useModalControls();
+  const { mayWrite, mayApprove, username } = useModalControls();
   const showToast = useToast();
 
   const loadAll = useCallback(async () => {
@@ -224,8 +224,10 @@ export default function Systems() {
     return "continue";
   }
 
+  // Mirrors the backend: Owner only (no CO bypass), and only once every assessment
+  // has been deleted.
   function canDelete(s: AISystem): boolean {
-    return mayApprove || (mayWrite && s.workflow_status === "draft");
+    return mayWrite && username === s.business_owners && (assessmentsBySystem[s.id] ?? []).length === 0;
   }
 
   async function confirmDelete() {
