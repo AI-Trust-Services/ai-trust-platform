@@ -33,9 +33,7 @@ from conftest import (
 _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
 
 
-async def _confirm_all_questions(
-    registry: httpx.AsyncClient, system_id: str
-) -> None:
+async def _confirm_all_questions(registry: httpx.AsyncClient, system_id: str) -> None:
     """Confirm all questions, always setting a real answer first to avoid sentinel rejects.
 
     Re-fetches state each pass to handle appliesWhen gating correctly."""
