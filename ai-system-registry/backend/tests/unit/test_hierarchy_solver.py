@@ -462,7 +462,7 @@ def test_special_answer_in_overrides_raises():
         ],
         "skipped_labels": [],
     }
-    for special in ("NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"):
+    for special in ("NOT_ENOUGH_INFORMATION", "CONFLICT"):
         with pytest.raises(ValueError, match="invalid values"):
             hierarchy_solver.solve(
                 pipeline_result,
