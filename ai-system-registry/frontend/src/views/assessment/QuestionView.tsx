@@ -13,6 +13,7 @@ import {
   isMultiselect,
   isGated,
   withCoOverrides,
+  toggleMultiValue,
 } from "../../config/aiQuestionnaire";
 import {
   Dialog,
@@ -398,9 +399,7 @@ export default function QuestionView() {
     : [];
 
   const toggleOption = (val: string) => {
-    const next = selectedMulti.includes(val)
-      ? selectedMulti.filter((v) => v !== val)
-      : [...selectedMulti, val];
+    const next = toggleMultiValue(selectedMulti, val);
     const serialized = JSON.stringify(next);
     setAnswer(serialized);
     saveAnswer(serialized);
@@ -665,12 +664,7 @@ export default function QuestionView() {
                     <input
                       type="checkbox"
                       checked={coValue.includes(opt.value)}
-                      onChange={() => {
-                        const next = coValue.includes(opt.value)
-                          ? coValue.filter((v) => v !== opt.value)
-                          : [...coValue, opt.value];
-                        setCoOverride(questionKey, next);
-                      }}
+                      onChange={() => setCoOverride(questionKey, toggleMultiValue(coValue, opt.value))}
                     />
                     <span>{opt.label}</span>
                     {sourceMarkers(opt.value)}

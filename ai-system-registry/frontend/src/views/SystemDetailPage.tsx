@@ -730,6 +730,10 @@ function AssessmentsTab({
     (!system.compliance_officer_username ||
       system.compliance_officer_username === username);
 
+  // Delete gating mirrors compliance _assert_may_delete: the Owner until the cycle
+  // is submitted, then only the reviewing CO. Contributors never.
+  const isSystemOwner = mayWriteAssessments && username === system.business_owners;
+
   const approvedAssessment = assessments.find((a) => a.status === "approved");
   const draftAssessment = assessments.find((a) =>
     ["draft", "questionnaire_pending"].includes(a.status),
@@ -1011,7 +1015,7 @@ function AssessmentsTab({
                                   Edit
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
-                                <DropdownMenuItem variant="destructive" disabled={!mayWriteAssessments} onSelect={() => setDeleteTarget(a)}>
+                                <DropdownMenuItem variant="destructive" disabled={!isSystemOwner} onSelect={() => setDeleteTarget(a)}>
                                   <Trash2 className="size-3.5" /> Delete
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
@@ -1038,10 +1042,12 @@ function AssessmentsTab({
                                 View results
                               </Button>
                             )}
-                            {/* Only under-review assessments get mutation actions. Approved
-                                rows must go through /historicize (never a raw delete), and
-                                inactive rows are terminal — neither exposes Delete/Submit. */}
-                            {isUnderReview && (
+                            {/* Only under-review and returned assessments get mutation
+                                actions. Approved rows must go through /historicize (never a
+                                raw delete), and inactive rows are terminal — neither exposes
+                                Delete/Submit. Under review → the reviewing CO deletes; returned
+                                (back with the Owner) → the Owner deletes. */}
+                            {(isUnderReview || isReturned) && (
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                   <Button variant="ghost" size="icon" className="size-7">
@@ -1049,7 +1055,7 @@ function AssessmentsTab({
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem variant="destructive" disabled={!mayWriteAssessments} onSelect={() => setDeleteTarget(a)}>
+                                  <DropdownMenuItem variant="destructive" disabled={isUnderReview ? !isAssignedCo : !isSystemOwner} onSelect={() => setDeleteTarget(a)}>
                                     <Trash2 className="size-3.5" /> Delete
                                   </DropdownMenuItem>
                                 </DropdownMenuContent>
@@ -1123,6 +1129,21 @@ function FilesTab({
   const [confirming, setConfirming] = useState(false);
 
   const impact = getFileImpact(assessments);
+
+  // Replace/delete aborts (= deletes) the live assessment, so it follows the same
+  // server-side rule: Owner while a draft, the reviewing CO once submitted.
+  const { mayApprove, username } = useModalControls();
+  const mayChangeFiles =
+    impact === "submitted"
+      ? mayApprove && (!system.compliance_officer_username || system.compliance_officer_username === username)
+      : impact === "draft"
+        ? username === system.business_owners
+        : true;
+  const lockedFilesTitle = mayChangeFiles
+    ? undefined
+    : impact === "submitted"
+      ? "Only the compliance officer can change files while the assessment is under review"
+      : "Only the system owner can change files while an assessment is in progress";
 
   const needsWarning = impact !== "none";
 
@@ -1334,7 +1355,8 @@ function FilesTab({
                         <div className="flex items-center gap-1">
                           <Button
                             variant="outline" size="icon" className="size-7"
-                            title="Replace"
+                            title={lockedFilesTitle ?? "Replace"}
+                            disabled={!mayChangeFiles}
                             onClick={() => initiateAction(doc, "replace")}
                           >
                             <RotateCcw className="size-3.5" />
@@ -1360,11 +1382,13 @@ function FilesTab({
                                 <Download className="size-3.5" /> Download
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
-                              <DropdownMenuItem onSelect={() => initiateAction(doc, "replace")}>
+                              <DropdownMenuItem disabled={!mayChangeFiles} title={lockedFilesTitle} onSelect={() => initiateAction(doc, "replace")}>
                                 <RotateCcw className="size-3.5" /> Replace
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 variant="destructive"
+                                disabled={!mayChangeFiles}
+                                title={lockedFilesTitle}
                                 onSelect={() => initiateAction(doc, "delete")}
                               >
                                 <Trash2 className="size-3.5" /> Delete
@@ -1589,8 +1613,10 @@ export default function SystemDetailPage() {
     setDeleting(false);
   }
 
+  // Mirrors the backend: Owner only (no CO bypass), and only once every assessment
+  // has been deleted.
   function canDelete(): boolean {
-    return mayApprove || (isSystemOwner && mayWrite && system?.workflow_status === "draft");
+    return mayWrite && isSystemOwner && assessments.length === 0;
   }
 
   if (loading) {

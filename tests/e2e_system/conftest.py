@@ -208,18 +208,55 @@ async def _provision_user(
 
 
 async def _cleanup() -> None:
-    # Systems require SYSTEMS_APPROVE or SYSTEMS_WRITE (draft-only).
-    # platform_administrator has only IAM_MANAGE — use compliance (SYSTEMS_APPROVE) instead.
-    sys_cookies = _sessions.get("compliance") or _sessions.get("engineer")
+    # Delete rules (issue: delete permissions): only the system Owner may delete a
+    # system, and only once it has no assessments. Draft assessments are deleted by
+    # the Owner, submitted ones by the CO. Approved/inactive assessments are
+    # undeletable, so their systems are expected leftovers (409) until a
+    # decommission state exists.
     admin_cookies = _sessions.get("admin")
     if not admin_cookies:
         return
-    async with httpx.AsyncClient(
-        base_url=APP_URL, cookies=sys_cookies or admin_cookies, timeout=30
-    ) as a:
+    by_username = {u: _sessions[k] for k, u in _usernames.items() if k in _sessions}
+    co_cookies = _sessions.get("compliance")
+
+    def _client(cookies) -> httpx.AsyncClient:
+        return httpx.AsyncClient(base_url=APP_URL, cookies=cookies, timeout=30)
+
+    reader_cookies = co_cookies or _sessions.get("owner") or admin_cookies
+    async with _client(reader_cookies) as reader:
         for sid in _created_system_ids:
-            r = await a.delete(f"/api/registry/v1/systems/{sid}")
-            if r.status_code not in (200, 204, 404):
+            r = await reader.get(f"/api/registry/v1/systems/{sid}")
+            if r.status_code == 404:
+                continue
+            owner_cookies = by_username.get(r.json().get("business_owners") or "")
+            if not owner_cookies:
+                print(f"Warning: cleanup of system {sid} -> owner session unknown")
+                continue
+            ar = await reader.get(
+                "/api/compliance/v1/assessments", params={"ai_system_id": sid}
+            )
+            assessments = ar.json() if ar.status_code == 200 else []
+            # Approved/inactive cycles are undeletable → the system 409s by design.
+            frozen = any(a["status"] in ("approved", "inactive") for a in assessments)
+            async with _client(owner_cookies) as owner:
+                for a in assessments:
+                    if a["status"] in ("approved", "inactive"):
+                        continue
+                    submitted = a["status"] in (
+                        "submitted",
+                        "pending_review",
+                        "under_review",
+                    )
+                    actor = reader if submitted and co_cookies else owner
+                    d = await actor.delete(f"/api/compliance/v1/assessments/{a['id']}")
+                    if d.status_code not in (200, 404):
+                        print(
+                            f"Warning: cleanup of assessment {a['id']} -> "
+                            f"{d.status_code}: {d.text}"
+                        )
+                r = await owner.delete(f"/api/registry/v1/systems/{sid}")
+            ok = (200, 204, 404) + ((409,) if frozen else ())
+            if r.status_code not in ok:
                 print(f"Warning: cleanup of system {sid} -> {r.status_code}: {r.text}")
     async with httpx.AsyncClient(
         base_url=APP_URL, cookies=admin_cookies, timeout=30
