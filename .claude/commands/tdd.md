@@ -37,7 +37,9 @@ Write ONE test for the most important behavior. Run it — watch it fail. Write 
 ```python
 # Example: new hierarchy solver label
 def test_new_label_resolves_to_expected_tier():
-    result = solve(classifications=[{"labelId": "NEW_LABEL", "result": True, "confidence": 90.0}])
+    result = solve(
+        classifications=[{"labelId": "NEW_LABEL", "result": True, "confidence": 90.0}]
+    )
     assert result.tier == "new-tier"
 ```
 
