@@ -29,10 +29,34 @@ from conftest import (
     create_assessment,
     assign_role,
     _headers,
-    _created_system_ids,
+    _created_systems,
 )
 
 _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
+_SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+_ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+
+
+def _is_confirmable(q: dict) -> bool:
+    """Mirror the backend's _has_confirmable_answer — only overwrite sentinel/null answers.
+
+    Real AI answers with concrete confidence MUST NOT be overwritten: doing so
+    changes them from the AI original, triggering Rule C (_changed_from_ai=True)
+    which requires a comment before confirming, causing a 422 on /confirm.
+    """
+    ans = q.get("answer")
+    if not ans or not str(ans).strip():
+        return False
+    s = str(ans).strip()
+    if s in _SCALAR_SENTINELS:
+        return False
+    if s.startswith("["):
+        try:
+            items = [v for v in _json.loads(s) if isinstance(v, str)]
+            return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
+        except (ValueError, TypeError):
+            return False
+    return True
 
 
 async def _wait_for_prefill(registry: httpx.AsyncClient, base: str) -> None:
@@ -51,10 +75,11 @@ async def _wait_for_prefill(registry: httpx.AsyncClient, base: str) -> None:
 
 
 async def _confirm_all_questions(registry: httpx.AsyncClient, system_id: str) -> None:
-    """Confirm all questions, always setting a real answer first to avoid sentinel rejects.
+    """Confirm all questions after waiting for prefill.
 
-    Waits for the background prefill to complete first, then re-fetches state
-    each pass to handle appliesWhen gating correctly."""
+    Only overwrites sentinel/null answers — real AI answers are confirmed as-is
+    to avoid triggering the mandatory-comment gate (Rule C). Re-fetches state each
+    pass to handle appliesWhen gating."""
     base = f"/v1/systems/{system_id}/assessment"
     await _wait_for_prefill(registry, base)
     for _ in range(10):
@@ -65,17 +90,20 @@ async def _confirm_all_questions(registry: httpx.AsyncClient, system_id: str) ->
             if q.get("owner_confirmed"):
                 continue
             qkey = q["question_key"]
-            answer = (
-                _json.dumps(["NOT_APPLICABLE"]) if qkey in _MULTISELECT_KEYS else "NO"
-            )
-            ans_r = await registry.post(
-                f"{base}/questions/{qkey}/answer",
-                json={"answer": answer},
-                headers=TEST_USER_HEADERS,
-            )
-            if ans_r.status_code == 422:
-                continue  # gated by appliesWhen; skip
-            assert ans_r.status_code == 200, f"answer {qkey}: {ans_r.text}"
+            if not _is_confirmable(q):
+                answer = (
+                    _json.dumps(["NOT_APPLICABLE"])
+                    if qkey in _MULTISELECT_KEYS
+                    else "NO"
+                )
+                ans_r = await registry.post(
+                    f"{base}/questions/{qkey}/answer",
+                    json={"answer": answer},
+                    headers=TEST_USER_HEADERS,
+                )
+                if ans_r.status_code == 422:
+                    continue  # gated by appliesWhen; skip
+                assert ans_r.status_code == 200, f"answer {qkey}: {ans_r.text}"
             conf_r = await registry.post(
                 f"{base}/questions/{qkey}/confirm",
                 headers=TEST_USER_HEADERS,
@@ -239,8 +267,8 @@ async def test_role_can_write_systems(
     )
     system_id = r.json().get("system", r.json()).get("id")
     assert system_id, "No system id in response"
-    # Track for cleanup.
-    _created_system_ids.append(system_id)
+    # Track for cleanup with the correct owner — only the owner can delete the system.
+    _created_systems.append((system_id, username))
 
 
 # ---------------------------------------------------------------------------
@@ -276,7 +304,8 @@ async def test_role_can_start_assessment(
     )
     assert reg_r.status_code == 201, reg_r.text
     system_id = reg_r.json().get("system", reg_r.json()).get("id")
-    _created_system_ids.append(system_id)
+    # Track for cleanup with the correct owner — only the owner can delete the system.
+    _created_systems.append((system_id, username))
 
     # Open (start) the assessment.
     open_r = await registry.post(

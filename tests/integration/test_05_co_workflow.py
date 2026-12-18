@@ -25,7 +25,6 @@ from conftest import (
     create_assessment,
     assign_role,
     _headers,
-    _created_system_ids,
     _created_user_ids,
     REGISTRY_URL,
     COMPLIANCE_URL,
@@ -56,6 +55,30 @@ async def _setup_users() -> None:
 
 
 _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
+_SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+_ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+
+
+def _is_confirmable(q: dict) -> bool:
+    """Mirror the backend's _has_confirmable_answer — only overwrite sentinel/null answers.
+
+    Real AI answers with concrete confidence MUST NOT be overwritten: doing so
+    changes them from the AI original, which triggers _changed_from_ai=True and
+    requires a comment before confirming (Rule C), causing a 422 on /confirm.
+    """
+    ans = q.get("answer")
+    if not ans or not str(ans).strip():
+        return False
+    s = str(ans).strip()
+    if s in _SCALAR_SENTINELS:
+        return False
+    if s.startswith("["):
+        try:
+            items = [v for v in _json.loads(s) if isinstance(v, str)]
+            return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
+        except (ValueError, TypeError):
+            return False
+    return True
 
 
 async def _wait_for_prefill(
@@ -102,18 +125,23 @@ async def _confirm_all_and_submit(registry: httpx.AsyncClient, system_id: str) -
             if q.get("owner_confirmed"):
                 continue
             qkey = q["question_key"]
-            # Always set a real answer — avoids relying on stale state.answer values.
-            answer = (
-                _json.dumps(["NOT_APPLICABLE"]) if qkey in _MULTISELECT_KEYS else "NO"
-            )
-            ans_r = await registry.post(
-                f"{base}/questions/{qkey}/answer",
-                json={"answer": answer},
-                headers=TEST_USER_HEADERS,
-            )
-            if ans_r.status_code == 422:
-                continue  # gated by appliesWhen; skip
-            assert ans_r.status_code == 200, f"answer {qkey}: {ans_r.text}"
+            # Only overwrite sentinel/null answers — leave real AI answers alone.
+            # Overwriting a real AI answer changes it from the original, triggering
+            # Rule C (_changed_from_ai=True) which requires a comment before confirm.
+            if not _is_confirmable(q):
+                answer = (
+                    _json.dumps(["NOT_APPLICABLE"])
+                    if qkey in _MULTISELECT_KEYS
+                    else "NO"
+                )
+                ans_r = await registry.post(
+                    f"{base}/questions/{qkey}/answer",
+                    json={"answer": answer},
+                    headers=TEST_USER_HEADERS,
+                )
+                if ans_r.status_code == 422:
+                    continue  # gated by appliesWhen; skip
+                assert ans_r.status_code == 200, f"answer {qkey}: {ans_r.text}"
             conf_r = await registry.post(
                 f"{base}/questions/{qkey}/confirm",
                 headers=TEST_USER_HEADERS,
@@ -366,15 +394,21 @@ async def test_per_question_assignment_contributor_answer_gate(
     )
     system_id = system["id"]
 
-    # Open assessment.
-    state = await _open_assessment(registry, system_id)
-    questions = state["questions"]
+    # Open assessment and wait for prefill — prefill overwrites answers
+    # concurrently, so the contributor's answer must be posted after it finishes.
+    base = f"/v1/systems/{system_id}/assessment"
+    await _open_assessment(registry, system_id)
+    await _wait_for_prefill(registry, system_id, base)
+
+    state_r = await registry.get(f"{base}/state", headers=TEST_USER_HEADERS)
+    assert state_r.status_code == 200, state_r.text
+    questions = state_r.json()["questions"]
     assert questions, "No questions in assessment state"
     first_key = questions[0]["question_key"]
 
     # Owner assigns one question to the contributor.
     assign_r = await registry.post(
-        f"/v1/systems/{system_id}/assessment/questions/{first_key}/assign",
+        f"{base}/questions/{first_key}/assign",
         json={"assignee_username": _CONTRIB_USER},
         headers=TEST_USER_HEADERS,
     )
@@ -383,25 +417,37 @@ async def test_per_question_assignment_contributor_answer_gate(
 
     # Contributor answers and confirms.
     ans_r = await registry.post(
-        f"/v1/systems/{system_id}/assessment/questions/{first_key}/answer",
+        f"{base}/questions/{first_key}/answer",
         json={"answer": "YES"},
         headers=_CONTRIB_HEADERS,
     )
     assert ans_r.status_code == 200, f"contributor answer: {ans_r.text}"
 
     conf_r = await registry.post(
-        f"/v1/systems/{system_id}/assessment/questions/{first_key}/confirm",
+        f"{base}/questions/{first_key}/confirm",
         headers=_CONTRIB_HEADERS,
     )
     assert conf_r.status_code == 200, f"contributor confirm: {conf_r.text}"
 
-    # Contributor-only confirm does NOT satisfy the owner-confirmed gate.
-    # Finalize should still fail (the question is confirmed by contributor, not owner).
+    # Verify the question is confirmed (contributor flag) but NOT owner-confirmed.
+    # owner_confirmed requires confirmed_by == system owner, not just any assignee.
+    state2_r = await registry.get(f"{base}/state", headers=TEST_USER_HEADERS)
+    assert state2_r.status_code == 200, state2_r.text
+    q_state = next(
+        (q for q in state2_r.json()["questions"] if q["question_key"] == first_key),
+        None,
+    )
+    assert q_state is not None
+    assert q_state.get("confirmed"), "Expected contributor confirm to be recorded"
+    assert not q_state.get("owner_confirmed"), (
+        "Contributor confirm must NOT satisfy the owner-confirmed gate"
+    )
+
+    # Finalize is blocked because the owner has not confirmed this question.
     fin_r = await registry.post(
-        f"/v1/systems/{system_id}/assessment/finalize",
+        f"{base}/finalize",
         headers=TEST_USER_HEADERS,
     )
-    # Finalize should report unconfirmed questions (owner has not confirmed this one).
     assert fin_r.status_code == 422, (
         f"Expected finalize to be blocked (422) when only contributor confirmed, "
         f"got {fin_r.status_code}: {fin_r.text}"

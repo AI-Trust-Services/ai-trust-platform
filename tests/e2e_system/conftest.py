@@ -399,6 +399,32 @@ async def confirm_all(client: httpx.AsyncClient, system_id: str, state: dict) ->
             break
         await asyncio.sleep(1)
 
+    _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+    _ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+
+    def _is_confirmable(q: dict) -> bool:
+        """Mirror the backend's _has_confirmable_answer — only overwrite sentinel/null answers.
+
+        Real AI answers with concrete confidence MUST NOT be overwritten: doing so
+        changes them from the AI original, triggering Rule C (_changed_from_ai=True)
+        which requires a comment before confirming, causing a 422 on /confirm.
+        """
+        ans = q.get("answer")
+        if not ans or not str(ans).strip():
+            return False
+        s = str(ans).strip()
+        if s in _SCALAR_SENTINELS:
+            return False
+        if s.startswith("["):
+            try:
+                items = [v for v in _json.loads(s) if isinstance(v, str)]
+                return any(
+                    v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items
+                )
+            except (ValueError, TypeError):
+                return False
+        return True
+
     # Re-fetch state each pass to pick up gating changes (appliesWhen); bounded loop.
     for _ in range(10):
         state_r = await client.get(f"{base}/state")
@@ -408,17 +434,23 @@ async def confirm_all(client: httpx.AsyncClient, system_id: str, state: dict) ->
             if q.get("owner_confirmed"):
                 continue
             qkey = q["question_key"]
-            answer = (
-                _json.dumps(["NOT_APPLICABLE"]) if qkey in _MULTISELECT_KEYS else "NO"
-            )
-            ans_r = await client.post(
-                f"{base}/questions/{qkey}/answer",
-                json={"answer": answer},
-            )
-            # 422 = gated ("locked by a dependency condition"); skip.
-            if ans_r.status_code == 422:
-                continue
-            assert ans_r.status_code == 200, f"answer {qkey} failed: {ans_r.text}"
+            # Only overwrite sentinel/null answers — leave real AI answers alone.
+            # Overwriting a real AI answer triggers Rule C (_changed_from_ai=True),
+            # requiring a comment before confirming, causing a 422 on /confirm.
+            if not _is_confirmable(q):
+                answer = (
+                    _json.dumps(["NOT_APPLICABLE"])
+                    if qkey in _MULTISELECT_KEYS
+                    else "NO"
+                )
+                ans_r = await client.post(
+                    f"{base}/questions/{qkey}/answer",
+                    json={"answer": answer},
+                )
+                # 422 = gated ("locked by a dependency condition"); skip.
+                if ans_r.status_code == 422:
+                    continue
+                assert ans_r.status_code == 200, f"answer {qkey} failed: {ans_r.text}"
             confirm_r = await client.post(f"{base}/questions/{qkey}/confirm")
             assert confirm_r.status_code == 200, (
                 f"confirm {qkey} failed: {confirm_r.status_code} {confirm_r.text[:300]}"
