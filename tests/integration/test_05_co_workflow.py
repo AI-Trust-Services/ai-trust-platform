@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json as _json
 import os
 import time
 
@@ -54,6 +55,27 @@ async def _setup_users() -> None:
         await assign_role(users, _CONTRIB_USER, "ai_engineer")
 
 
+_MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
+_SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+_ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+
+
+def _is_confirmable(q: dict) -> bool:
+    ans = q.get("answer")
+    if not ans or not str(ans).strip():
+        return False
+    s = str(ans).strip()
+    if s in _SCALAR_SENTINELS:
+        return False
+    if s.startswith("["):
+        try:
+            items = [v for v in _json.loads(s) if isinstance(v, str)]
+            return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
+        except (ValueError, TypeError):
+            return False
+    return True
+
+
 async def _open_assessment(registry: httpx.AsyncClient, system_id: str) -> dict:
     r = await registry.post(
         f"/v1/systems/{system_id}/assessment/open",
@@ -67,11 +89,26 @@ async def _open_assessment(registry: httpx.AsyncClient, system_id: str) -> dict:
 async def _confirm_all_and_submit(registry: httpx.AsyncClient, system_id: str) -> dict:
     state = await _open_assessment(registry, system_id)
     for q in state["questions"]:
+        qkey = q["question_key"]
+        if not _is_confirmable(q):
+            answer = (
+                _json.dumps(["NOT_APPLICABLE"])
+                if qkey in _MULTISELECT_KEYS
+                else "NO"
+            )
+            ans_r = await registry.post(
+                f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+                json={"answer": answer},
+                headers=TEST_USER_HEADERS,
+            )
+            if ans_r.status_code == 422:
+                continue
+            assert ans_r.status_code == 200, f"answer {qkey}: {ans_r.text}"
         r = await registry.post(
-            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
+            f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
             headers=TEST_USER_HEADERS,
         )
-        assert r.status_code == 200, f"confirm {q['question_key']}: {r.text}"
+        assert r.status_code == 200, f"confirm {qkey}: {r.text}"
     r = await registry.post(
         f"/v1/systems/{system_id}/assessment/finalize",
         headers=TEST_USER_HEADERS,

@@ -17,6 +17,13 @@ SHELL_URL = os.getenv("SHELL_URL", "http://localhost:8080")
 @pytest.fixture
 async def shell():
     async with httpx.AsyncClient(base_url=SHELL_URL, timeout=10) as c:
+        try:
+            await c.get("/")
+        except (httpx.ConnectError, httpx.TimeoutException):
+            pytest.skip(
+                f"Shell proxy not reachable at {SHELL_URL} — set SHELL_URL env var "
+                "or run with the shell port-forwarded (IT-09/10/11 require it)."
+            )
         yield c
 
 

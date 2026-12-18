@@ -15,6 +15,8 @@ IT-27: CO can confirm and finish (issue) an assessment.
 
 from __future__ import annotations
 
+import json as _json
+
 import httpx
 import pytest
 
@@ -27,6 +29,53 @@ from conftest import (
     _headers,
     _created_system_ids,
 )
+
+_MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
+_SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+_ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+
+
+def _is_confirmable(q: dict) -> bool:
+    ans = q.get("answer")
+    if not ans or not str(ans).strip():
+        return False
+    s = str(ans).strip()
+    if s in _SCALAR_SENTINELS:
+        return False
+    if s.startswith("["):
+        try:
+            items = [v for v in _json.loads(s) if isinstance(v, str)]
+            return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
+        except (ValueError, TypeError):
+            return False
+    return True
+
+
+async def _confirm_all_questions(
+    registry: httpx.AsyncClient, system_id: str, questions: list[dict]
+) -> None:
+    """Confirm all questions, setting a real answer first when stub mode left a sentinel."""
+    for q in questions:
+        qkey = q["question_key"]
+        if not _is_confirmable(q):
+            answer = (
+                _json.dumps(["NOT_APPLICABLE"])
+                if qkey in _MULTISELECT_KEYS
+                else "NO"
+            )
+            ans_r = await registry.post(
+                f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+                json={"answer": answer},
+                headers=TEST_USER_HEADERS,
+            )
+            if ans_r.status_code == 422:
+                continue
+            assert ans_r.status_code == 200, f"answer {qkey}: {ans_r.text}"
+        r = await registry.post(
+            f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+            headers=TEST_USER_HEADERS,
+        )
+        assert r.status_code == 200, f"confirm {qkey}: {r.text}"
 
 
 # ---------------------------------------------------------------------------
@@ -353,11 +402,7 @@ async def test_co_can_return_assessment_to_owner(
         headers=TEST_USER_HEADERS,
     )
     assert open_r.status_code == 200, open_r.text
-    for q in open_r.json()["questions"]:
-        await registry.post(
-            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
-            headers=TEST_USER_HEADERS,
-        )
+    await _confirm_all_questions(registry, system_id, open_r.json()["questions"])
     await registry.post(
         f"/v1/systems/{system_id}/assessment/finalize", headers=TEST_USER_HEADERS
     )
@@ -407,11 +452,7 @@ async def test_co_can_issue_classification(
         headers=TEST_USER_HEADERS,
     )
     assert open_r.status_code == 200, open_r.text
-    for q in open_r.json()["questions"]:
-        await registry.post(
-            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
-            headers=TEST_USER_HEADERS,
-        )
+    await _confirm_all_questions(registry, system_id, open_r.json()["questions"])
     await registry.post(
         f"/v1/systems/{system_id}/assessment/finalize", headers=TEST_USER_HEADERS
     )
