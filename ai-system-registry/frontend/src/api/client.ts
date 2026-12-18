@@ -16,6 +16,13 @@ const COMPLIANCE_API_BASE = import.meta.env.VITE_COMPLIANCE_API_BASE;
 const AUDIT_API_BASE = import.meta.env.VITE_AUDIT_API_BASE;
 export const HEALTH_URL = API_BASE.replace("/v1", "") + "/health";
 
+// Mirror of the compliance backend cap (ASSESSMENTS_MAX_LIMIT in
+// compliance/backend/app/pagination.py — the source of truth). CEILING WARNING:
+// getAllAssessments() fetches "all" assessments in one request and groups them
+// client-side; past this many assessments the Systems grid silently shows
+// wrong/missing per-system state. Real fix = server-side aggregation.
+const ASSESSMENTS_FETCH_LIMIT = 500;
+
 async function request<T>(path: string, options: RequestInit = {}, base: string = API_BASE): Promise<T> {
   const res = await fetch(`${base}${path}`, options);
   if (!res.ok) {
@@ -33,7 +40,11 @@ export const api = {
   // assessments (max backend limit), grouped client-side by ai_system_id to
   // derive the Systems-table assessment state. Uses VITE_COMPLIANCE_API_BASE.
   getAllAssessments: () =>
-    request<AssessmentRow[]>("/assessments?limit=500", {}, COMPLIANCE_API_BASE),
+    request<AssessmentRow[]>(
+      `/assessments?limit=${ASSESSMENTS_FETCH_LIMIT}`,
+      {},
+      COMPLIANCE_API_BASE,
+    ),
   updateSystem: (id: string, data: Partial<RegisterSystemInput>) =>
     request<AISystem>(`/systems/${id}`, {
       method: "PUT",
