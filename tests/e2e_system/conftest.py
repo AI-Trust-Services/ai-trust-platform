@@ -395,9 +395,7 @@ async def confirm_all(client: httpx.AsyncClient, system_id: str, state: dict) ->
                 continue
             qkey = q["question_key"]
             answer = (
-                _json.dumps(["NOT_APPLICABLE"])
-                if qkey in _MULTISELECT_KEYS
-                else "NO"
+                _json.dumps(["NOT_APPLICABLE"]) if qkey in _MULTISELECT_KEYS else "NO"
             )
             ans_r = await client.post(
                 f"{base}/questions/{qkey}/answer",
