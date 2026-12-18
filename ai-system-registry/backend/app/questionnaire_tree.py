@@ -32,7 +32,6 @@ from typing import Any, NamedTuple
 from app.classification_constants import SPECIAL_ANSWERS
 
 
-
 def collect_question_ids(node: Any) -> set[str]:
     """Recursively walk a ``when`` tree and return all referenced questionIds.
 

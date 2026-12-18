@@ -457,8 +457,18 @@ def test_special_answer_in_overrides_raises():
 
     pipeline_result = {
         "classifications": [
-            {"labelId": "PROHIBITED", "result": False, "confidence": 80.0, "explanation": ""},
-            {"labelId": "HIGH_RISK", "result": False, "confidence": 60.0, "explanation": ""},
+            {
+                "labelId": "PROHIBITED",
+                "result": False,
+                "confidence": 80.0,
+                "explanation": "",
+            },
+            {
+                "labelId": "HIGH_RISK",
+                "result": False,
+                "confidence": 60.0,
+                "explanation": "",
+            },
         ],
         "skipped_labels": [],
     }

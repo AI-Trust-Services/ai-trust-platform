@@ -14,7 +14,12 @@ import logging
 
 from app import minio_client
 from app.classification_config import DEFAULT_CLASSIFICATION_CONFIG_ID
-from app.classification_constants import RISK_HIERARCHY, RISK_LABEL_IDS, TRANSPARENCY_LABEL_ID, INDETERMINATE_ANSWERS
+from app.classification_constants import (
+    RISK_HIERARCHY,
+    RISK_LABEL_IDS,
+    TRANSPARENCY_LABEL_ID,
+    INDETERMINATE_ANSWERS,
+)
 from app.llm.templates import load_questionnaire
 from app.questionnaire_tree import eval_label, get_question_ids_from_label
 from app.schemas.hierarchy_solver import LabelOverrides, ResolvedLabel, ResolveResponse
