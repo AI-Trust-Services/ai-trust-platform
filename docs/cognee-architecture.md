@@ -3,8 +3,8 @@
 ## Contents
 
 1. [System overview](#1-system-overview)
-2. [Current architecture (as built)](#2-current-architecture-as-built)
-3. [Architecture audit](#3-architecture-audit)
+2. [Architecture](#2-architecture)
+3. [Open Points](#3-open-points)
 
 ---
 
@@ -23,7 +23,7 @@ Cognee ref: https://docs.cognee.ai/
 
 ---
 
-## 2. Current architecture (as built)
+## 2. Architecture
 
 > **Key points.** The lab is the only writer; the platform is a read-only reader. The hand-off is an archive inside a busybox image, identified by a date tag and resolved to a digest at deploy time. Serving bypasses cognee's own retrieval and reads LanceDB directly. Nothing in the artifact describes how it was built.
 
