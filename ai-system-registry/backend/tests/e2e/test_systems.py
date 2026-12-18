@@ -489,7 +489,6 @@ async def test_remove_system_model_404(client: httpx.AsyncClient):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
 async def test_intake_without_intended_purpose_succeeds(client: httpx.AsyncClient):
     """Backend currently accepts POST /v1/intake without intended_purpose (stores
     it as an empty string). This documents the actual behavior — the mandatory
@@ -507,7 +506,6 @@ async def test_intake_without_intended_purpose_succeeds(client: httpx.AsyncClien
     assert "intended_purpose" in system
 
 
-@pytest.mark.asyncio
 async def test_intake_without_system_description_succeeds(client: httpx.AsyncClient):
     """system_description is optional — POST /v1/intake without it returns 201."""
     r = await client.post(

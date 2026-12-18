@@ -112,12 +112,14 @@ async def _co_confirm_all(
 
 
 @pytest.mark.asyncio
-async def test_delete_assessment_cascades_and_resets_workflow_status(
+async def test_delete_assessment_cascades_obligations_and_requirements(
     registry: httpx.AsyncClient,
     compliance: httpx.AsyncClient,
 ):
-    """Deleting an assessment removes obligations + requirements and
-    resets the registry system workflow_status back to draft."""
+    """Deleting an assessment removes its obligations and requirements.
+
+    The compliance service does not auto-reset the registry workflow_status;
+    that requires a separate POST /workflow/reset call (not tested here)."""
     system = await register_system(registry, tier="high")
     system_id = system["id"]
     assessment = await create_assessment(compliance, system_id)
