@@ -53,9 +53,6 @@ flowchart LR
   NGX --> CE
 ```
 
-- Single runtime consumer: the advisor's `search_eu_ai_act` tool (`ai-system-registry/backend/app/advisor/agent.py:8-9, 55-56, 294-300, 385-418` on `origin/main`). The AI test bed's "cognee" source is a Postgres JSONB stub that does not call cognee-eval (`ai-test-bed/CLAUDE.md`).
-- Browser and API access go through the shell nginx: `/api/cognee/` → `cognee-eval-backend:8014`, resolved per request, `proxy_read_timeout 600s` (`shell/nginx.conf:213-228`).
-
 ### 2.2 Build side (ai-test-lab)
 
 **How the corpus becomes cognee data**
@@ -66,13 +63,6 @@ flowchart LR
 - Neither repo passes chunker settings, a `graph_model`, an ontology or custom prompts, so cognee defaults apply.
 - `scripts/import_data.sh:20-33` ingests `ai_act_v3` (legal text, about 60 min) and then `ai_act_faq`.
   - The Kubernetes import path runs a different ingester whose default dataset is `ai_act`, even though its label says "ai_act_v3" (`lab: k8s-import-data.sh:132-133`; `lab: ingest_articles.py:51`).
-
-**Lab run modes — they differ from each other and from the platform**
-
-| Mode | cognee | Relational / vector / graph | Access control | Ingest LLM | Embedder (dim) | Evidence |
-|---|---|---|---|---|---|---|
-| Docker Compose | 1.6.6 | Postgres / pgvector / Postgres (`postgres_demo` adapter) | on | `Mistral-Small-4-119B-2603` | `nomic-embed-text-v1.5` (768) | `lab: platform/docker-compose.platform.yml:19, 29-67` |
-| Helm on `main` | 1.6.5 | SQLite / LanceDB / Kuzu | off | none in values (unknown) | fastembed `bge-small-en-v1.5` (384 natively; no dimension set) | `lab: k8s/helm/ai-test-lab/values.yaml:58, 76-86`; `cognee-deployment.yaml:104-108` |
 
 **Datasets**
 
@@ -209,7 +199,7 @@ flowchart LR
 
 ---
 
-## 3. Architecture audit
+## 3. Open Points
 
 > **Key points.** The storage pattern is sound. The weaknesses are what surrounds it: **provenance, measurement, the compatibility contract and grounding scope**. Fix them in that order of leverage.
 
