@@ -14,7 +14,7 @@ import logging
 
 from app import minio_client
 from app.classification_config import DEFAULT_CLASSIFICATION_CONFIG_ID
-from app.classification_constants import RISK_HIERARCHY, RISK_LABEL_IDS, SPECIAL_ANSWERS, TRANSPARENCY_LABEL_ID
+from app.classification_constants import RISK_HIERARCHY, RISK_LABEL_IDS, TRANSPARENCY_LABEL_ID, INDETERMINATE_ANSWERS
 from app.llm.templates import load_questionnaire
 from app.questionnaire_tree import eval_label, get_question_ids_from_label
 from app.schemas.hierarchy_solver import LabelOverrides, ResolvedLabel, ResolveResponse
@@ -76,11 +76,11 @@ def _validate_overrides(
     for qid, values in overrides.answers.items():
         if qid not in all_question_ids:
             raise ValueError(f"Unknown questionId in overrides.answers: '{qid}'")
-        invalid = [v for v in values if v is None or v in SPECIAL_ANSWERS]
+        invalid = [v for v in values if v is None or v in INDETERMINATE_ANSWERS]
         if invalid:
             raise ValueError(
                 f"overrides.answers['{qid}'] contains invalid values {invalid!r}; "
-                f"special answers ({sorted(SPECIAL_ANSWERS)}) and null are not permitted"
+                f"special answers ({sorted(INDETERMINATE_ANSWERS)}) and null are not permitted"
             )
 
 
