@@ -1,0 +1,76 @@
+"""
+IT-09: Shell entry page is served (HTTP 200, HTML).
+IT-10: MVP frontends (Registry, Compliance) are served through the shell proxy.
+IT-11: MVP backend APIs (Registry, Compliance) are reachable through the shell proxy.
+"""
+
+from __future__ import annotations
+
+import os
+
+import httpx
+import pytest
+
+SHELL_URL = os.getenv("SHELL_URL", "http://localhost:8080")
+
+
+@pytest.fixture
+async def shell():
+    async with httpx.AsyncClient(base_url=SHELL_URL, timeout=10) as c:
+        yield c
+
+
+# ---------------------------------------------------------------------------
+# IT-09
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_shell_entry_page_is_served(shell: httpx.AsyncClient):
+    r = await shell.get("/")
+    assert r.status_code == 200, f"Shell entry page returned {r.status_code}: {r.text[:200]}"
+    assert "text/html" in r.headers.get("content-type", ""), (
+        f"Expected HTML content-type, got: {r.headers.get('content-type')}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# IT-10
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/registry/", "/compliance/"])
+async def test_mvp_frontends_served_through_shell_proxy(
+    shell: httpx.AsyncClient, path: str
+):
+    r = await shell.get(path)
+    assert r.status_code == 200, (
+        f"Frontend at '{path}' returned {r.status_code}: {r.text[:200]}"
+    )
+    assert "text/html" in r.headers.get("content-type", ""), (
+        f"Expected HTML content-type for '{path}', got: {r.headers.get('content-type')}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# IT-11
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    ["/api/registry/health", "/api/compliance/health"],
+)
+async def test_mvp_backend_apis_reachable_through_shell_proxy(
+    shell: httpx.AsyncClient, path: str
+):
+    r = await shell.get(path)
+    assert r.status_code == 200, (
+        f"Backend health at '{path}' returned {r.status_code}: {r.text[:200]}"
+    )
+    body = r.json()
+    assert body.get("status") == "ok", (
+        f"Expected status=ok from '{path}', got: {body}"
+    )

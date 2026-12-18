@@ -3,6 +3,14 @@ IT-05: auditor cannot write systems (registry).
 IT-06: ai_engineer cannot approve evidence (compliance).
 IT-07: platform_administrator cannot read assessments.
 IT-08: Admin stats endpoint calls users backend and returns user/role counts.
+IT-20: AI Engineer can write systems (positive).
+IT-21: Business Owner can write systems (positive).
+IT-22: AI Engineer can start an assessment (positive).
+IT-23: Business Owner can start an assessment (positive).
+IT-24: Assignee can unassign themselves within an assessment.
+IT-25: Person who assigned others can unassign those assignees.
+IT-26: CO (any systems:approve holder) can return an assessment to the owner.
+IT-27: CO can confirm and finish (issue) an assessment.
 """
 
 from __future__ import annotations
@@ -17,6 +25,7 @@ from conftest import (
     create_assessment,
     assign_role,
     _headers,
+    _created_system_ids,
 )
 
 
@@ -136,3 +145,301 @@ async def test_admin_stats_calls_users_backend(admin: httpx.AsyncClient):
     assert body.get("role_count", 0) >= 1, (
         f"Expected at least 1 role, got role_count={body.get('role_count')}"
     )
+
+
+# ---------------------------------------------------------------------------
+# IT-20 / IT-21 — positive write access
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "role,username",
+    [
+        ("ai_engineer", "it-rbac-engineer-write"),
+        ("business_owner", "it-rbac-bo-write"),
+    ],
+)
+async def test_role_can_write_systems(
+    registry: httpx.AsyncClient,
+    users: httpx.AsyncClient,
+    role: str,
+    username: str,
+):
+    await assign_role(users, username, role)
+
+    r = await registry.post(
+        "/v1/intake",
+        json={
+            "name": f"RBAC Write Test ({role})",
+            "assignee_username": username,
+            "intended_purpose": "RBAC positive write test",
+        },
+        headers=_headers(username),
+    )
+    assert r.status_code == 201, (
+        f"{role} should be able to POST /v1/intake (201), "
+        f"got {r.status_code}: {r.text}"
+    )
+    system_id = r.json().get("system", r.json()).get("id")
+    assert system_id, "No system id in response"
+    # Track for cleanup.
+    _created_system_ids.append(system_id)
+
+
+# ---------------------------------------------------------------------------
+# IT-22 / IT-23 — positive assessment start
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "role,username",
+    [
+        ("ai_engineer", "it-rbac-engineer-assess"),
+        ("business_owner", "it-rbac-bo-assess"),
+    ],
+)
+async def test_role_can_start_assessment(
+    registry: httpx.AsyncClient,
+    users: httpx.AsyncClient,
+    role: str,
+    username: str,
+):
+    await assign_role(users, username, role)
+
+    # Register a system as that user.
+    reg_r = await registry.post(
+        "/v1/intake",
+        json={
+            "name": f"RBAC Assess Test ({role})",
+            "assignee_username": username,
+            "intended_purpose": "RBAC positive assessment test",
+        },
+        headers=_headers(username),
+    )
+    assert reg_r.status_code == 201, reg_r.text
+    system_id = reg_r.json().get("system", reg_r.json()).get("id")
+    _created_system_ids.append(system_id)
+
+    # Open (start) the assessment.
+    open_r = await registry.post(
+        f"/v1/systems/{system_id}/assessment/open",
+        json={},
+        headers=_headers(username),
+    )
+    assert open_r.status_code == 200, (
+        f"{role} should be able to open an assessment (200), "
+        f"got {open_r.status_code}: {open_r.text}"
+    )
+    assert open_r.json().get("workflow_status") == "draft", (
+        f"Expected workflow_status=draft after open, got: {open_r.json().get('workflow_status')}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# IT-24 — assignee can unassign themselves
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_assignee_can_unassign_themselves(
+    registry: httpx.AsyncClient,
+    users: httpx.AsyncClient,
+):
+    assignee = "it-rbac-self-unassign"
+    await assign_role(users, assignee, "ai_engineer")
+
+    system = await register_system(
+        registry,
+        name="Self-Unassign IT Test",
+        **{"contributors": [assignee]},
+    )
+    system_id = system["id"]
+
+    # Open assessment and pick a question.
+    open_r = await registry.post(
+        f"/v1/systems/{system_id}/assessment/open",
+        json={},
+        headers=TEST_USER_HEADERS,
+    )
+    assert open_r.status_code == 200, open_r.text
+    question_key = open_r.json()["questions"][0]["question_key"]
+
+    # Owner assigns the question to the contributor.
+    await registry.post(
+        f"/v1/systems/{system_id}/assessment/questions/{question_key}/assign",
+        json={"assignee_username": assignee},
+        headers=TEST_USER_HEADERS,
+    )
+
+    # Assignee unassigns themselves.
+    r = await registry.delete(
+        f"/v1/systems/{system_id}/assessment/questions/{question_key}/assign",
+        headers=_headers(assignee),
+    )
+    assert r.status_code == 204, (
+        f"Assignee should be able to unassign themselves (204), "
+        f"got {r.status_code}: {r.text}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# IT-25 — owner (assigner) can unassign others
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_assigner_can_unassign_others(
+    registry: httpx.AsyncClient,
+    users: httpx.AsyncClient,
+):
+    assignee = "it-rbac-owner-unassign"
+    await assign_role(users, assignee, "ai_engineer")
+
+    system = await register_system(
+        registry,
+        name="Owner-Unassign IT Test",
+        **{"contributors": [assignee]},
+    )
+    system_id = system["id"]
+
+    open_r = await registry.post(
+        f"/v1/systems/{system_id}/assessment/open",
+        json={},
+        headers=TEST_USER_HEADERS,
+    )
+    assert open_r.status_code == 200, open_r.text
+    question_key = open_r.json()["questions"][0]["question_key"]
+
+    # Owner assigns to contributor.
+    await registry.post(
+        f"/v1/systems/{system_id}/assessment/questions/{question_key}/assign",
+        json={"assignee_username": assignee},
+        headers=TEST_USER_HEADERS,
+    )
+
+    # Owner (who assigned) unassigns.
+    r = await registry.delete(
+        f"/v1/systems/{system_id}/assessment/questions/{question_key}/assign",
+        headers=TEST_USER_HEADERS,
+    )
+    assert r.status_code == 204, (
+        f"Owner should be able to unassign an assignee (204), "
+        f"got {r.status_code}: {r.text}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# IT-26 — CO can return (reject) an assessment
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_co_can_return_assessment_to_owner(
+    registry: httpx.AsyncClient,
+    users: httpx.AsyncClient,
+):
+    """Any user with systems:approve (CO role) can return a pending_review assessment."""
+    co_user = "it-rbac-co-return"
+    await assign_role(users, co_user, "ai_compliance_officer")
+
+    system = await register_system(registry, name="CO Return RBAC Test")
+    system_id = system["id"]
+
+    # Owner confirms all and submits.
+    open_r = await registry.post(
+        f"/v1/systems/{system_id}/assessment/open",
+        json={},
+        headers=TEST_USER_HEADERS,
+    )
+    assert open_r.status_code == 200, open_r.text
+    for q in open_r.json()["questions"]:
+        await registry.post(
+            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
+            headers=TEST_USER_HEADERS,
+        )
+    await registry.post(
+        f"/v1/systems/{system_id}/assessment/finalize", headers=TEST_USER_HEADERS
+    )
+    sub_r = await registry.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "ready"},
+        headers=TEST_USER_HEADERS,
+    )
+    assert sub_r.status_code == 200 and sub_r.json()["workflow_status"] == "pending_review"
+
+    # CO returns the assessment.
+    reject_r = await registry.post(
+        f"/v1/systems/{system_id}/assessment/reject",
+        json={"note": "Needs more detail on data sources."},
+        headers=_headers(co_user),
+    )
+    assert reject_r.status_code == 200, (
+        f"CO should be able to return assessment (200), "
+        f"got {reject_r.status_code}: {reject_r.text}"
+    )
+    assert reject_r.json()["workflow_status"] == "returned"
+
+
+# ---------------------------------------------------------------------------
+# IT-27 — CO can issue (approve) an assessment
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_co_can_issue_classification(
+    registry: httpx.AsyncClient,
+    users: httpx.AsyncClient,
+):
+    """Any user with systems:approve (CO role) can issue the final classification."""
+    co_user = "it-rbac-co-issue"
+    await assign_role(users, co_user, "ai_compliance_officer")
+
+    system = await register_system(registry, name="CO Issue RBAC Test")
+    system_id = system["id"]
+
+    # Owner confirms all and submits.
+    open_r = await registry.post(
+        f"/v1/systems/{system_id}/assessment/open",
+        json={},
+        headers=TEST_USER_HEADERS,
+    )
+    assert open_r.status_code == 200, open_r.text
+    for q in open_r.json()["questions"]:
+        await registry.post(
+            f"/v1/systems/{system_id}/assessment/questions/{q['question_key']}/confirm",
+            headers=TEST_USER_HEADERS,
+        )
+    await registry.post(
+        f"/v1/systems/{system_id}/assessment/finalize", headers=TEST_USER_HEADERS
+    )
+    sub_r = await registry.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "ready"},
+        headers=TEST_USER_HEADERS,
+    )
+    assert sub_r.status_code == 200
+
+    # CO confirms all questions then issues.
+    state_r = await registry.get(
+        f"/v1/systems/{system_id}/assessment/state",
+        headers=_headers(co_user),
+    )
+    all_keys = [q["question_key"] for q in state_r.json().get("questions", [])]
+    await registry.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": all_keys},
+        headers=_headers(co_user),
+    )
+
+    issue_r = await registry.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "minimal_no", "org_role": "provider", "confirmed": True},
+        headers=_headers(co_user),
+    )
+    assert issue_r.status_code == 200, (
+        f"CO should be able to issue classification (200), "
+        f"got {issue_r.status_code}: {issue_r.text}"
+    )
+    assert issue_r.json()["workflow_status"] == "approved"
