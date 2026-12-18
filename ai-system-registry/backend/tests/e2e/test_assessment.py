@@ -2987,9 +2987,7 @@ async def test_tier_stays_pending_after_owner_submit(client: httpx.AsyncClient):
         f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
     )
     body = state_after.json()
-    assert body["tier"] == tier_before, (
-        "submit must not alter the classification tier"
-    )
+    assert body["tier"] == tier_before, "submit must not alter the classification tier"
     # org_role is whatever the pipeline set (pending or null) — not 'approved'
     assert body.get("org_role") != "approved", (
         "submit must not promote org_role to an issued state"
@@ -3011,13 +3009,17 @@ async def test_open_emits_assessment_created_audit_event(client: httpx.AsyncClie
 
     async with AsyncSession(engine) as session:
         row = (
-            await session.execute(
-                select(AuditEvent)
-                .where(AuditEvent.action == "assessment.created")
-                .where(AuditEvent.ai_system_id == system_id)
-                .order_by(AuditEvent.created_at.desc())
+            (
+                await session.execute(
+                    select(AuditEvent)
+                    .where(AuditEvent.action == "assessment.created")
+                    .where(AuditEvent.ai_system_id == system_id)
+                    .order_by(AuditEvent.created_at.desc())
+                )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
 
     assert row is not None, (
         "POST /assessment/open must emit an assessment.created AuditEvent"

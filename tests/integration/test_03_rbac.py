@@ -178,8 +178,7 @@ async def test_role_can_write_systems(
         headers=_headers(username),
     )
     assert r.status_code == 201, (
-        f"{role} should be able to POST /v1/intake (201), "
-        f"got {r.status_code}: {r.text}"
+        f"{role} should be able to POST /v1/intake (201), got {r.status_code}: {r.text}"
     )
     system_id = r.json().get("system", r.json()).get("id")
     assert system_id, "No system id in response"
@@ -367,7 +366,9 @@ async def test_co_can_return_assessment_to_owner(
         json={"note": "ready"},
         headers=TEST_USER_HEADERS,
     )
-    assert sub_r.status_code == 200 and sub_r.json()["workflow_status"] == "pending_review"
+    assert (
+        sub_r.status_code == 200 and sub_r.json()["workflow_status"] == "pending_review"
+    )
 
     # CO returns the assessment.
     reject_r = await registry.post(

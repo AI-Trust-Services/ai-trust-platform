@@ -64,9 +64,7 @@ async def _open_assessment(registry: httpx.AsyncClient, system_id: str) -> dict:
     return r.json()
 
 
-async def _confirm_all_and_submit(
-    registry: httpx.AsyncClient, system_id: str
-) -> dict:
+async def _confirm_all_and_submit(registry: httpx.AsyncClient, system_id: str) -> dict:
     state = await _open_assessment(registry, system_id)
     for q in state["questions"]:
         r = await registry.post(
@@ -127,12 +125,16 @@ async def test_delete_assessment_cascades_and_resets_workflow_status(
 
     # Verify obligations and requirements were generated.
     obls = await compliance.get(
-        "/v1/obligations", params={"assessment_id": assessment_id}, headers=TEST_USER_HEADERS
+        "/v1/obligations",
+        params={"assessment_id": assessment_id},
+        headers=TEST_USER_HEADERS,
     )
     assert obls.status_code == 200 and len(obls.json()) > 0, "No obligations generated"
 
     reqs = await compliance.get(
-        "/v1/requirements", params={"ai_system_id": system_id}, headers=TEST_USER_HEADERS
+        "/v1/requirements",
+        params={"ai_system_id": system_id},
+        headers=TEST_USER_HEADERS,
     )
     assert reqs.status_code == 200 and len(reqs.json()) > 0, "No requirements generated"
 
@@ -140,7 +142,9 @@ async def test_delete_assessment_cascades_and_resets_workflow_status(
     del_r = await compliance.delete(
         f"/v1/assessments/{assessment_id}", headers=TEST_USER_HEADERS
     )
-    assert del_r.status_code == 200, f"Delete returned {del_r.status_code}: {del_r.text}"
+    assert del_r.status_code == 200, (
+        f"Delete returned {del_r.status_code}: {del_r.text}"
+    )
     body = del_r.json()
     assert body.get("requirements_deleted", 0) > 0, (
         "Expected requirements_deleted > 0 in delete response"
@@ -148,10 +152,14 @@ async def test_delete_assessment_cascades_and_resets_workflow_status(
 
     # Obligations cascade-deleted via FK.
     obls2 = await compliance.get(
-        "/v1/obligations", params={"assessment_id": assessment_id}, headers=TEST_USER_HEADERS
+        "/v1/obligations",
+        params={"assessment_id": assessment_id},
+        headers=TEST_USER_HEADERS,
     )
     assert obls2.status_code == 200
-    assert len(obls2.json()) == 0, "Obligations should be gone after assessment deletion"
+    assert len(obls2.json()) == 0, (
+        "Obligations should be gone after assessment deletion"
+    )
 
     # Registry workflow_status should still be draft (compliance deletes the assessment
     # but does not auto-reset the registry; caller must POST /workflow/reset if needed).
@@ -190,9 +198,7 @@ async def test_audit_flush_worker_events_reach_clickhouse(
                 events = r.json()
                 if isinstance(events, dict):
                     events = events.get("events", events.get("items", []))
-                found = any(
-                    e.get("ai_system_id") == system_id for e in events
-                )
+                found = any(e.get("ai_system_id") == system_id for e in events)
             if not found:
                 await asyncio.sleep(3)
 
@@ -234,7 +240,9 @@ async def test_co_workflow_full_approval_transitions(
         },
         headers=_CO_HEADERS,
     )
-    assert issue_r.status_code == 200, f"CO issue returned {issue_r.status_code}: {issue_r.text}"
+    assert issue_r.status_code == 200, (
+        f"CO issue returned {issue_r.status_code}: {issue_r.text}"
+    )
     issued = issue_r.json()
     assert issued["workflow_status"] == "approved", (
         f"Expected workflow_status=approved after CO issue, got: {issued['workflow_status']}"

@@ -28,7 +28,9 @@ async def shell():
 @pytest.mark.asyncio
 async def test_shell_entry_page_is_served(shell: httpx.AsyncClient):
     r = await shell.get("/")
-    assert r.status_code == 200, f"Shell entry page returned {r.status_code}: {r.text[:200]}"
+    assert r.status_code == 200, (
+        f"Shell entry page returned {r.status_code}: {r.text[:200]}"
+    )
     assert "text/html" in r.headers.get("content-type", ""), (
         f"Expected HTML content-type, got: {r.headers.get('content-type')}"
     )
@@ -71,6 +73,4 @@ async def test_mvp_backend_apis_reachable_through_shell_proxy(
         f"Backend health at '{path}' returned {r.status_code}: {r.text[:200]}"
     )
     body = r.json()
-    assert body.get("status") == "ok", (
-        f"Expected status=ok from '{path}', got: {body}"
-    )
+    assert body.get("status") == "ok", f"Expected status=ok from '{path}', got: {body}"

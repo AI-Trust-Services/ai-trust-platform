@@ -79,9 +79,7 @@ async def _setup_system_with_open_assessment(client: httpx.AsyncClient) -> str:
     assert r.status_code == 201, r.text
     system_id = r.json()["system"]["id"]
 
-    r = await client.post(
-        f"/v1/systems/{system_id}/assessment/open", headers=_hdr()
-    )
+    r = await client.post(f"/v1/systems/{system_id}/assessment/open", headers=_hdr())
     assert r.status_code == 200, r.text
     return system_id
 
