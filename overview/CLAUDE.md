@@ -5,6 +5,8 @@ Compliance-posture MFE, reads Postgres only. The frontend is a React/Vite MFE (t
 
 The landing also calls other backends directly (build-time `VITE_*_API_BASE`): registry `/me/open-tasks` + `/me/systems`, compliance `/assessments`, and users `/me` + `/me/organization-contacts` + `/users/by-role`.
 
+**"My AI Systems" table** (`components/landing/MySystemsSection.tsx`, owner view) — one row per owned system from `/me/systems`. Both the **Risk classification** and **Org role** columns show only the **CO-confirmed** value: masked to "Pending" until `workflow_status === "approved"` (mirrors the registry Systems list #484/#443; the preliminary value lives only on the detail-page assessment table, #529). Masking is applied at the call site (`approved ? value : "pending"`) so the shared `components/TierBadge.tsx` and the CO-facing `ReviewQueueTable`/`RecentSystemsPanel` are left unchanged. `RoleBadge` (`components/Badges.tsx`) is a pure renderer of the role it is given.
+
 ## Routes (HashRouter, `src/index.tsx`)
 The overview MFE serves **three** nav-accessible pages from one bundle; each Luigi nav node points at a different hash route (same pattern as compliance's `#/assessments`, `#/obligations`, …):
 - `#/overview` → `views/Landing.tsx` — the Landing Zone (owner / CO variants). Nav node `overview`.

@@ -11,18 +11,18 @@
 #   export KUBECONFIG=/path/to/shoot-kubeconfig.yaml
 #   bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name> [--namespace=<namespace>]
 #
-# --namespace (default: ai-trust):
-#   "ai-trust" is the platform's existing, long-running namespace (currently
-#   deployed on ai-trust-main) — the default when no --namespace flag is given.
-#   All 5 steps run identically for every namespace, ai-trust included — nothing
+# --namespace (default: ai-trust-platform):
+#   "ai-trust-platform" is the platform's existing, long-running namespace (currently
+#   deployed on ai-trust-prod) — the default when no --namespace flag is given.
+#   All 5 steps run identically for every namespace, ai-trust-platform included — nothing
 #   is special-cased. Pass --namespace=<name> to additionally provision a
-#   developer/PR namespace on a shared cluster (e.g. ai-trust-test), derived
+#   developer/PR namespace on a shared cluster (e.g. ai-trust-dev), derived
 #   from the PR author, so it can coexist with others:
-#     bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-test --namespace=alice
+#     bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=alice
 #   Steps are idempotent — safe to re-run for a namespace that's already set up.
 #
 # Hostnames are read from k8s/gardener_init/env/<cluster-name>/.env. For any
-# namespace other than ai-trust, the app/keycloak/minio hostnames are instead
+# namespace other than ai-trust-platform, the app/keycloak/minio hostnames are instead
 # derived as subdomains of the shoot domain: <namespace>.<shoot-domain>,
 # keycloak.<namespace>.<shoot-domain>, minio.<namespace>.<shoot-domain>.
 # Copy k8s/gardener_init/env/example/.env to env/<cluster-name>/.env and fill in before running.
@@ -37,13 +37,14 @@
 #   5. Applies rbac.yaml — grants the GitHub Actions OIDC identity the permissions
 #      needed by bootstrap-gardener.yml (target namespace + ocm-system namespace).
 #
-# Run garden-cluster-init.sh first (with the garden KUBECONFIG) for structured auth.
-# See k8s/README.md "Adding a new cluster" for the full walkthrough.
+# Prerequisite: StructuredAuthentication must already be applied to the garden cluster
+# by the Gardener project admin (one-time, ConfigMap lives on the garden cluster).
+# See k8s/README.md "Cluster authentication" for details.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLUSTER_NAME="${1:-}"
-NAMESPACE="ai-trust"
+NAMESPACE="ai-trust-platform"
 
 # Parse optional --namespace=<value> argument
 for arg in "${@:2}"; do
@@ -80,11 +81,11 @@ fi
 # Derive the shoot base domain from the app host (everything after the first label)
 SHOOT_DOMAIN="${APP_HOST#*.}"
 
-# ai-trust's hostnames come straight from the cluster's .env file (the platform's
+# ai-trust-platform's hostnames come straight from the cluster's .env file (the platform's
 # canonical, already-registered domain). Any other namespace gets its own
-# subdomain derived from the shoot domain so it doesn't collide with ai-trust or
+# subdomain derived from the shoot domain so it doesn't collide with ai-trust-platform or
 # with other namespaces on the same cluster.
-if [[ "$NAMESPACE" != "ai-trust" ]]; then
+if [[ "$NAMESPACE" != "ai-trust-platform" ]]; then
   BASE_HOST="$APP_HOST"
   APP_HOST="${NAMESPACE}.${BASE_HOST}"
   KEYCLOAK_HOST="keycloak.${NAMESPACE}.${BASE_HOST}"
@@ -171,7 +172,7 @@ fi
 
 # Merge this namespace's hostnames into whatever is already annotated instead of
 # overwriting, so multiple namespaces sharing this Traefik LB Service (e.g. the
-# ai-trust namespace plus several developer namespaces on ai-trust-test) keep
+# ai-trust namespace plus several developer namespaces on ai-trust-dev) keep
 # resolving after shoot-cluster-init.sh is (re-)run for any one of them.
 EXISTING_DNSNAMES=$(kubectl get svc traefik -n default \
   -o jsonpath='{.metadata.annotations.dns\.gardener\.cloud/dnsnames}' 2>/dev/null || true)
@@ -248,12 +249,12 @@ echo "==> [5/5] Applying RBAC (creates ${NAMESPACE} and ocm-system roles for CI)
 sed "s/\${NAMESPACE}/${NAMESPACE}/g" "$SCRIPT_DIR/rbac.yaml" | kubectl apply -f -
 
 # The `garden-reinstall` PR label force-deletes StatefulSets/ReplicaSets/Pods in the PR author's
-# namespace. Those extra rights are only granted on the ai-trust-test cluster - never ai-trust-main.
-if [[ "$CLUSTER_NAME" == "ai-trust-test" ]]; then
+# namespace. Those extra rights are only granted on the ai-trust-dev cluster - never ai-trust-prod.
+if [[ "$CLUSTER_NAME" == "ai-trust-dev" ]]; then
   echo "    Applying reinstall RBAC (garden-reinstall label) for namespace ${NAMESPACE}"
   sed "s/\${NAMESPACE}/${NAMESPACE}/g" "$SCRIPT_DIR/rbac-reinstall.yaml" | kubectl apply -f -
 else
-  echo "    Skipping reinstall RBAC (only applied on ai-trust-test, this is '${CLUSTER_NAME}')"
+  echo "    Skipping reinstall RBAC (only applied on ai-trust-dev, this is '${CLUSTER_NAME}')"
 fi
 
 echo ""
@@ -268,4 +269,4 @@ echo "      kubectl describe certificate.cert.gardener.cloud ai-trust-tls -n ${N
 echo ""
 echo "    Bootstrap and deploy the platform:"
 echo "      ai-trust namespace: gh workflow run bootstrap-gardener.yml --field cluster=${CLUSTER_NAME}"
-echo "      other namespaces:   comment /garden-deploy on your PR (namespace ${NAMESPACE} is now ready)"
+echo "      other namespaces:   push to your branch and use the 'garden-deploy' PR label (namespace ${NAMESPACE} is now ready)"

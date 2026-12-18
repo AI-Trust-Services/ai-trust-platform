@@ -3,7 +3,7 @@ name: Deployment Workflow
 # Builds every locally-built image and pushes to ghcr.io, packages the Helm chart,
 # builds an OCM component, and deploys to a Gardener cluster.
 #
-# Automatic (push to main): deploys to ai-trust-main, namespace=ai-trust.
+# Automatic (push to main): deploys to ai-trust-prod, namespace=ai-trust-platform.
 #
 # Manual (workflow_dispatch): optional branch (default: main branch),
 # gardener_cluster, and namespace inputs — useful for testing a feature branch
@@ -11,7 +11,7 @@ name: Deployment Workflow
 #   gh workflow run build-push-deploy.yml \
 #     --ref <branch> \
 #     -f branch=<branch> \
-#     -f gardener_cluster=ai-trust-test
+#     -f gardener_cluster=ai-trust-dev
 #
 # Produces a single "main-deployment" check run on the commit. Also seeds and
 # finalises an "integration-tests" commit status so integration-tests.yml can
@@ -29,11 +29,11 @@ on:
       gardener_cluster:
         description: "Gardener cluster to deploy to"
         required: false
-        default: ai-trust-main
+        default: ai-trust-prod
         type: choice
         options:
-          - ai-trust-main
-          - ai-trust-test
+          - ai-trust-prod
+          - ai-trust-dev
       namespace:
         description: "Namespace to deploy into (derived from actor when blank)"
         required: false
@@ -67,18 +67,18 @@ jobs:
           REF="${{ inputs.branch }}"
           echo "ref=${REF:-${{ github.sha }}}" >> "$GITHUB_OUTPUT"
 
-          # cluster: explicit input wins, else ai-trust-main
+          # cluster: explicit input wins, else ai-trust-prod
           CLUSTER="${{ inputs.gardener_cluster }}"
           if [[ -z "$CLUSTER" ]]; then
-            CLUSTER="ai-trust-main"
+            CLUSTER="ai-trust-prod"
           fi
           echo "cluster=${CLUSTER}" >> "$GITHUB_OUTPUT"
 
-          # namespace: explicit input wins; ai-trust-main always uses ai-trust;
-          # other clusters fall through to compute-vars (it defaults to github.actor)
+          # namespace: explicit input wins; ai-trust-prod always
+          # use ai-trust-platform; other clusters fall through to compute-vars (defaults to github.actor)
           NS="${{ inputs.namespace }}"
-          if [[ -z "$NS" && "$CLUSTER" == "ai-trust-main" ]]; then
-            NS="ai-trust"
+          if [[ -z "$NS" && "$CLUSTER" == "ai-trust-prod" ]]; then
+            NS="ai-trust-platform"
           fi
           echo "namespace=${NS}" >> "$GITHUB_OUTPUT"
 
@@ -128,7 +128,7 @@ jobs:
     name: main-deployment
     needs: prepare
     runs-on: ubuntu-24.04
-    environment: ${{ needs.prepare.outputs.cluster == 'ai-trust-main' && 'main' || '' }}
+    environment: ${{ needs.prepare.outputs.cluster == 'ai-trust-prod' && 'main' || '' }}
     env:
       HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -186,7 +186,6 @@ jobs:
           vite_audit_api_base:      ${{ vars.VITE_AUDIT_API_BASE || '/api/audit/v1' }}
           vite_admin_api_base:      ${{ vars.VITE_ADMIN_API_BASE || '/api/admin/v1' }}
           vite_indexing_api_base:   ${{ vars.VITE_INDEXING_API_BASE || '/api/indexing/v1' }}
-          vite_testbed_api_base:    ${{ vars.VITE_TESTBED_API_BASE || '/api/ai-test-bed/v1' }}
 
       - name: Package and push Helm chart
         uses: ./.github/actions/package-chart

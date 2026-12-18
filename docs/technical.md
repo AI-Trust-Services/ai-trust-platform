@@ -36,7 +36,7 @@
 ┌──────────────────────────────────────────────────────────────────────────┐
 │  Reverse Proxy / Shell (nginx, port 8080)                                │
 │  Routes /registry/, /compliance/, /overview/, /users/, /audit/,          │
-│  /admin/, /monitoring/, /alerts/, /dta/, /ai-test-bed/ → MFE bundles    │
+│  /admin/, /monitoring/, /alerts/, /dta/ → MFE bundles                   │
 │  Routes /api/registry/, /api/compliance/, … → backend FastAPI services   │
 └──────────────────────────────────────────────────────────────────────────┘
          │
@@ -51,8 +51,7 @@
          ├─── decision-trace-analyzer (FastAPI, port 8006) [MVP-off]
          ├─── document-indexing (FastAPI, port 8011)
          ├─── embedding-service (FastAPI, port 8012)
-         ├─── cognee-eval (FastAPI, port 8014)
-         └─── ai-test-bed (FastAPI, port 8013) [MVP-off]
+         └─── cognee-eval (FastAPI, port 8014)
                      │
          ┌───────────┴────────────────────────────────┐
          ▼                                             ▼
@@ -88,16 +87,17 @@
 | Keycloak 25 | Deployment | Authentication — session management, OIDC tokens |
 | OpenFGA v1.18 | Deployment | Authorization — RBAC enforcement |
 | oauth2-proxy v7.6 | Deployment | OIDC proxy — authenticates browser sessions |
-| cognee-eval | Deployment/StatefulSet | Graph-based grounded Q&A over EU AI Act text |
+| cognee-eval | Deployment | Graph-based grounded Q&A over EU AI Act text |
 
 ### 1.4 Key data flows
 
 **Registration → Classification**
 ```
 Browser POST /api/registry/v1/intake
-  → classifier.py (pure Python, < 10 ms)
-  → ai_systems row (Postgres)
+  → ai_systems row (Postgres, tier="pending")
   → AuditEvent (Postgres buffer → ClickHouse)
+  → (later) POST /assessment/open → questionnaire pipeline → classification pipeline
+  → hierarchy_solver.py resolves winning tier → CO issues final tier
 ```
 
 **Assessment → Compliance score**
@@ -126,9 +126,8 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 **Purpose:** Central catalogue of all AI systems. Owns registration, classification, and the AI-assisted registration workflow.
 
 **Key functions:**
-- Register new AI systems (manual form or AI-assisted conversational flow)
-- Deterministic EU AI Act tier classification (`classifier.py`)
-- Reclassify when system fields change (`POST /reclassify`)
+- Register new AI systems (manual form or AI-assisted single-page assessment flow)
+- EU AI Act tier classification via questionnaire → `hierarchy_solver.py`
 - Track contributors, planned rollout dates, deployment countries
 - Provide per-user feeds for the landing page (open tasks, owned systems)
 - Run LLM pipelines for assessment prefill (questionnaire → classification → prefill orchestration)
@@ -142,7 +141,6 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 | `GET` | `/v1/systems` | List systems (paginated) |
 | `GET` | `/v1/systems/{id}` | System detail |
 | `PUT` | `/v1/systems/{id}` | Update system fields |
-| `POST` | `/v1/systems/{id}/reclassify` | Re-run classifier |
 | `POST` | `/v1/systems/{id}/questionnaire-llm-run` | Trigger LLM questionnaire pipeline |
 | `POST` | `/v1/systems/{id}/assessment/open` | Open/prefill an assessment cycle |
 | `POST` | `/v1/systems/{id}/assessment/finalize` | Finalize (all questions confirmed) |
@@ -152,7 +150,6 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 | `POST` | `/v1/systems/{id}/assessment/start-new` | Start a new assessment cycle (supersedes current) |
 | `GET` | `/v1/me/systems` | Systems owned by the calling user |
 | `GET` | `/v1/me/open-tasks` | Open questionnaire tasks for the calling user |
-| `POST` | `/v1/classify/evaluate` | Side-effect-free classification (AI test bed) |
 
 ### 2.2 Compliance Module (`compliance/`)
 
@@ -266,37 +263,19 @@ Both tools are best-effort: if unavailable they return an "unavailable" string t
 **Purpose:** Graph-based grounded Q&A over the EU AI Act full text, used as a retrieval backend for the Compliance Advisor.
 
 **How it works:**
-1. The EU AI Act PDF is ingested into a **Kuzu graph database** (`POST /v1/ingest`) — entities and relationships extracted, vectors stored in LanceDB (768-dim Snowflake model).
-2. At query time (`POST /v1/evaluate`), the graph is traversed + retrieved to answer EU AI Act questions with cited passages.
-3. In production the graph is **frozen** (a pre-built image snapshot hydrated by an init container at startup). `COGNEE_READONLY=true` disables ingest and feedback routes.
+1. The EU AI Act graph is built and exported in **ai-test-lab**, packaged as a digest-pinned Docker image, and hydrated into an `emptyDir` by an init container at pod startup.
+2. At query time (`POST /v1/evaluate`), LanceDB is searched for relevant passages, then Thalamus generates a grounded answer.
+3. The service is **always read-only** — no ingest or feedback routes exist. A startup `consistency_check()` gates readiness; a bad snapshot keeps the pod NotReady without restarting it (liveness uses `/livez`, readiness uses `/health`).
 
-**Deployment modes:**
+**Deployment:**
 
-| Mode | Kubernetes workload | Use case |
-|---|---|---|
-| Frozen-graph (production) | `Deployment` + init container | Pre-built EU AI Act graph, read-only |
-| StatefulSet (ingest) | `StatefulSet` + PVC | Full ingest + feedback loop for graph updates |
+cognee-eval renders as a `Deployment` + `emptyDir` only when `cogneeEval.graphImage` is set to a digest-pinned `@sha256` ref. When unset (e.g. kind without `COGNEE_GRAPH_TAG`), the template is skipped and the platform runs without it — the Compliance Advisor degrades gracefully (no Act grounding).
 
-cognee-eval is **enabled by default** (`cogneeEval.enabled: true` in `values.yaml`).
+cognee-eval is **conditional** (deployed only when `cogneeEval.graphImage` is set in `values.yaml`).
 
-### 2.10 AI Test Bed (`ai-test-bed/`) [MVP-off]
+### 2.10 AI Test Bed [removed]
 
-**Purpose:** EU AI Act classification test harness. Tests the full RAG-augmented classification pipeline against known expected tiers.
-
-**How it works:**
-1. YAML fixture files define test scenarios (system metadata + uploaded documents + expected tier).
-2. The orchestrator calls `document-indexing /v1/retrieve` for RAG context, then calls `ai-system-registry /v1/classify/evaluate` (side-effect-free).
-3. Results are compared against expected tiers and stored in `test_bed_runs`.
-
-**Seeded test scenarios:**
-
-| ID | Name | Expected tier |
-|---|---|---|
-| `SYS-TBHIRING` | Hiring screener | `high` |
-| `SYS-TBCHATBOT` | Internal chatbot | `transparency` |
-| `SYS-TBCREDIT` | Credit scoring | `high` |
-
-The ai-test-bed MFE is currently disabled (`enabled: false` in `values.yaml`). The document-indexing backend it depends on remains enabled.
+The ai-test-bed service and its `testbed-seed` Job have been deleted (issue #492). The `test_bed_runs` table and migration `0036` remain in the schema for data-history continuity but are no longer written to.
 
 ### 2.11 Monitoring and Alerts (`monitoring/`, `alerts/`) [MVP-off]
 
@@ -407,15 +386,9 @@ Evidence approved
 
 1. **User** (AI Engineer or Business Owner) opens the registration form or AI-assisted chat.
 2. **System** collects: name, purpose, lifecycle, planned rollout date, deployment country, Git repository URL.
-3. **If AI-assisted:** conversational LLM extracts fields; engineer fills technical flags (Art. 5, Annex III, GPAI, transparency).
-4. **Classifier** (`classifier.py`) applies the waterfall deterministically:
-   - Art. 5 flags → `prohibited`
-   - GPAI + compute ≥ 10²⁵ FLOPs → `gpai-systemic`
-   - GPAI + compute < 10²⁵ FLOPs → `gpai-standard`
-   - Any Annex III flag → `high`
-   - Chatbot or synthetic content → `transparency`
-   - None of the above → `minimal_no`
-5. **System** is persisted with the tier and an audit event `system.registered` is logged.
+3. **System** is persisted as a pending stub (`tier="pending"`) and an audit event `system.registered` is logged.
+4. **Assessment opened** (`POST /assessment/open`) → questionnaire pipeline (LLM answers all questions using indexed docs) → classification pipeline (LLM derives per-label EU AI Act classifications) → `hierarchy_solver.py` resolves the winning tier and org role and writes them to the system row.
+5. **Compliance Officer issues** the final classification (`POST /assessment/issue`) with the CO-selected tier.
 
 ### 4.2 Assessment Lifecycle
 
@@ -487,7 +460,7 @@ Three pipelines are orchestrated by the registry backend:
 | **2 — Classification** | `POST /classification-llm-run` | Derives per-label EU AI Act risk/role classifications from questionnaire results; stores in MinIO |
 | **3 — Prefill orchestration** | `POST /assessment/open` (and `/start-new`, which calls open internally) | Runs pipelines 1 + 2, then seeds `question_states` with AI-prefilled answers, confidence levels, and evidence references |
 
-**Key design constraint:** The LLM never decides the EU AI Act tier during registration — `classifier.py` is a deterministic rule engine that maps input flags to a tier. During assessment prefill (pipeline 3), however, `_on_classification_done` resolves the winning risk label via `hierarchy_solver.solve()` and writes the mapped tier to `ai_systems`; the Compliance Officer then issues the final classification through `POST /assessment/issue`, which stores the CO-selected tier on the assessment snapshot. These are three separate decision paths: (1) flag-based classifier at registration, (2) label-hierarchy resolver after prefill, (3) CO-issued tier at assessment issuance.
+**Key design constraint:** The LLM never decides the EU AI Act tier unilaterally. During assessment prefill (pipeline 3), `_on_classification_done` resolves the winning risk label via `hierarchy_solver.solve()` and writes the mapped tier to `ai_systems`; the Compliance Officer then issues the final classification through `POST /assessment/issue`, which stores the CO-selected tier on the assessment snapshot. These are two separate decision paths: (1) label-hierarchy resolver after prefill, (2) CO-issued tier at assessment issuance. Registration always creates a `tier="pending"` stub — no classification runs at intake time (`classifier.py` was removed in issue #492).
 
 See [docs/llm-pipelines.md](llm-pipelines.md) for the full pipeline design and failure policy.
 
@@ -597,7 +570,7 @@ The platform is packaged as an **OCM component** and deployed via **Flux HelmRel
 # Trigger build + deploy to a cluster from any branch:
 gh workflow run build-push-deploy.yml \
   --ref <branch> \
-  --field gardener_cluster=ai-trust-test \
+  --field gardener_cluster=ai-trust-dev \
   --field namespace=<namespace>
 
 # Check deployment status:
@@ -635,13 +608,12 @@ The following services are implemented but disabled. No code deletion is require
 
 | Service | Toggle |
 |---|---|
-| AI test bed | `components[ai-test-bed].enabled` in `values.yaml` |
 | GenAI observability (monitoring, alerts, DTA) | `policyChecker.enabled`, component `enabled` flags |
 | OTLP pipeline + RabbitMQ | `otel.enabled`, `rabbitmq.enabled` |
 
 Re-enable checklist: `docker-bake.hcl`, `.ocm/component-constructor.yaml`, `build-and-load-images.sh`, `shell/nginx.conf`, `shell/public/luigi-config.js`, `values.yaml`.
 
-> `cognee-eval` is **enabled by default** (`cogneeEval.enabled: true`). The Compliance Advisor depends on it for EU AI Act Q&A grounding. Document-indexing is also always enabled — the ai-test-bed disables only its own MFE, not the indexing backend it uses.
+> `cognee-eval` is **conditional** (deployed only when `cogneeEval.graphImage` is set). The Compliance Advisor depends on it for EU AI Act Q&A grounding but degrades gracefully when absent. Document-indexing is always enabled.
 
 ### 7.6 Environment variables
 
@@ -657,7 +629,7 @@ All credentials are stored in a Kubernetes Secret `ai-trust-env` created by `k8s
 | Document indexing | `EMBED_MODEL` (default `intfloat/multilingual-e5-small`, 384-dim), `EMBEDDING_DIM` |
 | Compliance Advisor | `ADVISOR_TRACING` (`false`), `ADVISOR_TOOL_CALLS_LIMIT` (`10`), `ADVISOR_REQUEST_LIMIT`, `ADVISOR_TOKEN_LIMIT`, `ADVISOR_TIMEOUT_SECONDS`, `COGNEE_BACKEND_URL`, `INDEXING_BACKEND_URL` |
 | Langfuse | `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` |
-| cognee-eval | `COGNEE_READONLY` (`true`), `COGNEE_GRAPH_TAG` (digest-pinned snapshot ref) |
+| cognee-eval | `COGNEE_GRAPH_TAG` (digest-pinned snapshot ref), `COGNEE_CONSISTENCY_TIMEOUT` (default `30`s) |
 | Tenancy | `TENANCY_MODE` (`single`, `jwt`, or `header`) |
 | External API | `EXTERNAL_API_TOKEN`, `EXTERNAL_API_SERVICE_PRINCIPAL` |
 | Batch import | `ENABLE_BATCH_IMPORT` (`false`) — enables the bulk AI system import endpoint (`POST /v1/intake/batch`); off by default |
@@ -755,11 +727,11 @@ The platform implements support for **Regulation (EU) 2024/1689**:
 
 ### 9.3 Deterministic classification
 
-The classifier (`ai-system-registry/backend/app/classifier.py`) is a pure Python function with no I/O and no randomness. Given the same input flags, it always produces the same tier:
+The hierarchy solver (`ai-system-registry/backend/app/hierarchy_solver.py`) is a pure Python function with no I/O and no randomness. Given the same label confidences from the classification pipeline, it always produces the same tier:
 
-- The EU AI Act risk tier is always reproducible from the input fields stored in the database.
-- Auditors can verify any classification by inspecting the stored flags and re-running the classifier.
-- LLM outputs never influence the tier — they only influence the input flags (questionnaire answers), which the owner reviews and confirms before submission.
+- The EU AI Act risk tier is always reproducible from the pipeline-2 classification results stored in MinIO.
+- Auditors can verify any classification by inspecting the stored questionnaire answers, pipeline outputs, and hierarchy-solver logic.
+- LLM outputs never directly set the tier — they produce per-label classifications which the deterministic hierarchy solver maps to a tier; the owner then reviews and confirms answers before the CO issues the final tier.
 
 ### 9.4 Dual risk labelling (high + transparency obligations)
 
@@ -1149,7 +1121,7 @@ Each obligation cluster is broken down into individual, verifiable requirements.
 | **Audit event** | An immutable log record of a significant platform action, stored in ClickHouse |
 | **Business Owner** | The person responsible for a business domain who registers and owns an AI system |
 | **Cascade** | Automatic propagation of an approval upward through requirements → obligations → assessment score → compliance |
-| **Classifier** | The deterministic Python function (`classifier.py`) that assigns an EU AI Act tier from input flags |
+| **Classifier** | Removed in issue #492. Tier assignment now uses the questionnaire + classification LLM pipelines resolved by the deterministic `hierarchy_solver.py` |
 | **Cluster ID** | Stable identifier for an obligation group, e.g. `P-RM` (Provider — Risk Management) |
 | **CO** | Compliance Officer — the role that reviews and approves assessments |
 | **cognee** | Open-source graph-based knowledge engine used by cognee-eval to store and query the EU AI Act as a structured graph |
@@ -1179,5 +1151,5 @@ Each obligation cluster is broken down into individual, verifiable requirements.
 | **Systemic risk** | A GPAI model with training compute ≥ 10²⁵ FLOPs, triggering enhanced obligations under the EU AI Act |
 | **Thalamus** | The platform's default OpenAI-compatible LLM inference backend; also used for embeddings (`THALAMUS_EMBEDDING_MODEL`) |
 | **Tier** | The EU AI Act risk classification assigned to an AI system: `prohibited`, `gpai-systemic`, `gpai-standard`, `high`, `transparency`, `minimal_no`, `pending` |
-| **Waterfall** | The sequential classifier logic: each tier is checked from highest risk down; classification stops at the first match |
+| **Waterfall** | The sequential hierarchy-solver logic: each risk label is checked from highest risk down; classification stops at the first match (implemented in `hierarchy_solver.py`) |
 | **Workflow status** | The lifecycle state of an AI system: draft, business_pending, technical_pending, pending_review, info_requested, approved, rejected, returned |

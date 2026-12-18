@@ -11,7 +11,7 @@ import {
 import { api } from "../../api/client";
 import type { IndexedDocument } from "../../types";
 import { usePermissions } from "../../hooks/usePermissions";
-import { Button } from "@/components/ui/button";
+import { Button } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 type Method = "ai" | "manual";

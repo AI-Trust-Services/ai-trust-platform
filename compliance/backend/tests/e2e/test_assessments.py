@@ -8,7 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trust_persistence.database import engine
-from ai_trust_persistence.models import AISystem, AuditEvent, Obligation
+from ai_trust_persistence.models import AISystem, Assessment, AuditEvent, Obligation
 from tests.e2e.conftest import (
     _test_engine,
     create_assessment,
@@ -16,6 +16,13 @@ from tests.e2e.conftest import (
     create_requirement,
     create_system,
 )
+
+# Personas for the delete/abort authorisation rules (Owner until submitted, then CO).
+_OWNER = "owner-user"
+_OWNER_H = {"x-forwarded-preferred-username": _OWNER}
+_CONTRIB_H = {"x-forwarded-preferred-username": "contributor-user"}
+_CO = "co-user"
+_CO_H = {"x-forwarded-preferred-username": _CO}
 
 # ---------------------------------------------------------------------------
 # Health
@@ -253,6 +260,33 @@ async def test_get_assessment_404_on_missing(client: httpx.AsyncClient):
     assert r.status_code == 404
 
 
+async def test_get_assessment_exposes_co_issued_snapshot(client: httpx.AsyncClient):
+    """AssessmentResponse surfaces the per-cycle classification snapshot.
+
+    tier / org_role / co_issued_transparency are frozen onto the Assessment row
+    when the CO issues (written by the registry's single-page flow). Exposing them
+    lets the registry's assessment table show a superseded cycle's own frozen
+    values instead of the live system row (#529). Compliance has no endpoint that
+    writes the snapshot, so seed it directly.
+    """
+    system = await create_system()
+    ass = await create_assessment(client, system["id"])
+    # Freshly created cycle has no snapshot yet — fields present but null.
+    assert ass["org_role"] is None
+    assert ass["tier"] is None
+    async with AsyncSession(_test_engine) as session:
+        await session.execute(
+            update(Assessment)
+            .where(Assessment.id == ass["id"])
+            .values(org_role="deployer", tier="high", co_issued_transparency=True)
+        )
+        await session.commit()
+    body = (await client.get(f"/v1/assessments/{ass['id']}")).json()
+    assert body["org_role"] == "deployer"
+    assert body["tier"] == "high"
+    assert body["co_issued_transparency"] is True
+
+
 # ---------------------------------------------------------------------------
 # PUT /assessments/{id}
 # ---------------------------------------------------------------------------
@@ -289,9 +323,9 @@ async def test_update_approved_assessment_returns_409(client: httpx.AsyncClient)
 
 
 async def test_delete_assessment(client: httpx.AsyncClient):
-    system = await create_system()
+    system = await create_system(business_owners=_OWNER)
     ass = await create_assessment(client, system["id"])
-    r = await client.delete(f"/v1/assessments/{ass['id']}")
+    r = await client.delete(f"/v1/assessments/{ass['id']}", headers=_OWNER_H)
     assert r.status_code == 200
     assert (await client.get(f"/v1/assessments/{ass['id']}")).status_code == 404
 
@@ -305,12 +339,12 @@ async def test_delete_assessment_removes_generated_requirements(
     client: httpx.AsyncClient,
 ):
     # Auto-generated requirements should be cleaned up when the assessment is deleted.
-    system = await create_system(tier="high")
+    system = await create_system(tier="high", business_owners=_OWNER)
     ass = await create_assessment(client, system["id"])
     before = (await client.get(f"/v1/requirements?ai_system_id={system['id']}")).json()
     assert len(before) == 60
 
-    r = await client.delete(f"/v1/assessments/{ass['id']}")
+    r = await client.delete(f"/v1/assessments/{ass['id']}", headers=_OWNER_H)
     assert r.status_code == 200
     assert r.json()["requirements_deleted"] == 60
 
@@ -323,7 +357,7 @@ async def test_delete_assessment_keeps_manual_requirements(client: httpx.AsyncCl
     # linked to an obligation that belongs to a DIFFERENT assessment — the FK cascade
     # from assessment→obligation→requirement deletes even manual requirements if they
     # share the deleted assessment's obligation chain.
-    system = await create_system(tier="high")
+    system = await create_system(tier="high", business_owners=_OWNER)
     ass = await create_assessment(client, system["id"])
     # A second assessment on the same system provides an obligation whose chain
     # is NOT deleted when we delete the first assessment.
@@ -333,7 +367,7 @@ async def test_delete_assessment_keeps_manual_requirements(client: httpx.AsyncCl
         client, obligation_id=obs2[0]["id"], title="Manual requirement"
     )
 
-    r = await client.delete(f"/v1/assessments/{ass['id']}")
+    r = await client.delete(f"/v1/assessments/{ass['id']}", headers=_OWNER_H)
     assert r.status_code == 200
     assert r.json()["requirements_deleted"] == 60  # only the generated ones from ass
 
@@ -372,9 +406,9 @@ async def test_delete_inactive_assessment_returns_409(client: httpx.AsyncClient)
 
 
 async def test_abort_draft_assessment_deletes_it(client: httpx.AsyncClient):
-    system = await create_system()
+    system = await create_system(business_owners=_OWNER)
     ass = await create_assessment(client, system["id"])
-    r = await client.post(f"/v1/assessments/{ass['id']}/abort")
+    r = await client.post(f"/v1/assessments/{ass['id']}/abort", headers=_OWNER_H)
     assert r.status_code == 200
     assert r.json()["status"] == "deleted"
     assert (await client.get(f"/v1/assessments/{ass['id']}")).status_code == 404
@@ -388,6 +422,101 @@ async def test_abort_approved_assessment_returns_409(client: httpx.AsyncClient):
     await client.post(f"/v1/assessments/{ass['id']}/approve")
     r = await client.post(f"/v1/assessments/{ass['id']}/abort")
     assert r.status_code == 409
+
+
+# ---------------------------------------------------------------------------
+# Delete / abort authorisation: Owner until submitted, then CO only.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def co_only_approves():
+    """Only _CO holds assessments:approve; everyone keeps every other permission."""
+    import ai_trust_authorization.openfga_client as _fga
+
+    original = _fga.check
+
+    async def _check(user, relation, *_a, **_kw):
+        if relation == "can_approve_assessments":
+            return user == f"user:{_CO}"
+        return True
+
+    _fga.check = _check
+    yield
+    _fga.check = original
+
+
+async def _submitted(client: httpx.AsyncClient, **sys_kwargs) -> tuple[dict, dict]:
+    system = await create_system(business_owners=_OWNER, **sys_kwargs)
+    ass = await create_assessment(client, system["id"])
+    await create_obligation(client, ass["id"])
+    r = await client.post(f"/v1/assessments/{ass['id']}/submit")
+    assert r.json()["status"] == "submitted"
+    return system, ass
+
+
+@pytest.mark.parametrize("path,method", [("", "delete"), ("/abort", "post")])
+async def test_non_owner_cannot_delete_draft(
+    client: httpx.AsyncClient, co_only_approves, path, method
+):
+    # Contributor and CO (not owner) are both refused before submission.
+    system = await create_system(business_owners=_OWNER)
+    ass = await create_assessment(client, system["id"])
+    for headers in (_CONTRIB_H, _CO_H):
+        r = await getattr(client, method)(
+            f"/v1/assessments/{ass['id']}{path}", headers=headers
+        )
+        assert r.status_code == 403
+    r = await getattr(client, method)(
+        f"/v1/assessments/{ass['id']}{path}", headers=_OWNER_H
+    )
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("path,method", [("", "delete"), ("/abort", "post")])
+async def test_only_co_can_delete_submitted(
+    client: httpx.AsyncClient, co_only_approves, path, method
+):
+    system, ass = await _submitted(client, workflow_status="pending_review")
+    for headers in (_OWNER_H, _CONTRIB_H):
+        r = await getattr(client, method)(
+            f"/v1/assessments/{ass['id']}{path}", headers=headers
+        )
+        assert r.status_code == 403
+    r = await getattr(client, method)(
+        f"/v1/assessments/{ass['id']}{path}", headers=_CO_H
+    )
+    assert r.status_code == 200
+    # Deleting the in-flight cycle unlocks the system (else it stays pending_review).
+    async with AsyncSession(_test_engine) as session:
+        row = await session.get(AISystem, system["id"])
+        assert row.workflow_status == "draft"
+
+
+async def test_only_assigned_co_can_delete_submitted(
+    client: httpx.AsyncClient, co_only_approves
+):
+    _, ass = await _submitted(client, compliance_officer_username="other-co")
+    r = await client.delete(f"/v1/assessments/{ass['id']}", headers=_CO_H)
+    assert r.status_code == 403
+
+
+@pytest.mark.parametrize("path,method", [("", "delete"), ("/abort", "post")])
+async def test_deleting_stray_draft_keeps_review_lock(
+    client: httpx.AsyncClient, co_only_approves, path, method
+):
+    # A second (draft) cycle next to one under review: deleting the draft must not
+    # release the system lock, or the submitted cycle becomes editable without a
+    # CO decision.
+    system, _ = await _submitted(client, workflow_status="pending_review")
+    draft = await create_assessment(client, system["id"])
+    r = await getattr(client, method)(
+        f"/v1/assessments/{draft['id']}{path}", headers=_OWNER_H
+    )
+    assert r.status_code == 200
+    async with AsyncSession(_test_engine) as session:
+        row = await session.get(AISystem, system["id"])
+        assert row.workflow_status == "pending_review"
 
 
 # ---------------------------------------------------------------------------

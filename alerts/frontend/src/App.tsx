@@ -10,9 +10,9 @@ import { ActiveAlerts } from "./views/ActiveAlerts";
 import { AlertHistory } from "./views/AlertHistory";
 import { AlertRules } from "./views/AlertRules";
 import type { AlertEvent, AlertRule } from "./types";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Button } from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@ai-trust/ui";
 
 type Tab = "active" | "history" | "rules";
 

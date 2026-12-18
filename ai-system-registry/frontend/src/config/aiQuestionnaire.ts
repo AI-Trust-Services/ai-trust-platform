@@ -104,6 +104,24 @@ export function isMultiselect(
   return def.type === "MULTISELECT";
 }
 
+/** The "None of the above" option value on MULTISELECT questions. */
+export const NONE_OF_THE_ABOVE = "NOT_APPLICABLE";
+
+/**
+ * Toggle one option in a MULTISELECT value list. "None of the above" is mutually
+ * exclusive: selecting it clears every other option, and selecting any other option
+ * clears it. The server rejects mixed arrays, so every toggle path must use this.
+ */
+export function toggleMultiValue(current: string[], val: string): string[] {
+  if (val === NONE_OF_THE_ABOVE) {
+    return current.includes(val) ? [] : [NONE_OF_THE_ABOVE];
+  }
+  const without = current.filter((v) => v !== NONE_OF_THE_ABOVE);
+  return without.includes(val)
+    ? without.filter((v) => v !== val)
+    : [...without, val];
+}
+
 // Serialise a value list back into the raw stored form the answers map uses
 // (MULTISELECT → JSON string array; otherwise the single value or null). Mirrors
 // how question_states.answer is stored, so gating/solver read it consistently.
@@ -212,4 +230,20 @@ export function isGated(
   }
 
   return !evaluateNode(def.appliesWhen, maskedAnswers);
+}
+
+// Owner submit gate (#530): an assessment is "complete" (ready to submit) when
+// every non-gated question is OWNER-confirmed — gated questions can never be
+// confirmed and are excluded. Single source shared by the assessment app's
+// finalize button (AssessmentApp) and the system-detail status card
+// (SystemDetailPage) so the two surfaces never disagree on readiness.
+export function isAssessmentComplete(
+  questions: { question_key: string; answer: string | null; owner_confirmed: boolean }[],
+): boolean {
+  const answers: Record<string, string | null> = Object.fromEntries(
+    questions.map((q) => [q.question_key, q.answer ?? null]),
+  );
+  return ORDERED_QUESTION_IDS.filter((k) => !isGated(k, answers)).every(
+    (k) => questions.find((q) => q.question_key === k)?.owner_confirmed ?? false,
+  );
 }

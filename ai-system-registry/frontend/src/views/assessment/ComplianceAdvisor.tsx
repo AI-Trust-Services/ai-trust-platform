@@ -30,7 +30,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+} from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
 
 // Static per-section EU AI Act framing used to prefix chat turns with context.

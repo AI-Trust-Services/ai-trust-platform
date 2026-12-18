@@ -118,6 +118,8 @@ export interface AISystem {
   business_assignee_username: string | null;
   technical_assignee_username: string | null;
   compliance_officer_username: string | null;
+  // Owner (= creator) username. Gates assessment delete before submission.
+  business_owners: string | null;
   // When workflow_status === "info_requested", the section the CO reopened for revision.
   info_requested_section: "business" | "technical" | null;
   classification_rationale: ClassificationRationale | Array<{ flag: string; value: boolean | number; rationale: string }> | null;
@@ -144,6 +146,9 @@ export interface AISystem {
   training_compute_flops: number;
   is_chatbot: boolean;
   generates_synthetic_content: boolean;
+  // CO-issued Art. 50 transparency companion to the tier (#348) — single source
+  // of truth for the transparency label (set only when a CO issues; false until).
+  co_issued_transparency: boolean;
 }
 
 export interface ClassificationRationale {

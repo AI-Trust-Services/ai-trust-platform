@@ -6,10 +6,10 @@ import { useToast } from "../App";
 import { usePermissions } from "../hooks/usePermissions";
 import { SELECT_CLASS, LIFECYCLE_LABELS } from "../utils";
 import type { LifecycleKey } from "../types";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+import { Input } from "@ai-trust/ui";
+import { Textarea } from "@ai-trust/ui";
+import { Label } from "@ai-trust/ui";
+import { Button } from "@ai-trust/ui";
 
 // Only AI engineers and business owners may be assigned as contributors.
 const CONTRIBUTOR_ROLES = ["ai_engineer", "business_owner"];

@@ -192,3 +192,22 @@ def test_changed_from_ai_multiselect_order_and_toggle_back_not_a_change():
 
 def test_norm_answer_empty_forms_collapse():
     assert assessment._norm_answer("[]") == assessment._norm_answer("") == ""
+
+
+# ── "None of the above" (NOT_APPLICABLE) mutual exclusivity ──────────────────
+
+
+def test_mixed_none_of_the_above_detected():
+    f = assessment._is_mixed_none_of_the_above
+    assert f(["Defense", "NOT_APPLICABLE"]) is True
+    assert f(["NOT_APPLICABLE"]) is False
+    assert f(["Defense", "Health"]) is False
+    assert f(["NOT_APPLICABLE", "  "]) is False  # blank entries are ignored
+    assert f([]) is False
+
+
+def test_has_confirmable_answer_rejects_mixed_none_of_the_above():
+    f = assessment._has_confirmable_answer
+    assert f('["NOT_APPLICABLE"]') is True
+    assert f('["Defense"]') is True
+    assert f('["Defense","NOT_APPLICABLE"]') is False

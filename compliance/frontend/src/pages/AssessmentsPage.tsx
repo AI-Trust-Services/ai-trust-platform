@@ -13,15 +13,15 @@ import ScoreDonut from "../components/ScoreDonut";
 import { ASSESSMENT_STATUS_META, fmtDate, humanize } from "../utils";
 import { usePermissions } from "../hooks/usePermissions";
 import type { Assessment, AssessmentDetail, AISystem, Framework } from "../types";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
+import { Button } from "@ai-trust/ui";
+import { Input } from "@ai-trust/ui";
+import { Card } from "@ai-trust/ui";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+} from "@ai-trust/ui";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
+} from "@ai-trust/ui";
 
 const ALL = "__all__";
 
@@ -113,9 +113,20 @@ export default function AssessmentsPage() {
   }, []);
 
   const showToast = useToast();
-  const { can } = usePermissions();
+  const { can, username } = usePermissions();
   const mayWrite = can("assessments:write");
   const noWriteTitle = "Requires permission: assessments:write";
+
+  // Mirrors backend _assert_may_delete: Owner until submitted, then the reviewing CO.
+  function deleteBlockedReason(a: Assessment): string | null {
+    const sys = systemsById[a.ai_system_id];
+    if (["submitted", "pending_review", "under_review"].includes(a.status)) {
+      const isCo = can("assessments:approve") &&
+        (!sys?.compliance_officer_username || sys.compliance_officer_username === username);
+      return isCo ? null : "Only the compliance officer can delete a submitted assessment";
+    }
+    return sys?.business_owners === username ? null : "Only the system owner can delete this assessment";
+  }
 
   const load = useCallback(async () => {
     try {
@@ -300,7 +311,7 @@ export default function AssessmentsPage() {
                       )}
                       {!(["approved", "inactive"] as string[]).includes(a.status) && (
                         <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive"
-                          disabled={busy === a.id || !mayWrite} title={mayWrite ? undefined : noWriteTitle}
+                          disabled={busy === a.id || !!deleteBlockedReason(a)} title={deleteBlockedReason(a) ?? undefined}
                           onClick={async () => {
                             if (!confirm(`Delete "${a.title}"?`)) return;
                             setBusy(a.id);

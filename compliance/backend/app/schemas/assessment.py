@@ -87,6 +87,10 @@ class AssessmentResponse(BaseModel):
     # Per-cycle classification snapshot (set when the single-page CO issues) — lets
     # the registry show a superseded cycle's own frozen tier, not the live system row.
     tier: str | None = None
+    # Org role snapshot, same lifecycle as `tier` (frozen at CO issue). Null before
+    # issue; the registry's assessment table falls back to the live system row's
+    # preliminary role for not-yet-approved cycles (#529).
+    org_role: str | None = None
     co_issued_transparency: bool | None = None
     created_at: datetime
     updated_at: datetime

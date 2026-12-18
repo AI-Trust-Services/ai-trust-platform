@@ -21,12 +21,23 @@ spec:
       securityContext:
         fsGroup: 101 # clickhouse/clickhouse-server:24.5-alpine runs as uid/gid 101
       initContainers:
-        # fixes crash-loop (exit 243 MISMATCHING_USERS_FOR_PROCESS_AND_DATA) when the PVC
-        # already has data from a prior run owned by a different uid - only bites on reuse,
-        # but always safe to run.
+        # Prevents exit 243 (MISMATCHING_USERS_FOR_PROCESS_AND_DATA): ClickHouse checks that
+        # the owner UID of its data directory matches the running process UID (101). On a fresh
+        # PVC the volume root is uid=0 at mount time (fsGroup sets gid only); on a reused PVC
+        # files may be owned by a previous uid. Chown the mount point explicitly first (not
+        # just recursive) so the stat() ClickHouse does on startup sees uid=101 immediately.
+        # Also remove uuid/status so ClickHouse regenerates them cleanly on PVC reuse.
         - name: fix-perms
           image: {{ .Values.waitImages.busybox }}
-          command: ["sh", "-c", "chown -R 101:101 /var/lib/clickhouse"]
+          securityContext:
+            runAsUser: 0
+          command:
+            - sh
+            - -c
+            - |
+              chown 101:101 /var/lib/clickhouse
+              chown -R 101:101 /var/lib/clickhouse
+              rm -f /var/lib/clickhouse/uuid /var/lib/clickhouse/status
           volumeMounts:
             - name: data
               mountPath: /var/lib/clickhouse
@@ -54,13 +65,17 @@ spec:
           readinessProbe:
             exec:
               command: ["sh", "-c", "clickhouse-client --user \"$CLICKHOUSE_USER\" --password \"$CLICKHOUSE_PASSWORD\" --query 'SELECT 1'"]
-            initialDelaySeconds: 15
+            initialDelaySeconds: 30
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
           livenessProbe:
             exec:
               command: ["sh", "-c", "clickhouse-client --user \"$CLICKHOUSE_USER\" --password \"$CLICKHOUSE_PASSWORD\" --query 'SELECT 1'"]
-            initialDelaySeconds: 30
+            initialDelaySeconds: 60
             periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 4
       volumes:
         - name: config
           configMap:

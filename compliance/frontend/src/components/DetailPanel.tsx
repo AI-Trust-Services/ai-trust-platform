@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
-} from "@/components/ui/sheet";
-import { Badge } from "@/components/ui/badge";
+} from "@ai-trust/ui";
+import { Badge } from "@ai-trust/ui";
 
 interface DetailPanelProps {
   open?: boolean;

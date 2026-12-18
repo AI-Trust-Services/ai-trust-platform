@@ -91,7 +91,7 @@ runs:
       run: |
         ENV_FILE="k8s/env/${{ inputs.cluster }}/.env"
         if [[ ! -f "$ENV_FILE" ]]; then
-          echo "error: $ENV_FILE not found — create it from k8s/env/ai-trust-main/.env" >&2
+          echo "error: $ENV_FILE not found — create it from k8s/env/ai-trust-prod/.env" >&2
           exit 1
         fi
 

@@ -20,9 +20,9 @@ from ai_trust_persistence import SessionLocal
 from ai_trust_persistence.audit import log_audit_event
 from ai_trust_persistence.models.ai_system import AISystem
 from ai_trust_persistence.models.ai_system_model_card import AISystemModelCard
+from ai_trust_persistence.models.assessment import Assessment
 from ai_trust_persistence.models.model_card import ModelCard
 from app import minio_client
-from app.classifier import CLASSIFIER_INPUTS, classify
 from app.routers.workflow import _active_sub_assignment, _get_steps
 from app.schemas import (
     VALID_LIFECYCLES,
@@ -30,7 +30,6 @@ from app.schemas import (
     AISystemResponse,
     AISystemUpdate,
     DownloadUrlResponse,
-    IntakeResponse,
     QuestionnaireAnswersPatch,
     RegistrationDocument,
     SystemModelLinkBody,
@@ -163,7 +162,12 @@ async def list_systems(
     async with SessionLocal() as session:
         q = (
             select(AISystem)
-            .order_by(AISystem.created_at.desc())
+            # id is a secondary sort key so offset pagination is stable: a batch
+            # import inserts many rows in one transaction sharing the same
+            # created_at (func.now()), and without a tiebreaker Postgres may order
+            # successive LIMIT/OFFSET pages differently — dropping or duplicating
+            # rows across pages.
+            .order_by(AISystem.created_at.desc(), AISystem.id.desc())
             .limit(limit)
             .offset(offset)
         )
@@ -207,7 +211,7 @@ async def update_system(
     if immutable_attempted:
         raise HTTPException(
             422,
-            f"Fields are immutable (use /reclassify): {sorted(immutable_attempted)}",
+            f"Fields are immutable: {sorted(immutable_attempted)}",
         )
 
     # These map to NOT NULL columns. With exclude_unset an explicit null is "set",
@@ -231,44 +235,12 @@ async def update_system(
         if not row:
             raise HTTPException(404, f"System {system_id} not found")
 
-        flag_updates = CLASSIFIER_INPUTS & updates.keys()
-        # The technical section (manual_questionnaire flag checkboxes) is editable in
-        # technical_pending, and while an info request has reopened the technical section.
-        technical_reopened = (
-            row.workflow_status == "info_requested"
-            and row.info_requested_section == "technical"
-        )
-        technical_section_edit = bool(flag_updates) and (
-            row.workflow_status == "technical_pending" or technical_reopened
-        )
-
-        if technical_section_edit:
-            # Manual-questionnaire mode: the technical section is a checkbox form. Who may
-            # fill it is governed by the section edit-lock (owner, or the active
-            # sub-assignee) — this supersedes the plain workflow-level assignee guard.
-            await _assert_can_edit_section(session, row, "technical", current_user)
-        elif row.assignee_username and current_user != row.assignee_username:
+        if row.assignee_username and current_user != row.assignee_username:
             raise HTTPException(403, "Only the assigned user may update this system")
-
-        if (
-            flag_updates
-            and row.workflow_status not in ("draft", "rejected", "technical_pending")
-            and not technical_reopened
-        ):
-            raise HTTPException(
-                422,
-                "Risk flags can only be changed while the system is in draft, rejected, or technical_pending state",
-            )
 
         for field, value in updates.items():
             setattr(row, field, value)
         row.updated_at = datetime.now(UTC)
-
-        if flag_updates:
-            classification = classify(row)
-            row.tier = classification.tier
-            row.basis = classification.basis
-            row.annex_iii_area = classification.annex_iii_area
 
         await session.commit()
         await session.refresh(row)
@@ -280,28 +252,32 @@ async def update_system(
     return AISystemResponse.model_validate(row)
 
 
-@router.delete("/systems/{system_id}")
+@router.delete(
+    "/systems/{system_id}",
+    # Static gate before the DB read, so 404 vs 403 can't enumerate SYS-* IDs.
+    dependencies=[Depends(require_permission(SYSTEMS_WRITE))],
+)
 async def delete_system(system_id: str, request: Request) -> dict:
     current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
-    # Deny callers with neither permission *before* touching the DB, so a 404
-    # (missing row) vs 403 (real row) response can't be used to enumerate SYS-* IDs.
-    # can_write is only consulted for non-approvers, so fetch it lazily to avoid a
-    # second OpenFGA round-trip on the common approve path.
-    can_approve = await check_permission(current_user, SYSTEMS_APPROVE)
-    if not can_approve:
-        can_write = await check_permission(current_user, SYSTEMS_WRITE)
-        if not can_write:
-            raise HTTPException(403, "Permission denied")
     async with SessionLocal() as session:
-        result = await session.execute(select(AISystem).where(AISystem.id == system_id))
+        result = await session.execute(
+            select(AISystem).where(AISystem.id == system_id).with_for_update()
+        )
         row = result.scalar_one_or_none()
         if not row:
             raise HTTPException(404, f"System {system_id} not found")
-        if not can_approve and row.workflow_status != "draft":
+        # Only the Owner may delete — no approver bypass (a CO may delete only a
+        # system they own).
+        if current_user != (row.business_owners or "").strip():
+            raise HTTPException(403, "Only the system owner may delete this system")
+        # Assessments of any status (incl. approved/inactive) block deletion; they
+        # must be deleted explicitly first.
+        has_assessment = await session.scalar(
+            select(Assessment.id).where(Assessment.ai_system_id == system_id).limit(1)
+        )
+        if has_assessment:
             raise HTTPException(
-                403,
-                "Cannot delete a system once workflow has started. "
-                "Contact a compliance officer to remove it.",
+                409, "Delete all assessments of this system before deleting it"
             )
         name = row.name
         await session.delete(row)
@@ -317,58 +293,6 @@ async def delete_system(system_id: str, request: Request) -> dict:
         await session.commit()
     logger.info("system.deleted", extra={"system_id": system_id, "system_name": name})
     return {"status": "deleted", "id": system_id, "name": name}
-
-
-@router.post(
-    "/systems/{system_id}/reclassify",
-    response_model=IntakeResponse,
-    dependencies=[Depends(require_permission(SYSTEMS_WRITE))],
-)
-async def reclassify_system(system_id: str, request: Request) -> IntakeResponse:
-    current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
-    async with SessionLocal() as session:
-        result = await session.execute(select(AISystem).where(AISystem.id == system_id))
-        row = result.scalar_one_or_none()
-        if not row:
-            raise HTTPException(404, f"System {system_id} not found")
-
-        old_tier = row.tier
-        classification = classify(row)
-
-        row.tier = classification.tier
-        row.basis = classification.basis
-        row.annex_iii_area = classification.annex_iii_area
-        row.updated_at = datetime.now(UTC)
-
-        log_audit_event(
-            session,
-            actor=current_user,
-            action="system.reclassified",
-            resource_type="ai_system",
-            resource_id=system_id,
-            ai_system_id=system_id,
-            ai_system_name=row.name,
-            changes={"tier": {"before": old_tier, "after": classification.tier}}
-            if old_tier != classification.tier
-            else None,
-        )
-        await session.commit()
-        await session.refresh(row)
-
-    logger.info(
-        "system.reclassified",
-        extra={
-            "system_id": system_id,
-            "old_tier": old_tier,
-            "new_tier": classification.tier,
-            "basis": classification.basis,
-        },
-    )
-
-    return IntakeResponse(
-        system=AISystemResponse.model_validate(row),
-        classification=classification,
-    )
 
 
 @router.get(

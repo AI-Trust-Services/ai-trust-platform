@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Info, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@ai-trust/ui";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
-} from "@/components/ui/dropdown-menu";
+} from "@ai-trust/ui";
 import {
   api,
   type AssessmentSummary,
