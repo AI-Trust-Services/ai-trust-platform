@@ -59,9 +59,7 @@ async def _confirm_all_questions(
         qkey = q["question_key"]
         if not _is_confirmable(q):
             answer = (
-                _json.dumps(["NOT_APPLICABLE"])
-                if qkey in _MULTISELECT_KEYS
-                else "NO"
+                _json.dumps(["NOT_APPLICABLE"]) if qkey in _MULTISELECT_KEYS else "NO"
             )
             ans_r = await registry.post(
                 f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
