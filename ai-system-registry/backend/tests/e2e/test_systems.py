@@ -482,3 +482,42 @@ async def test_remove_system_model_404(client: httpx.AsyncClient):
     system_id = (await _create_system(client))["system"]["id"]
     r = await client.delete(f"/v1/systems/{system_id}/models/MDL-NOTFOUND")
     assert r.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Registration #480 — intended_purpose and system_description field behavior
+# ---------------------------------------------------------------------------
+
+
+async def test_intake_without_intended_purpose_succeeds(client: httpx.AsyncClient):
+    """Backend currently accepts POST /v1/intake without intended_purpose (stores
+    it as an empty string). This documents the actual behavior — the mandatory
+    enforcement is frontend-only (#480)."""
+    r = await client.post(
+        "/v1/intake",
+        json={"name": "No Purpose System", "assignee_username": _ASSIGNEE},
+        headers=_HEADERS,
+    )
+    assert r.status_code == 201, (
+        f"POST /v1/intake without intended_purpose should succeed (201), "
+        f"got {r.status_code}: {r.text}"
+    )
+    system = r.json().get("system", r.json())
+    assert "intended_purpose" in system
+
+
+async def test_intake_without_system_description_succeeds(client: httpx.AsyncClient):
+    """system_description is optional — POST /v1/intake without it returns 201."""
+    r = await client.post(
+        "/v1/intake",
+        json={
+            "name": "No Description System",
+            "assignee_username": _ASSIGNEE,
+            "intended_purpose": "Some purpose",
+        },
+        headers=_HEADERS,
+    )
+    assert r.status_code == 201, (
+        f"POST /v1/intake without system_description should succeed (201), "
+        f"got {r.status_code}: {r.text}"
+    )

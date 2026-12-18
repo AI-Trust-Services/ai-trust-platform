@@ -2927,3 +2927,101 @@ async def test_confirm_does_not_downgrade_high_risk_tier(
         assert row.tier == "high", (
             f"tier was downgraded to '{row.tier}' — re-solve lost the HIGH_RISK answers"
         )
+
+
+# ---------------------------------------------------------------------------
+# Gated questions, tier/org_role after submit, and audit events (#284)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_gated_questions_included_in_attention_count(client: httpx.AsyncClient):
+    """Backend attention_count includes gated questions when they have no
+    confirmed answer — gated suppression is frontend-only. After stub prefill
+    every question (including gated follow-ups) is NOT_ENOUGH_INFORMATION /
+    null confidence and needs owner attention."""
+    from app.questionnaire_gating import get_all_gated_question_ids
+
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+
+    # All questions from the stub have null confidence → all need attention.
+    all_keys = {q["question_key"] for q in state["questions"]}
+    gated = get_all_gated_question_ids(
+        {q["question_key"]: q["answer"] for q in state["questions"]}
+    )
+    # Gated questions are still included in the questions list.
+    assert gated & all_keys, "expected some gated questions in state"
+
+    # Backend does not suppress gated questions from attention_count — the full
+    # count equals all questions with null confidence (all in stub mode).
+    needs_attention_count = sum(1 for q in state["questions"] if q["needs_attention"])
+    assert state["attention_count"] == needs_attention_count, (
+        "attention_count must equal the number of questions with needs_attention=True"
+    )
+
+
+@pytest.mark.asyncio
+async def test_tier_stays_pending_after_owner_submit(client: httpx.AsyncClient):
+    """Owner submit (→ pending_review) does not change the classification — tier
+    stays as the pipeline left it and org_role is not promoted until the CO issues.
+    Documents that submit is a workflow gate only, not a classification step."""
+    system_id = await _create_system(client)
+    state = await _open(client, system_id)
+    tier_before = state["tier"]
+
+    await _confirm_all_as_owner(client, system_id, state)
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/finalize", headers=_hdr(_OWNER)
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/submit",
+        json={"note": "ready for review"},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "pending_review"
+
+    state_after = await client.get(
+        f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+    )
+    body = state_after.json()
+    assert body["tier"] == tier_before, "submit must not alter the classification tier"
+    # org_role is whatever the pipeline set (pending or null) — not 'approved'
+    assert body.get("org_role") != "approved", (
+        "submit must not promote org_role to an issued state"
+    )
+
+
+@pytest.mark.asyncio
+async def test_open_emits_assessment_created_audit_event(client: httpx.AsyncClient):
+    """POST /assessment/open writes an assessment.created AuditEvent to the DB.
+    Note: the logger also emits assessment.opened at INFO level, but only
+    assessment.created is persisted as an AuditEvent row."""
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from ai_trust_persistence.database import engine
+    from ai_trust_persistence.models import AuditEvent
+
+    system_id = await _create_system(client)
+    await _open(client, system_id)
+
+    async with AsyncSession(engine) as session:
+        row = (
+            (
+                await session.execute(
+                    select(AuditEvent)
+                    .where(AuditEvent.action == "assessment.created")
+                    .where(AuditEvent.ai_system_id == system_id)
+                    .order_by(AuditEvent.created_at.desc())
+                )
+            )
+            .scalars()
+            .first()
+        )
+
+    assert row is not None, (
+        "POST /assessment/open must emit an assessment.created AuditEvent"
+    )
+    assert row.ai_system_id == system_id
