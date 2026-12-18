@@ -374,31 +374,15 @@ async def open_assessment(client: httpx.AsyncClient, system_id: str) -> dict:
 
 
 async def confirm_all(client: httpx.AsyncClient, system_id: str, state: dict) -> None:
-    """Owner-confirm every question (the submit gate). If a question has no
-    confirmable answer (sentinel/null — happens in stub mode with no AI prefill),
-    set a real answer first so the backend's confirm gate doesn't reject it."""
+    """Owner-confirm every question (the submit gate).
+
+    Always POSTs a real answer before confirming — avoids relying on the state
+    snapshot which can be stale (e.g. after a CO return + re-open clears
+    question_states.answer). Skips on answer-422 (appliesWhen-gated questions).
+    """
     import json as _json
 
     _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
-    _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
-    _ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
-
-    def _is_confirmable(q: dict) -> bool:
-        ans = q.get("answer")
-        if not ans or not str(ans).strip():
-            return False
-        s = str(ans).strip()
-        if s in _SCALAR_SENTINELS:
-            return False
-        if s.startswith("["):
-            try:
-                items = [v for v in _json.loads(s) if isinstance(v, str)]
-                return any(
-                    v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items
-                )
-            except (ValueError, TypeError):
-                return False
-        return True
 
     base = f"/api/registry/v1/systems/{system_id}/assessment"
     # Re-fetch state each pass to pick up gating changes (appliesWhen); bounded loop.
@@ -410,20 +394,19 @@ async def confirm_all(client: httpx.AsyncClient, system_id: str, state: dict) ->
             if q.get("owner_confirmed"):
                 continue
             qkey = q["question_key"]
-            if not _is_confirmable(q):
-                answer = (
-                    _json.dumps(["NOT_APPLICABLE"])
-                    if qkey in _MULTISELECT_KEYS
-                    else "NO"
-                )
-                ans_r = await client.post(
-                    f"{base}/questions/{qkey}/answer",
-                    json={"answer": answer},
-                )
-                # 422 = gated ("locked by a dependency condition"); skip.
-                if ans_r.status_code == 422:
-                    continue
-                assert ans_r.status_code == 200, f"answer {qkey} failed: {ans_r.text}"
+            answer = (
+                _json.dumps(["NOT_APPLICABLE"])
+                if qkey in _MULTISELECT_KEYS
+                else "NO"
+            )
+            ans_r = await client.post(
+                f"{base}/questions/{qkey}/answer",
+                json={"answer": answer},
+            )
+            # 422 = gated ("locked by a dependency condition"); skip.
+            if ans_r.status_code == 422:
+                continue
+            assert ans_r.status_code == 200, f"answer {qkey} failed: {ans_r.text}"
             confirm_r = await client.post(f"{base}/questions/{qkey}/confirm")
             assert confirm_r.status_code == 200, (
                 f"confirm {qkey} failed: {confirm_r.status_code} {confirm_r.text[:300]}"
