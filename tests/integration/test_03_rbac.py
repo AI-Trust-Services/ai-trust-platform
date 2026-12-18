@@ -15,7 +15,9 @@ IT-27: CO can confirm and finish (issue) an assessment.
 
 from __future__ import annotations
 
+import asyncio
 import json as _json
+import time
 
 import httpx
 import pytest
@@ -33,11 +35,28 @@ from conftest import (
 _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
 
 
+async def _wait_for_prefill(registry: httpx.AsyncClient, base: str) -> None:
+    """Poll GET /state until prefill_pending is False.
+
+    The stub prefill runs as a background task; _on_batch may overwrite a
+    manually-set answer with NOT_ENOUGH_INFORMATION if we don't wait.
+    """
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        r = await registry.get(f"{base}/state", headers=TEST_USER_HEADERS)
+        assert r.status_code == 200, f"get state: {r.text}"
+        if not r.json().get("prefill_pending"):
+            return
+        await asyncio.sleep(1)
+
+
 async def _confirm_all_questions(registry: httpx.AsyncClient, system_id: str) -> None:
     """Confirm all questions, always setting a real answer first to avoid sentinel rejects.
 
-    Re-fetches state each pass to handle appliesWhen gating correctly."""
+    Waits for the background prefill to complete first, then re-fetches state
+    each pass to handle appliesWhen gating correctly."""
     base = f"/v1/systems/{system_id}/assessment"
+    await _wait_for_prefill(registry, base)
     for _ in range(10):
         state_r = await registry.get(f"{base}/state", headers=TEST_USER_HEADERS)
         assert state_r.status_code == 200, f"get state: {state_r.text}"

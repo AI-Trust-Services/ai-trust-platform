@@ -58,6 +58,25 @@ async def _setup_users() -> None:
 _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
 
 
+async def _wait_for_prefill(
+    registry: httpx.AsyncClient, system_id: str, base: str
+) -> None:
+    """Poll GET /state until prefill_pending is False.
+
+    The stub prefill runs as a background task and may overwrite question_states
+    after our answer POST if we don't wait. Without this, there's a race where
+    _on_batch sets state.answer = NOT_ENOUGH_INFORMATION after we set it to NO,
+    causing the confirm gate to reject with 422.
+    """
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        r = await registry.get(f"{base}/state", headers=TEST_USER_HEADERS)
+        assert r.status_code == 200, f"get state: {r.text}"
+        if not r.json().get("prefill_pending"):
+            return
+        await asyncio.sleep(1)
+
+
 async def _open_assessment(registry: httpx.AsyncClient, system_id: str) -> dict:
     r = await registry.post(
         f"/v1/systems/{system_id}/assessment/open",
@@ -71,6 +90,9 @@ async def _open_assessment(registry: httpx.AsyncClient, system_id: str) -> dict:
 async def _confirm_all_and_submit(registry: httpx.AsyncClient, system_id: str) -> dict:
     await _open_assessment(registry, system_id)
     base = f"/v1/systems/{system_id}/assessment"
+    # Wait for the background prefill to finish before answering — otherwise
+    # _on_batch may overwrite our manual answers with NOT_ENOUGH_INFORMATION.
+    await _wait_for_prefill(registry, system_id, base)
     # Re-fetch state each pass to handle appliesWhen gating; loop until no progress.
     for _ in range(10):
         state_r = await registry.get(f"{base}/state", headers=TEST_USER_HEADERS)

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 import uuid
 from html.parser import HTMLParser
 
@@ -376,15 +377,28 @@ async def open_assessment(client: httpx.AsyncClient, system_id: str) -> dict:
 async def confirm_all(client: httpx.AsyncClient, system_id: str, state: dict) -> None:
     """Owner-confirm every question (the submit gate).
 
-    Always POSTs a real answer before confirming — avoids relying on the state
-    snapshot which can be stale (e.g. after a CO return + re-open clears
-    question_states.answer). Skips on answer-422 (appliesWhen-gated questions).
+    Waits for the background prefill to finish first — otherwise _on_batch may
+    overwrite a manually-set answer with NOT_ENOUGH_INFORMATION after our POST,
+    causing the confirm gate to reject with 422.
+
+    Always POSTs a real answer before confirming; skips on answer-422
+    (appliesWhen-gated questions).
     """
     import json as _json
 
     _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
 
     base = f"/api/registry/v1/systems/{system_id}/assessment"
+
+    # Wait for prefill to complete before touching answers.
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        poll_r = await client.get(f"{base}/state")
+        assert poll_r.status_code == 200, poll_r.text
+        if not poll_r.json().get("prefill_pending"):
+            break
+        await asyncio.sleep(1)
+
     # Re-fetch state each pass to pick up gating changes (appliesWhen); bounded loop.
     for _ in range(10):
         state_r = await client.get(f"{base}/state")
