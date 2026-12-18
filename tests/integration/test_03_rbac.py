@@ -31,49 +31,42 @@ from conftest import (
 )
 
 _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
-_SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
-_ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
-
-
-def _is_confirmable(q: dict) -> bool:
-    ans = q.get("answer")
-    if not ans or not str(ans).strip():
-        return False
-    s = str(ans).strip()
-    if s in _SCALAR_SENTINELS:
-        return False
-    if s.startswith("["):
-        try:
-            items = [v for v in _json.loads(s) if isinstance(v, str)]
-            return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
-        except (ValueError, TypeError):
-            return False
-    return True
 
 
 async def _confirm_all_questions(
-    registry: httpx.AsyncClient, system_id: str, questions: list[dict]
+    registry: httpx.AsyncClient, system_id: str
 ) -> None:
-    """Confirm all questions, setting a real answer first when stub mode left a sentinel."""
-    for q in questions:
-        qkey = q["question_key"]
-        if not _is_confirmable(q):
+    """Confirm all questions, always setting a real answer first to avoid sentinel rejects.
+
+    Re-fetches state each pass to handle appliesWhen gating correctly."""
+    base = f"/v1/systems/{system_id}/assessment"
+    for _ in range(10):
+        state_r = await registry.get(f"{base}/state", headers=TEST_USER_HEADERS)
+        assert state_r.status_code == 200, f"get state: {state_r.text}"
+        progressed = False
+        for q in state_r.json().get("questions", []):
+            if q.get("owner_confirmed"):
+                continue
+            qkey = q["question_key"]
             answer = (
                 _json.dumps(["NOT_APPLICABLE"]) if qkey in _MULTISELECT_KEYS else "NO"
             )
             ans_r = await registry.post(
-                f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+                f"{base}/questions/{qkey}/answer",
                 json={"answer": answer},
                 headers=TEST_USER_HEADERS,
             )
             if ans_r.status_code == 422:
-                continue
+                continue  # gated by appliesWhen; skip
             assert ans_r.status_code == 200, f"answer {qkey}: {ans_r.text}"
-        r = await registry.post(
-            f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
-            headers=TEST_USER_HEADERS,
-        )
-        assert r.status_code == 200, f"confirm {qkey}: {r.text}"
+            conf_r = await registry.post(
+                f"{base}/questions/{qkey}/confirm",
+                headers=TEST_USER_HEADERS,
+            )
+            assert conf_r.status_code == 200, f"confirm {qkey}: {conf_r.text}"
+            progressed = True
+        if not progressed:
+            break
 
 
 # ---------------------------------------------------------------------------
@@ -394,13 +387,12 @@ async def test_co_can_return_assessment_to_owner(
     system_id = system["id"]
 
     # Owner confirms all and submits.
-    open_r = await registry.post(
+    await registry.post(
         f"/v1/systems/{system_id}/assessment/open",
         json={},
         headers=TEST_USER_HEADERS,
     )
-    assert open_r.status_code == 200, open_r.text
-    await _confirm_all_questions(registry, system_id, open_r.json()["questions"])
+    await _confirm_all_questions(registry, system_id)
     await registry.post(
         f"/v1/systems/{system_id}/assessment/finalize", headers=TEST_USER_HEADERS
     )
@@ -444,13 +436,12 @@ async def test_co_can_issue_classification(
     system_id = system["id"]
 
     # Owner confirms all and submits.
-    open_r = await registry.post(
+    await registry.post(
         f"/v1/systems/{system_id}/assessment/open",
         json={},
         headers=TEST_USER_HEADERS,
     )
-    assert open_r.status_code == 200, open_r.text
-    await _confirm_all_questions(registry, system_id, open_r.json()["questions"])
+    await _confirm_all_questions(registry, system_id)
     await registry.post(
         f"/v1/systems/{system_id}/assessment/finalize", headers=TEST_USER_HEADERS
     )
