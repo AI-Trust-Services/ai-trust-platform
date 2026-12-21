@@ -780,20 +780,18 @@ async def _run_prefill_background(
 async def open_assessment(
     system_id: str,
     request: Request,
-    background_tasks: BackgroundTasks,
     _: str = Depends(require_permission(SYSTEMS_WRITE)),
 ):
-    """Seed blank question states immediately and return; the AI prefill runs in
-    the background.
+    """Seed blank question states immediately and return; the AI prefill is picked up
+    by the assessment-prefill-worker, which polls for ``llm_status='pending'`` rows.
 
     On first open: seeds all question_states (blank answers, no confidence band,
-    all unconfirmed), marks ``assessment.llm_status = "pending"``, then schedules
-    ``_run_prefill_background`` as a FastAPI background task (fires after the HTTP
-    response is sent). Returns the blank state immediately with
-    ``prefill_pending=True`` so the client can start polling GET /state.
+    all unconfirmed), marks ``assessment.llm_status = "pending"``. Returns the blank
+    state immediately with ``prefill_pending=True`` so the client can start polling
+    GET /state.
 
     Idempotent: if question_states already exist (even with llm_status=pending from
-    a prior open), returns the current state without re-seeding or re-running.
+    a prior open), returns the current state without re-seeding.
     """
     async with SessionLocal() as session:
         row = await _get_system(session, system_id)
@@ -802,18 +800,10 @@ async def open_assessment(
         if existing:
             if assessment.llm_status in ("failed", "pending", "stub"):
                 assessment.llm_status = "pending"
-                await session.commit()
-                background_tasks.add_task(
-                    _run_prefill_background,
-                    system_id,
-                    assessment.id,
-                    _current_user(request),
-                )
-            else:
-                await session.commit()
+            await session.commit()
             return await _build_state(session, row, _current_user(request), assessment)
 
-        # Seed all question_states blank — answers arrive via the background task.
+        # Seed all question_states blank — answers arrive via the prefill worker.
         for q_key in ASSESSMENT_QUESTION_KEYS:
             session.add(
                 QuestionState(
@@ -825,7 +815,7 @@ async def open_assessment(
                     answer_source="ai_prefilled",
                     ai_original_answer=None,
                     # No answer yet ⇒ no confidence band at all (not "low", which
-                    # would render a misleading red chip). The background prefill
+                    # would render a misleading red chip). The prefill worker
                     # overwrites this for every question the LLM answers.
                     confidence=None,
                     ai_references=None,
@@ -842,15 +832,8 @@ async def open_assessment(
         await session.commit()
         logger.info(
             "assessment.opened",
-            extra={"system_id": system_id, "prefill": "background"},
+            extra={"system_id": system_id, "prefill": "worker"},
         )
-
-    background_tasks.add_task(
-        _run_prefill_background,
-        system_id,
-        assessment.id,
-        _current_user(request),
-    )
 
     async with SessionLocal() as session:
         row = await _get_system(session, system_id)
@@ -2272,7 +2255,6 @@ async def reject_assessment(
 async def start_new_assessment(
     system_id: str,
     request: Request,
-    background_tasks: BackgroundTasks,
     _: str = Depends(require_permission(SYSTEMS_WRITE)),
 ):
     """Begin a fresh assessment cycle on an already-approved system.
@@ -2298,7 +2280,7 @@ async def start_new_assessment(
         if current is None or current.status != "approved":
             # Nothing to archive — fall through to opening the current (or a
             # freshly-ensured) cycle. Point "Start new" at the in-progress one.
-            return await open_assessment(system_id, request, background_tasks)
+            return await open_assessment(system_id, request)
         # Archive the approved cycle (frozen; its states/comments stay attached).
         current.status = "inactive"
         current.updated_at = datetime.now(UTC)
@@ -2335,4 +2317,4 @@ async def start_new_assessment(
     logger.info("assessment.restarted", extra={"system_id": system_id, "by": user})
     # Delegate to the normal open path — now that no non-inactive assessment
     # exists, it creates a fresh questionnaire_pending cycle and seeds blank states.
-    return await open_assessment(system_id, request, background_tasks)
+    return await open_assessment(system_id, request)

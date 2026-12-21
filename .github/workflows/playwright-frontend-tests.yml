@@ -63,7 +63,7 @@ permissions:
 # namespace and removes them in a Playwright teardown project. Cancelling mid-run would kill the
 # process before teardown, and the replacement run (new random suffix) cannot find the orphans.
 concurrency:
-  group: playwright-${{ github.event.workflow_run.actor.login || github.actor }}
+  group: playwright-${{ github.event.workflow_run.pull_requests[0].user.login || github.event.workflow_run.actor.login || github.actor }}
   cancel-in-progress: false
 
 jobs:

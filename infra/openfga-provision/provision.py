@@ -59,6 +59,12 @@ DEV_USER_ROLES = [
 # (the registry forwards the same env var).
 SERVICE_PRINCIPAL_ROLES = [
     (os.environ.get("EXTERNAL_API_SERVICE_PRINCIPAL", "svc-external-api"), "auditor"),
+    # Assessment-prefill worker: needs systems:read to retrieve indexed documents
+    # during the questionnaire/classification pipeline run.
+    (
+        os.environ.get("PREFILL_WORKER_SERVICE_PRINCIPAL", "svc-prefill-worker"),
+        "ai_engineer",
+    ),
 ]
 
 # platform:global split into (type, id) for tuple objects.
