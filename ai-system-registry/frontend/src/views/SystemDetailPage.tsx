@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { useParams, useNavigate } from "react-router";
+import { useParams, useNavigate, useSearchParams } from "react-router";
 import {
   ChevronLeft, ChevronDown, MoreVertical, Trash2, Download, Upload,
   CheckCircle2, FileText, RefreshCw, AlertTriangle,
@@ -1508,23 +1508,46 @@ function FilesTab({
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
+const DETAIL_TABS = ["overview", "assessments", "files"] as const;
+type DetailTab = (typeof DETAIL_TABS)[number];
+const isDetailTab = (v: string | null): v is DetailTab =>
+  (DETAIL_TABS as readonly string[]).includes(v ?? "");
+
 export default function SystemDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const showToast = useToast();
   const { mayWrite, mayApprove, mayWriteAssessments, username } = useModalControls();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // The active tab lives in the URL (`?tab=assessments`) so a browser refresh —
+  // which restores `registryRestorePath` below — reopens the same tab instead of
+  // falling back to Overview. Tab switches REPLACE the entry: switching tabs is
+  // not a back-button step.
+  const tabParam = searchParams.get("tab");
+  const activeTab: DetailTab = isDetailTab(tabParam) ? tabParam : "overview";
+  const setActiveTab = useCallback((tab: string) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (tab === "overview") next.delete("tab");
+      else next.set("tab", tab);
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
 
   // Save current path under a refresh-restore key so a browser refresh can
   // restore it. The cleanup runs on normal in-app navigation away (but NOT on
   // page refresh), so it only lingers in sessionStorage after a real refresh.
   // A separate key from the cross-MFE `lastSystemPath` handoff: the registry
   // init only honours this one on a genuine shell reload, so a nav-menu click
-  // doesn't bounce back to this detail page.
+  // doesn't bounce back to this detail page. Includes the search so the active
+  // tab survives the refresh too.
+  const search = searchParams.toString();
   useEffect(() => {
     if (!id) return;
-    sessionStorage.setItem("registryRestorePath", `/systems/${id}`);
+    sessionStorage.setItem("registryRestorePath", `/systems/${id}${search ? `?${search}` : ""}`);
     return () => sessionStorage.removeItem("registryRestorePath");
-  }, [id]);
+  }, [id, search]);
 
   const [system, setSystem] = useState<AISystem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1532,7 +1555,6 @@ export default function SystemDetailPage() {
   const [files, setFiles] = useState<IndexedDocument[]>([]);
   const [userMap, setUserMap] = useState<UserMap>({});
   const [allUsers, setAllUsers] = useState<AllUser[]>([]);
-  const [activeTab, setActiveTab] = useState("overview");
   const [rolesOpen, setRolesOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);

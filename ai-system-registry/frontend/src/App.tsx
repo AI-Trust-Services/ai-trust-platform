@@ -24,15 +24,23 @@ const ToastContext = createContext<ToastFn | null>(null);
 export const useToast = () => useContext(ToastContext)!;
 
 /**
- * True only when the shell's top window was reloaded (browser refresh), as
- * opposed to a Luigi side-nav click that merely swaps the iframe src. The
- * registry runs same-origin with the shell, so the top window's navigation
- * timing is readable; a cross-origin/unsupported read falls back to "not a
- * reload" → land on the systems list.
+ * True only for the FIRST registry load after the shell's top window was
+ * reloaded (browser refresh), as opposed to a Luigi side-nav click that merely
+ * swaps the iframe src. The registry runs same-origin with the shell, so the
+ * top window's navigation timing is readable; a cross-origin/unsupported read
+ * falls back to "not a reload" → land on the systems list.
+ *
+ * One-shot per top document: the navigation entry keeps `type === "reload"`
+ * for the whole lifetime of the refreshed shell page, so without the marker
+ * every later iframe reload (e.g. re-clicking the active nav node, #552) would
+ * also look like a refresh and bounce back to the last detail page.
  */
-function isShellReload(): boolean {
+function consumeShellReload(): boolean {
   try {
-    const nav = window.top?.performance?.getEntriesByType?.(
+    const top = window.top as (Window & { __registryReloadConsumed?: boolean }) | null;
+    if (!top || top.__registryReloadConsumed) return false;
+    top.__registryReloadConsumed = true;
+    const nav = top.performance?.getEntriesByType?.(
       "navigation",
     )?.[0] as PerformanceNavigationTiming | undefined;
     return nav?.type === "reload";
@@ -67,6 +75,9 @@ export default function App() {
   // navigation so we land on the specific registry page (e.g. an open assessment) rather
   // than falling through to the systems list.
   const consumeHandoff = useCallback((restoredPath?: string) => {
+    // Read (and consume) the one-shot refresh marker up front, on every call, so a
+    // refresh that lands elsewhere can't leave it armed for a later nav click.
+    const firstLoadAfterShellReload = consumeShellReload();
     const savedPath = sessionStorage.getItem("lastSystemPath");
     if (savedPath) {
       sessionStorage.removeItem("lastSystemPath");
@@ -92,8 +103,10 @@ export default function App() {
     // Restore it so the user lands back on the same page they left, not the systems list.
     // Guard: only restore paths deeper than the systems list (not '/' or '/systems')
     // so an ordinary Luigi sidebar click that happens to have stale history state still
-    // lands on /systems. The sidebar click sets mfePath: undefined in useLuigiInit, so
-    // restoredPath will only be set when genuine navigation state is present.
+    // lands on /systems. A click from another nav node gets a fresh Luigi history entry
+    // (no mfePath). Re-clicking the already-active registry node pushes no entry — Luigi
+    // posts `refreshRoute` and reloads this iframe — so the shell (luigi-config.js)
+    // clears mfePath on refreshRoute; otherwise we'd bounce back to the detail page (#552).
     if (restoredPath && restoredPath !== "/" && restoredPath !== "/systems") {
       navigate(restoredPath, { replace: true });
       return;
@@ -101,10 +114,10 @@ export default function App() {
     // Browser-refresh restore. Luigi reloads the iframe to /registry/ on BOTH a
     // real page refresh and a side-nav click, and both fire this init — but only
     // a refresh reloads the shell top window. Restore the last-open detail page
-    // only on a genuine refresh, so a nav-menu click lands on the list, not the
-    // old detail.
+    // only on the first load after a genuine refresh, so a nav-menu click lands
+    // on the list, not the old detail.
     const restorePath = sessionStorage.getItem("registryRestorePath");
-    if (restorePath && isShellReload()) {
+    if (restorePath && firstLoadAfterShellReload) {
       navigate(restorePath, { replace: true });
     }
   }, [navigate]);
