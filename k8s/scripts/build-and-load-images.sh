@@ -83,8 +83,7 @@ build clickhouse-migrate ./libs/clickhouse ./libs/clickhouse/Dockerfile
 
 # ── other own-context images ──
 build keycloak-provision ./infra/keycloak ./infra/keycloak/Dockerfile
-build minio ./infra/minio ./infra/minio/Dockerfile
-build mc ./infra/mc ./infra/mc/Dockerfile
+build seaweedfs ./infra/seaweedfs ./infra/seaweedfs/Dockerfile
 build shell ./shell ./shell/Dockerfile
 build otel-rmq-bridge ./otel-pipeline/rmq-bridge ./otel-pipeline/rmq-bridge/Dockerfile
 

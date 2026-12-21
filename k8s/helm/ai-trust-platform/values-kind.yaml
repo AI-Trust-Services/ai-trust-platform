@@ -23,12 +23,10 @@ clickhouse:
   serviceType: NodePort
   nodePort: 30123
 
-minio:
-  image: ai-trust/minio:local
-  mcImage: ai-trust/mc:local
-  serviceType: NodePort
-  apiNodePort: 30900
-  consoleNodePort: 30901
+seaweedfs:
+  image: ai-trust/seaweedfs:local
+  s3:
+    nodePort: 30900
 
 keycloak:
   serviceType: NodePort

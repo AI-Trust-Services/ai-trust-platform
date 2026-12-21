@@ -41,7 +41,7 @@ class Evidence(Base):
 
     Links to requirements via evidence_requirements. Obligations are derived from
     linked requirements, never linked directly. When a file is uploaded it is
-    stored in MinIO; file_path is the object key within the evidence bucket.
+    stored in object store; file_path is the object key within the evidence bucket.
     Approving evidence cascades to requirement fulfillment.
     """
 

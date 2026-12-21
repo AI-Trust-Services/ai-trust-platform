@@ -1,6 +1,6 @@
 """Unit tests for classification_pipeline.py (pipeline 2).
 
-No DB. The LLM is the offline stub (or a mock) and MinIO is mocked.
+No DB. The LLM is the offline stub (or a mock) and object store is mocked.
 """
 
 from __future__ import annotations
@@ -162,7 +162,7 @@ def test_run_key_of_another_system_or_shape_is_rejected(key):
 
 
 # ---------------------------------------------------------------------------
-# run_classification (stub LLM / mocked chat, mocked MinIO)
+# run_classification (stub LLM / mocked chat, mocked object store)
 # ---------------------------------------------------------------------------
 
 _SYSTEM = "SYS-UNIT0001"
@@ -187,22 +187,24 @@ def _full_questionnaire_result(skip: frozenset = frozenset()) -> dict:
     return {"results": [_nei_result(q) for q in questions if q["id"] not in skip]}
 
 
-def _minio(stored: dict):
-    """Patch the three MinIO calls run_classification makes."""
+def _object_store(stored: dict):
+    """Patch the three object store calls run_classification makes."""
     get_json = AsyncMock(return_value=stored)
     put_json = AsyncMock()
-    presign = AsyncMock(return_value="http://minio/presigned")
+    presign = AsyncMock(return_value="http://seaweedfs-s3:8333/presigned")
     return (
         get_json,
         put_json,
-        patch("app.classification_pipeline.minio_client.get_json", get_json),
-        patch("app.classification_pipeline.minio_client.put_json", put_json),
-        patch("app.classification_pipeline.minio_client.get_presigned_url", presign),
+        patch("app.classification_pipeline.object_store_client.get_json", get_json),
+        patch("app.classification_pipeline.object_store_client.put_json", put_json),
+        patch(
+            "app.classification_pipeline.object_store_client.get_presigned_url", presign
+        ),
     )
 
 
 async def test_run_classification_classifies_every_active_label():
-    get_json, put_json, p1, p2, p3 = _minio(_full_questionnaire_result())
+    get_json, put_json, p1, p2, p3 = _object_store(_full_questionnaire_result())
     with p1, p2, p3:
         out = await run_classification(_SYSTEM, _RUN_KEY)
 
@@ -225,7 +227,7 @@ async def test_label_with_missing_question_is_skipped_not_classified():
     to the LLM — a likely-false result would be persisted as if it were established."""
     victim = _active_labels()[0]
     missing = sorted(_get_question_ids_from_label(victim))[:1]
-    _, _put_json, p1, p2, p3 = _minio(
+    _, _put_json, p1, p2, p3 = _object_store(
         _full_questionnaire_result(skip=frozenset(missing))
     )
     with p1, p2, p3:
@@ -241,9 +243,9 @@ async def test_label_with_missing_question_is_skipped_not_classified():
     assert result["classifications"]
 
 
-async def test_foreign_run_key_is_rejected_before_any_minio_read():
+async def test_foreign_run_key_is_rejected_before_any_object_store_read():
     foreign = "questionnaire-results/SYS-OTHER/ai-questionnaire/x.json"
-    get_json, put_json, p1, p2, p3 = _minio(_full_questionnaire_result())
+    get_json, put_json, p1, p2, p3 = _object_store(_full_questionnaire_result())
     with p1, p2, p3, pytest.raises(InvalidRunKeyError):
         await run_classification(_SYSTEM, foreign)
     get_json.assert_not_awaited()
@@ -282,7 +284,7 @@ async def test_wrong_label_id_from_the_llm_is_retried():
     config = _single_label_config("PROHIBITED")
 
     chat = AsyncMock(side_effect=[_llm_reply("HIGH_RISK"), _llm_reply("PROHIBITED")])
-    _, _, p1, p2, p3 = _minio(_full_questionnaire_result())
+    _, _, p1, p2, p3 = _object_store(_full_questionnaire_result())
     with (
         p1,
         p2,
@@ -309,7 +311,7 @@ async def test_label_failure_is_omitted_and_does_not_abort_the_run():
             return _llm_reply("PROHIBITED")
         return {"text": "no json", "finish_reason": "stop"}  # HIGH_RISK never valid
 
-    _, _, p1, p2, p3 = _minio(_full_questionnaire_result())
+    _, _, p1, p2, p3 = _object_store(_full_questionnaire_result())
     with (
         p1,
         p2,

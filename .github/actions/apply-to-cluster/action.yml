@@ -31,8 +31,8 @@ inputs:
   keycloak_client_secret:
     description: "KEYCLOAK_CLIENT_SECRET secret"
     required: true
-  minio_root_password:
-    description: "MINIO_ROOT_PASSWORD secret"
+  object_store_root_password:
+    description: "OBJECT_STORE_ROOT_PASSWORD secret"
     required: true
   oauth2_proxy_cookie_secret:
     description: "OAUTH2_PROXY_COOKIE_SECRET secret"
@@ -78,7 +78,7 @@ runs:
         SECRET_CLICKHOUSE_PASSWORD: ${{ inputs.clickhouse_password }}
         SECRET_KEYCLOAK_ADMIN_PASSWORD: ${{ inputs.keycloak_admin_password }}
         SECRET_KEYCLOAK_CLIENT_SECRET: ${{ inputs.keycloak_client_secret }}
-        SECRET_MINIO_ROOT_PASSWORD: ${{ inputs.minio_root_password }}
+        SECRET_OBJECT_STORE_ROOT_PASSWORD: ${{ inputs.object_store_root_password }}
         SECRET_OAUTH2_PROXY_COOKIE_SECRET: ${{ inputs.oauth2_proxy_cookie_secret }}
         SECRET_POSTGRES_PASSWORD: ${{ inputs.postgres_password }}
         SECRET_RABBITMQ_PASSWORD: ${{ inputs.rabbitmq_password }}
@@ -121,7 +121,7 @@ runs:
         CLICKHOUSE_PASSWORD="$SECRET_CLICKHOUSE_PASSWORD"
         KEYCLOAK_ADMIN_PASSWORD="$SECRET_KEYCLOAK_ADMIN_PASSWORD"
         KEYCLOAK_CLIENT_SECRET="$SECRET_KEYCLOAK_CLIENT_SECRET"
-        MINIO_ROOT_PASSWORD="$SECRET_MINIO_ROOT_PASSWORD"
+        OBJECT_STORE_ROOT_PASSWORD="$SECRET_OBJECT_STORE_ROOT_PASSWORD"
         OAUTH2_PROXY_COOKIE_SECRET="$SECRET_OAUTH2_PROXY_COOKIE_SECRET"
         POSTGRES_PASSWORD="$SECRET_POSTGRES_PASSWORD"
         RABBITMQ_PASSWORD="$SECRET_RABBITMQ_PASSWORD"
@@ -193,7 +193,7 @@ runs:
         inject CLICKHOUSE_PASSWORD         "$CLICKHOUSE_PASSWORD"
         inject KEYCLOAK_ADMIN_PASSWORD     "$KEYCLOAK_ADMIN_PASSWORD"
         inject KEYCLOAK_CLIENT_SECRET      "$KEYCLOAK_CLIENT_SECRET"
-        inject MINIO_ROOT_PASSWORD         "$MINIO_ROOT_PASSWORD"
+        inject OBJECT_STORE_ROOT_PASSWORD  "$OBJECT_STORE_ROOT_PASSWORD"
         inject OAUTH2_PROXY_COOKIE_SECRET  "$OAUTH2_PROXY_COOKIE_SECRET"
         inject POSTGRES_PASSWORD           "$POSTGRES_PASSWORD"
         inject RABBITMQ_PASSWORD           "$RABBITMQ_PASSWORD"

@@ -1,19 +1,19 @@
 <clickhouse>
     <storage_configuration>
         <disks>
-            <minio>
+            <seaweedfs>
                 <type>s3</type>
-                <endpoint>http://minio:9000/clickhouse/</endpoint>
-                <access_key_id from_env="MINIO_ROOT_USER"/>
-                <secret_access_key from_env="MINIO_ROOT_PASSWORD"/>
+                <endpoint>http://seaweedfs-s3:8333/clickhouse/</endpoint>
+                <access_key_id from_env="OBJECT_STORE_ROOT_USER"/>
+                <secret_access_key from_env="OBJECT_STORE_ROOT_PASSWORD"/>
                 <send_metadata>false</send_metadata>
-            </minio>
-            <minio_cache>
+            </seaweedfs>
+            <seaweedfs_cache>
                 <type>cache</type>
-                <disk>minio</disk>
-                <path>/var/lib/clickhouse/filesystem_cache/minio/</path>
+                <disk>seaweedfs</disk>
+                <path>/var/lib/clickhouse/filesystem_cache/seaweedfs/</path>
                 <max_size>10Gi</max_size>
-            </minio_cache>
+            </seaweedfs_cache>
         </disks>
         <policies>
             <tiered>
@@ -22,7 +22,7 @@
                         <disk>default</disk>
                     </hot>
                     <cold>
-                        <disk>minio_cache</disk>
+                        <disk>seaweedfs_cache</disk>
                     </cold>
                 </volumes>
                 <!-- Start moving parts to cold when hot disk is 90% full (i.e. keep max ~10GB on a 100GB disk).

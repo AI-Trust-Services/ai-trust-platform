@@ -22,7 +22,7 @@ from ai_trust_persistence.models.ai_system import AISystem
 from ai_trust_persistence.models.ai_system_model_card import AISystemModelCard
 from ai_trust_persistence.models.assessment import Assessment
 from ai_trust_persistence.models.model_card import ModelCard
-from app import minio_client
+from app import object_store_client
 from app.routers.workflow import _active_sub_assignment, _get_steps
 from app.schemas import (
     VALID_LIFECYCLES,
@@ -474,7 +474,7 @@ async def upload_registration_document(
 ) -> AISystemResponse:
     """Attach a supporting document to a registered AI system (any registration mode).
 
-    Stored in the ``registration-docs`` MinIO bucket; a metadata entry is appended to
+    Stored in the ``registration-docs`` object store bucket; a metadata entry is appended to
     the system's ``registration_documents`` JSONB array."""
     current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
 
@@ -510,7 +510,7 @@ async def upload_registration_document(
         if not row:
             raise HTTPException(404, f"System {system_id} not found")
 
-        key = await minio_client.upload_file(
+        key = await object_store_client.upload_file(
             system_id, filename, data, file.content_type or "application/octet-stream"
         )
 
@@ -528,7 +528,7 @@ async def upload_registration_document(
             await session.commit()
             await session.refresh(row)
         except Exception:
-            await minio_client.delete_file(key)
+            await object_store_client.delete_file(key)
             raise
 
     logger.info(
@@ -564,5 +564,5 @@ async def get_document_download_url(
             )
         key = docs[doc_index]["minio_key"]
 
-    url = await minio_client.get_presigned_url(key)
+    url = await object_store_client.get_presigned_url(key)
     return DownloadUrlResponse(url=url)

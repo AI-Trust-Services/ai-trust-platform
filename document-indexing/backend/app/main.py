@@ -12,7 +12,7 @@ from ai_trust_logging import correlation_id_var, get_logger
 from ai_trust_persistence import SessionLocal
 from ai_trust_tenancy import install_tenant_middleware
 
-from app import minio_client
+from app import object_store_client
 from app.routers import documents, retrieval
 
 logger = get_logger(__name__)
@@ -29,7 +29,7 @@ if not _allowed_origins:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
-        await minio_client.ensure_bucket()
+        await object_store_client.ensure_bucket()
     except Exception as e:
         logger.warning("startup.bucket_ensure_failed", extra={"error": str(e)})
     yield

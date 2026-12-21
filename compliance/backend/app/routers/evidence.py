@@ -32,7 +32,7 @@ from ai_trust_persistence.models import (
     EvidenceVersion,
     evidence_requirements,
 )
-from app import minio_client
+from app import object_store_client
 from ai_trust_persistence.governance import (
     refresh_requirement_effectiveness,
     refresh_obligations_for_requirement,
@@ -220,8 +220,8 @@ async def create_evidence(
                 413,
                 f"File exceeds maximum size of {MAX_FILE_BYTES // (1024 * 1024)} MB",
             )
-        await minio_client.ensure_bucket()
-        file_path = await minio_client.upload_file(
+        await object_store_client.ensure_bucket()
+        file_path = await object_store_client.upload_file(
             evidence_id,
             file.filename,
             data,
@@ -269,7 +269,7 @@ async def create_evidence(
             linked_requirement_ids = await _linked_requirement_ids(session, evidence_id)
     except Exception:
         if file_path:
-            await minio_client.delete_file(file_path)
+            await object_store_client.delete_file(file_path)
         raise
 
     logger.info(
@@ -309,7 +309,7 @@ async def get_download_url(evidence_id: str) -> DownloadUrlResponse:
         row = await _load(session, evidence_id)
         if not row.file_path:
             raise HTTPException(404, "Evidence has no attached file")
-    url = await minio_client.get_presigned_url(row.file_path, expires_hours=1)
+    url = await object_store_client.get_presigned_url(row.file_path, expires_hours=1)
     logger.info("evidence.download_url_issued", extra={"evidence_id": evidence_id})
     return DownloadUrlResponse(url=url, expires_hours=1)
 
@@ -364,7 +364,7 @@ async def delete_evidence(evidence_id: str, request: Request) -> dict:
         )
         await session.commit()
     if file_path:
-        await minio_client.delete_file(file_path)
+        await object_store_client.delete_file(file_path)
     logger.info("evidence.deleted", extra={"evidence_id": evidence_id})
     return {"status": "deleted", "id": evidence_id}
 
@@ -482,8 +482,8 @@ async def upload_evidence_version(
             413, f"File exceeds maximum size of {MAX_FILE_BYTES // (1024 * 1024)} MB"
         )
 
-    await minio_client.ensure_bucket()
-    new_file_path = await minio_client.upload_file(
+    await object_store_client.ensure_bucket()
+    new_file_path = await object_store_client.upload_file(
         evidence_id, file.filename, data, mime
     )
 
@@ -522,11 +522,11 @@ async def upload_evidence_version(
             await session.refresh(row)
             linked_requirement_ids = await _linked_requirement_ids(session, evidence_id)
     except Exception:
-        await minio_client.delete_file(new_file_path)
+        await object_store_client.delete_file(new_file_path)
         raise
 
     if old_file_path and old_file_path != new_file_path:
-        await minio_client.delete_file(old_file_path)
+        await object_store_client.delete_file(old_file_path)
 
     detail = EvidenceDetailResponse.model_validate(row)
     detail.requirement_ids = linked_requirement_ids

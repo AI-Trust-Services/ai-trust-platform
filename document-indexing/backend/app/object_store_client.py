@@ -1,6 +1,6 @@
-"""MinIO client for original document storage.
+"""object store client for original document storage.
 
-Mirrors ``compliance/backend/app/minio_client.py``: the sync ``minio`` SDK wrapped
+Mirrors ``compliance/backend/app/object_store_client.py``: the sync ``minio`` SDK wrapped
 in ``asyncio.to_thread``, two client singletons (internal for put/get, public for
 presigning), bucket-per-tenant physical isolation with a fail-closed single-tenant
 fallback. Adds ``download_file`` (the indexing worker reads the original back to parse it).
@@ -40,7 +40,7 @@ def _current_tenant() -> str | None:
 
 
 def bucket_name() -> str:
-    """The MinIO bucket for the current request's tenant. Fail-closed in multi-tenant
+    """The object store bucket for the current request's tenant. Fail-closed in multi-tenant
     mode (never falls back to a shared bucket)."""
     if _TENANCY_MODE == "single":
         return SINGLE_TENANT_BUCKET
@@ -62,10 +62,10 @@ def _get_client() -> Minio:
     global _client
     if _client is None:
         _client = Minio(
-            os.environ["MINIO_ENDPOINT"],
-            access_key=os.environ["MINIO_ROOT_USER"],
-            secret_key=os.environ["MINIO_ROOT_PASSWORD"],
-            secure=os.environ["MINIO_SECURE"].lower() == "true",
+            os.environ["OBJECT_STORE_ENDPOINT"],
+            access_key=os.environ["OBJECT_STORE_ROOT_USER"],
+            secret_key=os.environ["OBJECT_STORE_ROOT_PASSWORD"],
+            secure=os.environ["OBJECT_STORE_SECURE"].lower() == "true",
         )
     return _client
 
@@ -74,11 +74,11 @@ def _get_presign_client() -> Minio:
     global _presign_client
     if _presign_client is None:
         _presign_client = Minio(
-            os.environ["MINIO_PUBLIC_ENDPOINT"],
-            access_key=os.environ["MINIO_ROOT_USER"],
-            secret_key=os.environ["MINIO_ROOT_PASSWORD"],
-            secure=os.environ["MINIO_SECURE"].lower() == "true",
-            region=os.environ["MINIO_REGION"],
+            os.environ["OBJECT_STORE_PUBLIC_ENDPOINT"],
+            access_key=os.environ["OBJECT_STORE_ROOT_USER"],
+            secret_key=os.environ["OBJECT_STORE_ROOT_PASSWORD"],
+            secure=os.environ["OBJECT_STORE_SECURE"].lower() == "true",
+            region=os.environ["OBJECT_STORE_REGION"],
         )
     return _presign_client
 
@@ -87,7 +87,7 @@ def _ensure_bucket_sync(bucket: str) -> None:
     client = _get_client()
     if not client.bucket_exists(bucket):
         client.make_bucket(bucket)
-        logger.info("minio.bucket_created", extra={"bucket": bucket})
+        logger.info("object_store.bucket_created", extra={"bucket": bucket})
 
 
 async def ensure_bucket() -> None:
@@ -119,7 +119,8 @@ async def upload_file(
     key = object_key(document_id, version_id, filename)
     await asyncio.to_thread(_upload_sync, bucket, key, data, content_type)
     logger.info(
-        "minio.file_uploaded", extra={"bucket": bucket, "key": key, "size": len(data)}
+        "object_store.file_uploaded",
+        extra={"bucket": bucket, "key": key, "size": len(data)},
     )
     return key
 
@@ -156,6 +157,8 @@ async def delete_file(key: str) -> None:
     """Delete an object. Best-effort — errors logged, not raised."""
     try:
         await asyncio.to_thread(_delete_sync, bucket_name(), key)
-        logger.info("minio.file_deleted", extra={"key": key})
+        logger.info("object_store.file_deleted", extra={"key": key})
     except Exception as e:  # noqa: BLE001 — deletion is best-effort
-        logger.warning("minio.file_delete_failed", extra={"key": key, "error": str(e)})
+        logger.warning(
+            "object_store.file_delete_failed", extra={"key": key, "error": str(e)}
+        )

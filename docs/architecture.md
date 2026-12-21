@@ -42,7 +42,7 @@ ai-trust-platform/
 │   └── backend/                  ← FastAPI (internal port 8005, served at /api/alerts/), reads Postgres (rules) + ClickHouse (events)
 ├── compliance/                   ← Governance chain MFE (assessments, obligations, controls, evidence)
 │   ├── frontend/                 ← React 19 + TypeScript + Vite SPA (nginx, internal port 80, served at /compliance/)
-│   └── backend/                  ← FastAPI (internal port 8007, served at /api/compliance/), reads/writes Postgres + MinIO (evidence files)
+│   └── backend/                  ← FastAPI (internal port 8007, served at /api/compliance/), reads/writes Postgres + SeaweedFS (evidence files)
 ├── audit/                        ← Audit Trail MFE
 │   ├── frontend/                 ← React 19 + TypeScript + Vite SPA (nginx, internal port 80, served at /audit/)
 │   └── backend/                  ← FastAPI (internal port 8009, served at /api/audit/), reads ClickHouse only
@@ -54,7 +54,7 @@ ai-trust-platform/
 │   │   └── otel-collector-config.yaml
 │   ├── clickhouse-config/        ← ClickHouse server config overrides (mounted read-only)
 │   │   └── config.d/
-│   │       ├── storage.xml       ← S3 disk (MinIO) + tiered storage policy definition
+│   │       ├── storage.xml       ← S3 disk (SeaweedFS) + tiered storage policy definition
 │   │       └── listen.xml        ← binds ClickHouse HTTP to 0.0.0.0 (required for Docker networking)
 │   └── rmq-bridge/               ← FastAPI OTLP→RabbitMQ bridge (port 8002)
 │       └── app/main.py
@@ -98,8 +98,8 @@ flowchart TD
             subgraph CH["ClickHouse"]
                 direction TB
                 Hot[("Hot Disk\nnew data")]
-                Hot -->|"age > 7 days or disk > 90%"| MinIO[("MinIO\ncold data + evidence files")]
-                MinIO <-->|"read-through cache"| Cache["Local Cache\nrecently read cold parts"]
+                Hot -->|"age > 7 days or disk > 90%"| SeaweedFS[("SeaweedFS\ncold data + evidence files")]
+                SeaweedFS <-->|"read-through cache"| Cache["Local Cache\nrecently read cold parts"]
             end
         end
 
@@ -131,7 +131,7 @@ flowchart TD
         CH --> AlertWorker
         CH --> Audit
         AlertWorker -->|writes events| CH
-        Compliance -->|"evidence files"| MinIO
+        Compliance -->|"evidence files"| SeaweedFS
     end
 
     App1 -->|OTLP| Collector
@@ -148,14 +148,14 @@ ClickHouse uses a **tiered MergeTree** storage policy with three layers:
 | Tier | Location | What lives here |
 |---|---|---|
 | Hot | Local disk (`clickhouse_data` volume) | All newly ingested data |
-| Cold | MinIO S3 (`minio_data` volume) | Data older than 7 days, or when hot disk > 90% full |
-| Cache | Local disk (`filesystem_cache/minio/`) | Recently read cold parts, up to 10 GB |
+| Cold | SeaweedFS S3 (operator-managed volume PVC) | Data older than 7 days, or when hot disk > 90% full |
+| Cache | Local disk (`filesystem_cache/seaweedfs/`) | Recently read cold parts, up to 10 GB |
 
-**Read path:** ClickHouse checks hot disk first, then local cache, then fetches from MinIO (and populates the cache). This is fully transparent — all queries use normal SQL regardless of which tier the data is on.
+**Read path:** ClickHouse checks hot disk first, then local cache, then fetches from SeaweedFS (and populates the cache). This is fully transparent — all queries use normal SQL regardless of which tier the data is on.
 
-**Write path:** All inserts always go to hot disk. The TTL rule moves parts to MinIO in the background. The cache is never written to directly — it is populated lazily on first read of a cold part.
+**Write path:** All inserts always go to hot disk. The TTL rule moves parts to SeaweedFS in the background. The cache is never written to directly — it is populated lazily on first read of a cold part.
 
-**Cache invalidation:** Handled automatically by ClickHouse. When a mutation (`ALTER TABLE ... UPDATE/DELETE`) rewrites a part, the cached version is invalidated and the new part is fetched from MinIO on next read. In practice this is rare — `gen_ai_spans` is write-once (spans are never mutated), and `alert_events` mutations only occur when a user handles an alert.
+**Cache invalidation:** Handled automatically by ClickHouse. When a mutation (`ALTER TABLE ... UPDATE/DELETE`) rewrites a part, the cached version is invalidated and the new part is fetched from SeaweedFS on next read. In practice this is rare — `gen_ai_spans` is write-once (spans are never mutated), and `alert_events` mutations only occur when a user handles an alert.
 
 ## Service Startup Order
 
@@ -188,8 +188,8 @@ flowchart TD
     RMQ["rabbitmq\n(healthy)"]
     Bridge["otel-rmq-bridge\n(healthy)"]
     Collector["otel-collector"]
-    MinIO["minio :9000\n(healthy)"]
-    MinIOInit["minio-init\ncreates clickhouse + evidence-files buckets\nthen exits"]
+    SeaweedFS["seaweedfs-s3 :8333\n(operator-managed Seaweed CR)"]
+    SeaweedFSInit["seaweedfs-bucket-init\ncreates clickhouse bucket\nthen exits"]
     CH["clickhouse\n(healthy)"]
     CHMigrate["clickhouse-migrate\nruns migrate.py\nthen exits"]
     CHConsumer["otel-clickhouse-consumer"]
@@ -210,9 +210,9 @@ flowchart TD
     CH --> AuditBackend
     CHMigrate --> AuditBackend
     CHMigrate --> AuditFlushWorker
-    MinIO --> MinIOInit
-    MinIOInit --> CH
-    MinIOInit --> CompBackend
+    SeaweedFS --> SeaweedFSInit
+    SeaweedFS --> CH
+    PG --> SeaweedFS
     CH --> MonBackend
     CH --> AlertBackend
     CH --> AlertWorker
@@ -246,7 +246,7 @@ flowchart TD
 
 `clickhouse-migrate` is a one-shot container built from `libs/clickhouse/Dockerfile`. It owns all ClickHouse schema migrations — consumers never run migrations.
 
-`minio-init` is a one-shot container that creates the `clickhouse` and `evidence-files` buckets in MinIO on first startup. ClickHouse depends on it completing before it starts, ensuring the bucket exists before any data part moves to cold storage.
+`seaweedfs-bucket-init` is a one-shot Job (mirrored SeaweedFS image, `weed shell`) that creates the one bucket no application owns — `clickhouse` — in SeaweedFS. ClickHouse only waits for the S3 gateway to accept TCP connections (`waitForTcp`), not for this Job to complete, so the bucket must exist before the first part moves to cold storage (which takes 7 days / 90% disk). Every other bucket (`evidence-files`, `branding-assets`, `registration-docs`, `indexing-docs`, `tenant-*`) self-provisions via each backend's `ensure_bucket()`. The SeaweedFS workloads themselves (master/volume/filer/s3) are created by the cluster-wide `seaweedfs-operator` from the namespace's `Seaweed` CR; the filer keeps its metadata in Postgres (`seaweedfs_filer`). Backends wait on `seaweedfs-master:9333/cluster/healthz`.
 
 `keycloak-provision` is a one-shot container built from `infra/keycloak/Dockerfile`. It uses the Keycloak Admin REST API to idempotently configure the `ai-trust` realm, the `oauth2-proxy` OIDC client, and the bootstrap admin user (credentials from `APP_ADMIN_USERNAME` / `APP_ADMIN_PASSWORD`). oauth2-proxy depends on it completing successfully before starting.
 
@@ -254,4 +254,4 @@ flowchart TD
 
 **If clickhouse-migrate fails:** check logs with `kubectl logs job/clickhouse-migrate-r<N> -n ai-trust`. Common causes: clickhouse not ready, or a bad SQL file. Fix the migration, then `make build && make upgrade`.
 
-**If minio-init fails:** check logs with `kubectl logs job/minio-init-r<N> -n ai-trust`. Most likely cause: MinIO not ready yet. Run `make upgrade` to retry.
+**If seaweedfs-bucket-init fails:** check logs with `kubectl logs job/seaweedfs-bucket-init-r<N> -n ai-trust`. Most likely cause: the S3 gateway/filer not ready yet (check `kubectl get seaweed,pods -n ai-trust`; the filer needs the `seaweedfs-filer-config` Secret and the `seaweedfs_filer` Postgres database). Run `make upgrade` to retry.

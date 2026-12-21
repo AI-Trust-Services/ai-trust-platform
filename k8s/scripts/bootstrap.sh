@@ -36,13 +36,13 @@ rm -f "$_env_tmp"
 set -u
 set +a
 
-# kind maps MinIO's API to host port 19000 (kind-config.yaml extraPortMappings;
+# kind maps the SeaweedFS S3 gateway to host port 19000 (kind-config.yaml extraPortMappings;
 # 9000 is commonly held by corporate VPN/proxy agents, e.g. Zscaler). The shared
 # .env carries the docker-compose value localhost:9000, so browser presigned URLs
 # would point at a dead port under kind. Rewrite only the compose default — the
-# Gardener env files set MINIO_PUBLIC_ENDPOINT to a real DNS host and are untouched.
-if [[ "${MINIO_PUBLIC_ENDPOINT:-}" == "localhost:9000" ]]; then
-  export MINIO_PUBLIC_ENDPOINT="localhost:19000"
+# Gardener env files set OBJECT_STORE_PUBLIC_ENDPOINT to a real DNS host and are untouched.
+if [[ "${OBJECT_STORE_PUBLIC_ENDPOINT:-}" == "localhost:9000" ]]; then
+  export OBJECT_STORE_PUBLIC_ENDPOINT="localhost:19000"
 fi
 
 # Build --from-literal args from the *expanded* environment (post-source),
@@ -60,7 +60,7 @@ done < <(tr -d '\r' < "$REPO_ROOT/.env" | grep -v '^\s*#' | grep -v '^\s*$')
 # valuesFrom can map them directly to ingress.host / ingress.keycloakHost.
 INGRESS_HOST=$(echo "${APP_PUBLIC_URL:-}" | sed -E 's#^[a-zA-Z]+://##')
 INGRESS_KEYCLOAK_HOST=$(echo "${KEYCLOAK_PUBLIC_URL:-}" | sed -E 's#^[a-zA-Z]+://##')
-INGRESS_MINIO_HOST=$(echo "${MINIO_PUBLIC_URL:-}" | sed -E 's#^[a-zA-Z]+://##')
+INGRESS_SEAWEEDFS_HOST=$(echo "${OBJECT_STORE_PUBLIC_URL:-}" | sed -E 's#^[a-zA-Z]+://##')
 
 # Langfuse "environment" = the deploy namespace (the GitHub username of whoever
 # deployed). Every backend sends its traces under this environment, so each
@@ -84,8 +84,57 @@ kubectl create secret generic ai-trust-env \
   --from-literal=OPENFGA_DATASTORE_URI="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/openfga?sslmode=disable" \
   --from-literal=INGRESS_HOST="${INGRESS_HOST}" \
   --from-literal=INGRESS_KEYCLOAK_HOST="${INGRESS_KEYCLOAK_HOST}" \
-  --from-literal=INGRESS_MINIO_HOST="${INGRESS_MINIO_HOST}" \
+  --from-literal=INGRESS_SEAWEEDFS_HOST="${INGRESS_SEAWEEDFS_HOST}" \
   --from-literal=LANGFUSE_TRACING_ENVIRONMENT="${LANGFUSE_TRACING_ENVIRONMENT}" \
+  -n "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+
+# SeaweedFS operator inputs. The Seaweed CR (templates/seaweedfs.yaml) references both
+# Secrets by name, so they must exist before the chart installs. They carry credentials,
+# so Helm never renders them — same reason ai-trust-env is built here.
+#  - seaweedfs-filer-config: filer.toml pointing the filer's metadata store at this
+#    namespace's own Postgres (database seaweedfs_filer, created by infra/postgres/init.sh).
+#    [postgres2] + createTable lets the filer create its own tables on first start.
+#  - seaweedfs-s3-config: s3.json with the single shared root identity (decision 9) — the
+#    same OBJECT_STORE_ROOT_USER/PASSWORD every backend and ClickHouse already use.
+echo "==> secret/seaweedfs-filer-config + seaweedfs-s3-config (SeaweedFS filer store + S3 identity)"
+_toml_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+SEAWEEDFS_FILER_TOML=$(cat <<TOML
+[postgres2]
+enabled = true
+createTable = """
+  CREATE TABLE IF NOT EXISTS "%s" (
+    dirhash   BIGINT,
+    name      VARCHAR(65535),
+    directory VARCHAR(65535),
+    meta      bytea,
+    PRIMARY KEY (dirhash, name)
+  );
+"""
+hostname = "postgres"
+port = 5432
+username = "$(_toml_escape "${POSTGRES_USER}")"
+password = "$(_toml_escape "${POSTGRES_PASSWORD}")"
+database = "seaweedfs_filer"
+schema = ""
+sslmode = "disable"
+connection_max_idle = 10
+connection_max_open = 20
+connection_max_lifetime_seconds = 300
+TOML
+)
+kubectl create secret generic seaweedfs-filer-config \
+  --from-literal=filer.toml="${SEAWEEDFS_FILER_TOML}" \
+  -n "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+
+SEAWEEDFS_S3_JSON=$(OBJECT_STORE_ROOT_USER="${OBJECT_STORE_ROOT_USER}" OBJECT_STORE_ROOT_PASSWORD="${OBJECT_STORE_ROOT_PASSWORD}" python3 -c '
+import json, os
+print(json.dumps({"identities": [{
+    "name": "root",
+    "credentials": [{"accessKey": os.environ["OBJECT_STORE_ROOT_USER"], "secretKey": os.environ["OBJECT_STORE_ROOT_PASSWORD"]}],
+    "actions": ["Admin", "Read", "Write", "List", "Tagging"],
+}]}))')
+kubectl create secret generic seaweedfs-s3-config \
+  --from-literal=s3.json="${SEAWEEDFS_S3_JSON}" \
   -n "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 
 # Pull secret for private GHCR images (e.g. the cognee-eval frozen graph
@@ -119,10 +168,9 @@ flux_values_args=(
   --from-literal=KEYCLOAK_PUBLIC_URL="${KEYCLOAK_PUBLIC_URL:-}"
   --from-literal=INGRESS_HOST="${INGRESS_HOST}"
   --from-literal=INGRESS_KEYCLOAK_HOST="${INGRESS_KEYCLOAK_HOST}"
-  --from-literal=INGRESS_MINIO_HOST="${INGRESS_MINIO_HOST}"
+  --from-literal=INGRESS_SEAWEEDFS_HOST="${INGRESS_SEAWEEDFS_HOST}"
   --from-literal=IMAGE_TAG="${IMAGE_TAG:-latest}"
-  --from-literal=MINIO_IMAGE="ghcr.io/${GHCR_OWNER}/ai-trust-platform/minio:${IMAGE_TAG:-latest}"
-  --from-literal=MC_IMAGE="ghcr.io/${GHCR_OWNER}/ai-trust-platform/mc:${IMAGE_TAG:-latest}"
+  --from-literal=SEAWEEDFS_IMAGE="ghcr.io/${GHCR_OWNER}/ai-trust-platform/seaweedfs:${IMAGE_TAG:-latest}"
 )
 # COGNEE_GRAPH_IMAGE (digest-pinned ref from the mirror-cognee-graph CI action) is
 # only added when set — the matching valuesFrom entry in k8s/ocm/manifests.yaml is

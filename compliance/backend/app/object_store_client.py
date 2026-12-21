@@ -1,4 +1,4 @@
-"""MinIO client for evidence file storage.
+"""object store client for evidence file storage.
 
 The `minio` SDK is synchronous; all blocking calls are wrapped in
 ``asyncio.to_thread`` so they can be awaited from async request handlers without
@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 SINGLE_TENANT_BUCKET = (
     "evidence-files"  # used only in TENANCY_MODE=single (and local dev)
 )
-# MinIO/S3 bucket names: lowercase, 3-63 chars, DNS-safe. tenant-<org> with '_'→'-'.
+# object store/S3 bucket names: lowercase, 3-63 chars, DNS-safe. tenant-<org> with '_'→'-'.
 _SAFE_BUCKET = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
 
 _client: Minio | None = None
@@ -45,7 +45,7 @@ def _current_tenant() -> str | None:
 
 
 def bucket_name() -> str:
-    """The MinIO bucket for the current request's tenant.
+    """The object store bucket for the current request's tenant.
 
     jwt/header mode: `tenant-<org>` (physical per-tenant bucket). Fail-closed — if no tenant is
     resolved we REFUSE (raise) rather than fall back to a shared bucket, so evidence can never
@@ -71,10 +71,10 @@ def _get_client() -> Minio:
     global _client
     if _client is None:
         _client = Minio(
-            os.environ["MINIO_ENDPOINT"],
-            access_key=os.environ["MINIO_ROOT_USER"],
-            secret_key=os.environ["MINIO_ROOT_PASSWORD"],
-            secure=os.environ["MINIO_SECURE"].lower() == "true",
+            os.environ["OBJECT_STORE_ENDPOINT"],
+            access_key=os.environ["OBJECT_STORE_ROOT_USER"],
+            secret_key=os.environ["OBJECT_STORE_ROOT_PASSWORD"],
+            secure=os.environ["OBJECT_STORE_SECURE"].lower() == "true",
         )
     return _client
 
@@ -86,11 +86,11 @@ def _get_presign_client() -> Minio:
         # the public endpoint is not reachable from inside the container, and
         # presigning must stay a purely local signing operation.
         _presign_client = Minio(
-            os.environ["MINIO_PUBLIC_ENDPOINT"],
-            access_key=os.environ["MINIO_ROOT_USER"],
-            secret_key=os.environ["MINIO_ROOT_PASSWORD"],
-            secure=os.environ["MINIO_SECURE"].lower() == "true",
-            region=os.environ["MINIO_REGION"],
+            os.environ["OBJECT_STORE_PUBLIC_ENDPOINT"],
+            access_key=os.environ["OBJECT_STORE_ROOT_USER"],
+            secret_key=os.environ["OBJECT_STORE_ROOT_PASSWORD"],
+            secure=os.environ["OBJECT_STORE_SECURE"].lower() == "true",
+            region=os.environ["OBJECT_STORE_REGION"],
         )
     return _presign_client
 
@@ -99,7 +99,7 @@ def _ensure_bucket_sync(bucket: str) -> None:
     client = _get_client()
     if not client.bucket_exists(bucket):
         client.make_bucket(bucket)
-        logger.info("minio.bucket_created", extra={"bucket": bucket})
+        logger.info("object_store.bucket_created", extra={"bucket": bucket})
 
 
 async def ensure_bucket() -> None:
@@ -134,7 +134,8 @@ async def upload_file(
     key = object_key(evidence_id, filename)
     await asyncio.to_thread(_upload_sync, bucket, key, data, content_type)
     logger.info(
-        "minio.file_uploaded", extra={"bucket": bucket, "key": key, "size": len(data)}
+        "object_store.file_uploaded",
+        extra={"bucket": bucket, "key": key, "size": len(data)},
     )
     return key
 
@@ -158,6 +159,8 @@ async def delete_file(key: str) -> None:
     """Delete an object from the current tenant's bucket. Best-effort — errors logged, not raised."""
     try:
         await asyncio.to_thread(_delete_sync, bucket_name(), key)
-        logger.info("minio.file_deleted", extra={"key": key})
+        logger.info("object_store.file_deleted", extra={"key": key})
     except Exception as e:  # noqa: BLE001 — deletion is best-effort
-        logger.warning("minio.file_delete_failed", extra={"key": key, "error": str(e)})
+        logger.warning(
+            "object_store.file_delete_failed", extra={"key": key, "error": str(e)}
+        )

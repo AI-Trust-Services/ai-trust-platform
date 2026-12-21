@@ -31,8 +31,8 @@ spec:
     - hosts:
         - {{ .Values.ingress.host }}
         - {{ .Values.ingress.keycloakHost }}
-        {{- if .Values.ingress.minioHost }}
-        - {{ .Values.ingress.minioHost }}
+        {{- if .Values.ingress.seaweedfsHost }}
+        - {{ .Values.ingress.seaweedfsHost }}
         {{- end }}
       secretName: {{ .Values.ingress.tls.secretName }}
   {{- end }}
@@ -57,16 +57,16 @@ spec:
                 name: keycloak
                 port:
                   number: 8080
-    {{- if .Values.ingress.minioHost }}
-    - host: {{ .Values.ingress.minioHost }}
+    {{- if .Values.ingress.seaweedfsHost }}
+    - host: {{ .Values.ingress.seaweedfsHost }}
       http:
         paths:
           - path: /
             pathType: Prefix
             backend:
               service:
-                name: minio
+                name: seaweedfs-s3
                 port:
-                  number: 9000
+                  number: {{ .Values.seaweedfs.s3.port }}
     {{- end }}
 {{- end }}

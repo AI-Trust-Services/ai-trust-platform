@@ -93,14 +93,14 @@ spec:
       initContainers:
         {{- include "ai-trust.waitForJob" (dict "job" "db-migrate" "rev" .Release.Revision "image" .Values.waitImages.kubectl) | nindent 8 }}
         {{- include "ai-trust.waitForJob" (dict "job" "openfga-provision" "rev" .Release.Revision "image" .Values.waitImages.kubectl) | nindent 8 }}
-        {{- include "ai-trust.waitForHttp" (dict "name" "minio" "port" 9000 "path" "/minio/health/live" "image" .Values.waitImages.busybox) | nindent 8 }}
+        {{- include "ai-trust.waitForTcp" (dict "name" "seaweedfs-s3" "port" .Values.seaweedfs.s3.port "image" .Values.waitImages.busybox) | nindent 8 }}
         {{- include "ai-trust.waitForHttp" (dict "name" "embedding-service" "port" .Values.indexing.embedding.port "path" "/health" "image" .Values.waitImages.busybox) | nindent 8 }}
       containers:
         - name: document-indexing-backend
           image: {{ .Values.image.repository }}/document-indexing-backend:{{ .Values.image.tag }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           envFrom:
-            - secretRef: { name: {{ .Values.secretName }} } # DATABASE_URL, MINIO_*
+            - secretRef: { name: {{ .Values.secretName }} } # DATABASE_URL, OBJECT_STORE_*
           env:
             - name: ALLOWED_ORIGINS
               value: {{ .Values.appPublicUrl | quote }}
@@ -169,13 +169,13 @@ spec:
       {{- include "ai-trust.imagePullSecrets" . | nindent 6 }}
       initContainers:
         {{- include "ai-trust.waitForJob" (dict "job" "db-migrate" "rev" .Release.Revision "image" .Values.waitImages.kubectl) | nindent 8 }}
-        {{- include "ai-trust.waitForHttp" (dict "name" "minio" "port" 9000 "path" "/minio/health/live" "image" .Values.waitImages.busybox) | nindent 8 }}
+        {{- include "ai-trust.waitForTcp" (dict "name" "seaweedfs-s3" "port" .Values.seaweedfs.s3.port "image" .Values.waitImages.busybox) | nindent 8 }}
       containers:
         - name: document-indexing-worker
           image: {{ .Values.image.repository }}/document-indexing-worker:{{ .Values.image.tag }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           envFrom:
-            - secretRef: { name: {{ .Values.secretName }} } # DATABASE_URL, MINIO_*
+            - secretRef: { name: {{ .Values.secretName }} } # DATABASE_URL, OBJECT_STORE_*
           env:
             - name: INDEXING_BUCKET
               value: {{ .Values.indexing.bucket | quote }}

@@ -1,6 +1,6 @@
 """E2E tests for the classification pipeline (pipeline 2) endpoint.
 
-Uses the stub LLM provider. MinIO is patched at the ``minio_client`` helper level
+Uses the stub LLM provider. object store is patched at the ``object_store_client`` helper level
 (``get_json`` / ``put_json`` / ``get_presigned_url``) to avoid a live instance.
 """
 
@@ -17,9 +17,7 @@ from app.llm.templates import load_questionnaire
 _USER = "ai-engineer"
 _HDR = {"x-forwarded-preferred-username": _USER}
 
-_STUB_PRESIGNED_C = (
-    "http://minio:9000/registration-docs/classification-stub.json?X-Amz-Signature=stub"
-)
+_STUB_PRESIGNED_C = "http://seaweedfs-s3:8333/registration-docs/classification-stub.json?X-Amz-Signature=stub"
 
 
 def _questionnaire_key(system_id: str) -> str:
@@ -63,17 +61,17 @@ async def _create_system(client: httpx.AsyncClient) -> str:
 
 
 @contextmanager
-def _mock_minio(get_json: AsyncMock | None = None):
-    """Patch pipeline 2's MinIO calls; yields ``(get_json, put_json)`` mocks."""
+def _mock_object_store(get_json: AsyncMock | None = None):
+    """Patch pipeline 2's object store calls; yields ``(get_json, put_json)`` mocks."""
     get_json = get_json or AsyncMock(return_value=_stored_questionnaire_result())
     with (
-        patch("app.classification_pipeline.minio_client.get_json", get_json),
+        patch("app.classification_pipeline.object_store_client.get_json", get_json),
         patch(
-            "app.classification_pipeline.minio_client.put_json",
+            "app.classification_pipeline.object_store_client.put_json",
             new_callable=AsyncMock,
         ) as put_json,
         patch(
-            "app.classification_pipeline.minio_client.get_presigned_url",
+            "app.classification_pipeline.object_store_client.get_presigned_url",
             new_callable=AsyncMock,
             return_value=_STUB_PRESIGNED_C,
         ),
@@ -87,12 +85,12 @@ def _mock_minio(get_json: AsyncMock | None = None):
 
 
 async def test_run_classification_writes_to_minio(client: httpx.AsyncClient):
-    """run_classification writes a valid JSON blob to MinIO and returns correct schema."""
+    """run_classification writes a valid JSON blob to object store and returns correct schema."""
     from app.classification_pipeline import run_classification
 
     sid = await _create_system(client)
 
-    with _mock_minio() as (_, put_json):
+    with _mock_object_store() as (_, put_json):
         output = await run_classification(
             system_id=sid,
             questionnaire_run_key=_questionnaire_key(sid),
@@ -119,7 +117,7 @@ async def test_classification_run_endpoint(client: httpx.AsyncClient):
     """POST /classification-llm-run returns 200 with correct schema."""
     sid = await _create_system(client)
 
-    with _mock_minio():
+    with _mock_object_store():
         r = await client.post(
             f"/v1/systems/{sid}/classification-llm-run",
             json={"questionnaire_run_key": _questionnaire_key(sid)},
@@ -137,11 +135,13 @@ async def test_classification_run_endpoint(client: httpx.AsyncClient):
 async def test_classification_run_endpoint_missing_key_returns_404(
     client: httpx.AsyncClient,
 ):
-    """POST /classification-llm-run with a non-existent MinIO object returns 404."""
+    """POST /classification-llm-run with a non-existent object store object returns 404."""
     sid = await _create_system(client)
     missing = _questionnaire_key(sid)
 
-    with _mock_minio(AsyncMock(side_effect=KeyError(f"Object '{missing}' not found"))):
+    with _mock_object_store(
+        AsyncMock(side_effect=KeyError(f"Object '{missing}' not found"))
+    ):
         r = await client.post(
             f"/v1/systems/{sid}/classification-llm-run",
             json={"questionnaire_run_key": missing},
@@ -154,7 +154,7 @@ async def test_classification_run_endpoint_missing_key_returns_404(
 async def test_classification_run_unknown_system_returns_404(
     client: httpx.AsyncClient,
 ):
-    with _mock_minio():
+    with _mock_object_store():
         r = await client.post(
             "/v1/systems/SYS-NOTFOUND/classification-llm-run",
             json={"questionnaire_run_key": _questionnaire_key("SYS-NOTFOUND")},
@@ -170,7 +170,7 @@ async def test_classification_run_with_another_systems_key_returns_422(
     sid = await _create_system(client)
     other = await _create_system(client)
 
-    with _mock_minio() as (get_json, put_json):
+    with _mock_object_store() as (get_json, put_json):
         r = await client.post(
             f"/v1/systems/{sid}/classification-llm-run",
             json={"questionnaire_run_key": _questionnaire_key(other)},
@@ -197,7 +197,7 @@ async def test_classification_run_rejects_invalid_ids(
 ):
     sid = await _create_system(client)
 
-    with _mock_minio():
+    with _mock_object_store():
         r = await client.post(
             f"/v1/systems/{sid}/classification-llm-run",
             json={"questionnaire_run_key": _questionnaire_key(sid), field: value},
@@ -212,7 +212,7 @@ async def test_classification_run_unknown_config_returns_404(
 ):
     sid = await _create_system(client)
 
-    with _mock_minio():
+    with _mock_object_store():
         r = await client.post(
             f"/v1/systems/{sid}/classification-llm-run",
             json={
@@ -242,12 +242,13 @@ async def test_questionnaire_run_does_not_trigger_classification(
 
     with (
         patch(
-            "app.questionnaire_pipeline.minio_client.put_json", new_callable=AsyncMock
+            "app.questionnaire_pipeline.object_store_client.put_json",
+            new_callable=AsyncMock,
         ),
         patch(
-            "app.questionnaire_pipeline.minio_client.get_presigned_url",
+            "app.questionnaire_pipeline.object_store_client.get_presigned_url",
             new_callable=AsyncMock,
-            return_value="http://minio/q",
+            return_value="http://seaweedfs-s3:8333/q",
         ),
         patch("app.classification_pipeline.run_classification", spy),
         patch("app.assessment_prefill_pipeline.run_classification", spy),

@@ -62,7 +62,7 @@
                                               - gen_ai_spans table [MVP-off]
          │
          ▼
-   MinIO (object storage)
+   SeaweedFS (object storage)
    - evidence-files bucket
    - indexing-docs bucket
    - branding-assets bucket
@@ -83,7 +83,7 @@
 |---|---|---|
 | PostgreSQL 16 (pgvector) | StatefulSet | Primary relational store for all services |
 | ClickHouse 24.5 | StatefulSet | Append-only audit + telemetry store |
-| MinIO | StatefulSet | Object storage (evidence files, documents, branding assets) |
+| SeaweedFS | StatefulSet | Object storage (evidence files, documents, branding assets) |
 | Keycloak 25 | Deployment | Authentication — session management, OIDC tokens |
 | OpenFGA v1.18 | Deployment | Authorization — RBAC enforcement |
 | oauth2-proxy v7.6 | Deployment | OIDC proxy — authenticates browser sessions |
@@ -158,7 +158,7 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 **Key functions:**
 - Create and manage assessments per AI system and framework
 - Auto-generate obligations and requirements from templates keyed by tier + org_role
-- Upload, version, and approve evidence files stored in MinIO
+- Upload, version, and approve evidence files stored in SeaweedFS
 - Cascade evidence approvals through requirements → obligations → assessment score
 - Support the full CO review workflow (approve, reject evidence)
 
@@ -179,7 +179,7 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 | `POST` | `/v1/evidence/{id}/approve` | Approve evidence (triggers cascade) |
 | `POST` | `/v1/evidence/{id}/reject` | Reject evidence (triggers cascade) |
 | `GET` | `/v1/evidence/{id}/versions` | List version history of an evidence file |
-| `GET` | `/v1/evidence/{id}/download-url` | Presigned MinIO download URL |
+| `GET` | `/v1/evidence/{id}/download-url` | Presigned SeaweedFS download URL |
 
 ### 2.3 Overview / Landing Zone (`overview/`)
 
@@ -199,7 +199,7 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 
 > **Note:** `assessment.returned` (CO returns to owner) is logged at application level only (`logger.info`) — it does not produce an `AuditEvent` row and is not queryable via the audit trail.
 
-**Data flow:** `log_audit_event()` → `AuditEvent` row committed atomically with the business action → `audit-flush-worker` batch-inserts into ClickHouse every 5 s → ClickHouse two-tier storage (hot: local disk < 7 days; cold: MinIO, auto-moved; never deleted).
+**Data flow:** `log_audit_event()` → `AuditEvent` row committed atomically with the business action → `audit-flush-worker` batch-inserts into ClickHouse every 5 s → ClickHouse two-tier storage (hot: local disk < 7 days; cold: SeaweedFS, auto-moved; never deleted).
 
 | Method | Path | Description |
 |---|---|---|
@@ -233,7 +233,7 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 **Purpose:** Chunked document indexing and hybrid retrieval for assessment prefill and the AI test bed.
 
 **How it works:**
-1. Document uploaded → stored in MinIO → `document_versions` row created with status `pending`
+1. Document uploaded → stored in SeaweedFS → `document_versions` row created with status `pending`
 2. `document-indexing-worker` claims pending rows, parses with Docling, embeds via embedding-service (`intfloat/multilingual-e5-small`, 384-dim), writes `document_chunks` with `embedding vector(384)`, sets status `indexed`
 3. Retrieval: hybrid dense (pgvector cosine) + FTS (`websearch_to_tsquery`) fused with Reciprocal Rank Fusion (RRF)
 
@@ -444,7 +444,7 @@ Evidence approved
 ### 4.3 Evidence Management
 
 1. CO or AI Engineer uploads a file (PDF, DOCX, etc.) and links it to one or more requirements.
-2. Evidence is stored in MinIO bucket `evidence-files`.
+2. Evidence is stored in SeaweedFS bucket `evidence-files`.
 3. CO approves the evidence.
 4. The compliance cascade recalculates requirement/obligation/assessment scores automatically.
 5. Evidence can be versioned: a new version replaces the current file; previous versions are retained in `evidence_versions` for the audit trail.
@@ -456,8 +456,8 @@ Three pipelines are orchestrated by the registry backend:
 
 | Pipeline | Trigger | Function |
 |---|---|---|
-| **1 — Questionnaire** | `POST /questionnaire-llm-run` | Answers all questionnaire questions using indexed documents + registration data; stores result in MinIO |
-| **2 — Classification** | `POST /classification-llm-run` | Derives per-label EU AI Act risk/role classifications from questionnaire results; stores in MinIO |
+| **1 — Questionnaire** | `POST /questionnaire-llm-run` | Answers all questionnaire questions using indexed documents + registration data; stores result in SeaweedFS |
+| **2 — Classification** | `POST /classification-llm-run` | Derives per-label EU AI Act risk/role classifications from questionnaire results; stores in SeaweedFS |
 | **3 — Prefill orchestration** | `POST /assessment/open` (and `/start-new`, which calls open internally) | Runs pipelines 1 + 2, then seeds `question_states` with AI-prefilled answers, confidence levels, and evidence references |
 
 **Key design constraint:** The LLM never decides the EU AI Act tier unilaterally. During assessment prefill (pipeline 3), `_on_classification_done` resolves the winning risk label via `hierarchy_solver.solve()` and writes the mapped tier to `ai_systems`; the Compliance Officer then issues the final classification through `POST /assessment/issue`, which stores the CO-selected tier on the assessment snapshot. These are two separate decision paths: (1) label-hierarchy resolver after prefill, (2) CO-issued tier at assessment issuance. Registration always creates a `tier="pending"` stub — no classification runs at intake time (`classifier.py` was removed in issue #492).
@@ -623,7 +623,7 @@ All credentials are stored in a Kubernetes Secret `ai-trust-env` created by `k8s
 |---|---|
 | Database | `POSTGRES_*`, `DATABASE_URL` |
 | ClickHouse | `CLICKHOUSE_*` |
-| MinIO | `MINIO_ROOT_*`, `MINIO_ENDPOINT`, `MINIO_PUBLIC_ENDPOINT` |
+| SeaweedFS | `OBJECT_STORE_ROOT_*`, `OBJECT_STORE_ENDPOINT`, `OBJECT_STORE_PUBLIC_ENDPOINT` |
 | Auth | `KEYCLOAK_*`, `APP_ADMIN_USERNAME`, `APP_ADMIN_PASSWORD`, `OAUTH2_PROXY_COOKIE_SECRET` |
 | LLM (Thalamus) | `THALAMUS_BASE_URL`, `THALAMUS_BEARER_TOKEN`, `THALAMUS_MODEL`, `THALAMUS_VISION_MODEL`, `THALAMUS_EMBEDDING_MODEL` |
 | Document indexing | `EMBED_MODEL` (default `intfloat/multilingual-e5-small`, 384-dim), `EMBEDDING_DIM` |
@@ -671,7 +671,7 @@ See [docs/auth-flow.md](auth-flow.md) for the full authentication and authorisat
 All significant actions are logged to an immutable ClickHouse table (`otel.audit_events`):
 
 - Logged **atomically** with the business action (same Postgres transaction for the write-ahead buffer)
-- **Never deleted** — ClickHouse tiered storage moves old data to MinIO (cold tier) but never purges
+- **Never deleted** — ClickHouse tiered storage moves old data to SeaweedFS (cold tier) but never purges
 - **Immutable** — the audit-flush-worker inserts rows; no service has a DELETE path on ClickHouse audit data
 - **Change capture** — `assessment.approved`, `evidence.approved`, `evidence.rejected`, `system.reclassified` include a `changes` dict with before/after values
 
@@ -680,7 +680,7 @@ All significant actions are logged to an immutable ClickHouse table (`otel.audit
 | Mode | Description |
 |---|---|
 | `single` (default) | One organisation. All data in the `public` Postgres schema. |
-| `jwt` | Multi-tenant. Tenant resolved from OIDC token: `tenant_id` claim, or org parsed from `iss` (`/realms/<org>`) as fallback. Schema-per-tenant Postgres, per-tenant ClickHouse DB, per-tenant MinIO prefix (`t/<tenant>/`). Fail-closed: no valid tenant → 401. |
+| `jwt` | Multi-tenant. Tenant resolved from OIDC token: `tenant_id` claim, or org parsed from `iss` (`/realms/<org>`) as fallback. Schema-per-tenant Postgres, per-tenant ClickHouse DB, per-tenant SeaweedFS prefix (`t/<tenant>/`). Fail-closed: no valid tenant → 401. |
 | `header` | Tenant resolved from an upstream-injected `X-Tenant-Id` header. **Only safe behind a trusted proxy** that sets and strips the header — never expose directly to clients. |
 
 Schema-per-tenant means one tenant's queries cannot inadvertently read another tenant's data. See [docs/tenancy-model.md](tenancy-model.md) for the full model.
@@ -729,7 +729,7 @@ The platform implements support for **Regulation (EU) 2024/1689**:
 
 The hierarchy solver (`ai-system-registry/backend/app/hierarchy_solver.py`) is a pure Python function with no I/O and no randomness. Given the same label confidences from the classification pipeline, it always produces the same tier:
 
-- The EU AI Act risk tier is always reproducible from the pipeline-2 classification results stored in MinIO.
+- The EU AI Act risk tier is always reproducible from the pipeline-2 classification results stored in SeaweedFS.
 - Auditors can verify any classification by inspecting the stored questionnaire answers, pipeline outputs, and hierarchy-solver logic.
 - LLM outputs never directly set the tier — they produce per-label classifications which the deterministic hierarchy solver maps to a tier; the owner then reviews and confirms answers before the CO issues the final tier.
 
@@ -744,7 +744,7 @@ A high-risk AI system that is also a chatbot or generates synthetic content has 
 ### 9.5 Governance chain traceability
 
 ```
-Specific evidence file (MinIO, versioned)
+Specific evidence file (SeaweedFS, versioned)
   → approved by named CO (audit event)
   → fulfils specific requirement (REQ-identifier, e.g. P-RM-01)
   → fulfils obligation (cluster, e.g. P-RM "Risk Management System")
@@ -1128,7 +1128,7 @@ Each obligation cluster is broken down into individual, verifiable requirements.
 | **Compliance Advisor** | The grounded EU AI Act chatbot embedded in the assessment UI; backed by cognee-eval (Act Q&A) and document-indexing (RAG) |
 | **Compliance score** | A float (0–100) on `ai_systems.compliance`, auto-recalculated whenever evidence is approved or rejected |
 | **Document chunk** | A passage extracted from an indexed document, stored with a pgvector embedding for similarity search |
-| **Evidence** | A file (PDF, DOCX, etc.) uploaded to prove fulfilment of a requirement; versioned and stored in MinIO |
+| **Evidence** | A file (PDF, DOCX, etc.) uploaded to prove fulfilment of a requirement; versioned and stored in SeaweedFS |
 | **Framework** | A reference compliance standard (e.g. EU AI Act) under which assessments are conducted |
 | **GPAI** | General Purpose AI model — an AI model trained on a broad range of data for general use |
 | **Helm** | Kubernetes package manager used to deploy the platform |
@@ -1137,7 +1137,7 @@ Each obligation cluster is broken down into individual, verifiable requirements.
 | **LLM** | Large Language Model — used for AI-assisted registration and assessment prefill |
 | **Luigi** | The micro-frontend orchestration framework rendering the shell and MFE bundles |
 | **MFE** | Micro-Frontend — an independently built React SPA loaded into the Luigi shell |
-| **MinIO** | S3-compatible object storage used for evidence files, documents, and branding assets |
+| **SeaweedFS** | S3-compatible object storage used for evidence files, documents, and branding assets |
 | **MVP-off** | A feature implemented but disabled in the current deployment via config toggles |
 | **Obligation** | A specific EU AI Act compliance requirement assigned to a system (e.g. "Establish a risk management system") |
 | **OCM** | Open Component Model — the packaging format used to deploy the platform to Gardener |

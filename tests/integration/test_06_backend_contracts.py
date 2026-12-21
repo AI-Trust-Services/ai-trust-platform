@@ -1,5 +1,5 @@
 """
-IT-18: Document upload size cap (20 MB) is rejected with 413 before reaching MinIO.
+IT-18: Document upload size cap (20 MB) is rejected with 413 before reaching object store.
 IT-19: Audit trail is append-only — the audit backend exposes no DELETE or UPDATE paths.
 """
 
@@ -26,7 +26,7 @@ async def test_registration_document_upload_size_cap(
     registry: httpx.AsyncClient,
 ):
     """A registration document larger than 20 MB is rejected with 413
-    before the backend attempts to write it to MinIO."""
+    before the backend attempts to write it to object store."""
     system = await register_system(registry, name="Doc Size Cap IT Test")
     system_id = system["id"]
 

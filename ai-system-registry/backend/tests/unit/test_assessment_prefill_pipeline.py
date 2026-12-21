@@ -1,6 +1,6 @@
 """Unit tests for assessment_prefill_pipeline — hook wiring.
 
-Pure-function / mock level: no DB, no MinIO, no LLM.
+Pure-function / mock level: no DB, no object store, no LLM.
 """
 
 from __future__ import annotations

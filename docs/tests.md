@@ -89,8 +89,8 @@ Technical invariants enforced by individual backends, independent of cross-servi
 
 | Scenario | State |
 |---|---|
-| Document upload size cap (20 MB) rejected by the backend before reaching MinIO | ⬜ |
-| Presigned MinIO URLs expire within the configured TTL and are not reusable after expiry | ⬜ |
+| Document upload size cap (20 MB) rejected by the backend before reaching SeaweedFS | ⬜ |
+| Presigned SeaweedFS URLs expire within the configured TTL and are not reusable after expiry | ⬜ |
 | Audit trail is append-only — no DELETE or UPDATE path exists in the audit backend API | ⬜ |
 
 ### C. RBAC (cross-service)

@@ -11,9 +11,9 @@ Requires:
 
 The suite auto-skips if Postgres is not reachable.
 
-MinIO env vars are set at module level (before any import) so minio_client.py
-module-level code does not crash. MinIO functions are patched to no-ops in
-e2e_setup so no real MinIO instance is needed.
+object store env vars are set at module level (before any import) so object_store_client.py
+module-level code does not crash. object store functions are patched to no-ops in
+e2e_setup so no real object store instance is needed.
 """
 
 from __future__ import annotations
@@ -24,13 +24,13 @@ import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-# Must be set before app.main is imported — minio_client reads these at import time.
-os.environ.setdefault("MINIO_ENDPOINT", "localhost:9000")
-os.environ.setdefault("MINIO_PUBLIC_ENDPOINT", "localhost:9000")
-os.environ.setdefault("MINIO_ROOT_USER", "minioadmin")
-os.environ.setdefault("MINIO_ROOT_PASSWORD", "minioadmin")
-os.environ.setdefault("MINIO_SECURE", "false")
-os.environ.setdefault("MINIO_REGION", "us-east-1")
+# Must be set before app.main is imported — object_store_client reads these at import time.
+os.environ.setdefault("OBJECT_STORE_ENDPOINT", "localhost:9000")
+os.environ.setdefault("OBJECT_STORE_PUBLIC_ENDPOINT", "localhost:9000")
+os.environ.setdefault("OBJECT_STORE_ROOT_USER", "seaweedadmin")
+os.environ.setdefault("OBJECT_STORE_ROOT_PASSWORD", "seaweedadmin")
+os.environ.setdefault("OBJECT_STORE_SECURE", "false")
+os.environ.setdefault("OBJECT_STORE_REGION", "us-east-1")
 
 # Set a placeholder DATABASE_URL at collection time so ai_trust_persistence can
 # be imported during test collection. The real test DB URL is set in e2e_setup
@@ -147,7 +147,7 @@ def _truncate() -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def e2e_setup():
-    """Auto-skip if Postgres unreachable; patch MinIO to no-ops for all tests."""
+    """Auto-skip if Postgres unreachable; patch object store to no-ops for all tests."""
     if not _pg_reachable():
         pytest.skip(
             f"Postgres not reachable at {_PG_HOST}:{_PG_PORT} — start Docker Compose first"
@@ -160,18 +160,18 @@ def e2e_setup():
     os.environ.setdefault("OPENFGA_STORE_ID", "test-store-id")
 
     with (
-        patch("app.minio_client.ensure_bucket", new_callable=AsyncMock),
+        patch("app.object_store_client.ensure_bucket", new_callable=AsyncMock),
         patch(
-            "app.minio_client.upload_file",
+            "app.object_store_client.upload_file",
             new=AsyncMock(return_value="evidence/EVD-TEST/file.pdf"),
         ),
         patch(
-            "app.minio_client.get_presigned_url",
+            "app.object_store_client.get_presigned_url",
             new=AsyncMock(
                 return_value="http://localhost:9000/evidence-files/evidence/EVD-TEST/file.pdf"
             ),
         ),
-        patch("app.minio_client.delete_file", new_callable=AsyncMock),
+        patch("app.object_store_client.delete_file", new_callable=AsyncMock),
     ):
         # Bypass OpenFGA for e2e tests — no OpenFGA instance is available.
         import ai_trust_authorization.openfga_client as _fga

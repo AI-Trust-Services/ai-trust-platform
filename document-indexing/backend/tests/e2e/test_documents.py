@@ -3,7 +3,7 @@
 Covers /v1/systems/{id}/documents, /v1/documents/{id}, /v1/documents/{id}/versions,
 /v1/documents/{id}/download-url, /v1/retrieve, and /health.
 
-MinIO calls are mocked in conftest.py — no real MinIO instance needed.
+object store calls are mocked in conftest.py — no real object store instance needed.
 All tests require Postgres (auto-skipped if not reachable).
 """
 

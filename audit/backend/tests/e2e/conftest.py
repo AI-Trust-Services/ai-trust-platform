@@ -51,7 +51,7 @@ def _ch_client():
 
 
 def _ensure_table() -> None:
-    # Create without TTL/storage policy so tests work without MinIO.
+    # Create without TTL/storage policy so tests work without object store.
     _ch_client().command(
         """
         CREATE TABLE IF NOT EXISTS otel.audit_events

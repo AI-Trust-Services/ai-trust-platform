@@ -68,7 +68,7 @@ Browser
   Infrastructure (shared by all services)
   ├─ PostgreSQL 16 + pgvector   (primary store)
   ├─ ClickHouse 24.5            (append-only audit + telemetry)
-  └─ MinIO                      (evidence files, documents, branding assets)
+  └─ SeaweedFS                      (evidence files, documents, branding assets)
 ```
 
 See [docs/architecture.md](docs/architecture.md) for the full component map, GenAI observability data flow, and service startup order.

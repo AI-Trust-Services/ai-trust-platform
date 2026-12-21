@@ -17,5 +17,5 @@ CREATE TABLE IF NOT EXISTS otel.alert_events
 ) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(triggered_at)
 ORDER BY (triggered_at, category, rule_id)
-TTL triggered_at + INTERVAL 7 DAY TO DISK 'minio'
+TTL triggered_at + INTERVAL 7 DAY TO DISK 'seaweedfs'
 SETTINGS storage_policy = 'tiered';

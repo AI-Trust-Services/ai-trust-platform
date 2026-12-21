@@ -1,0 +1,61 @@
+# Object storage - a namespaced `Seaweed` CR reconciled by the cluster-wide seaweedfs-operator
+# (installed once per cluster, NOT by this chart: `make operators` on kind, shoot-cluster-init.sh
+# on Gardener). The operator creates the master/volume/filer/s3 workloads in this namespace, so
+# every namespace gets its own isolated object store + PVC.
+#
+# Services the operator creates for CR name "seaweedfs": seaweedfs-master:9333,
+# seaweedfs-filer:8888, seaweedfs-s3:{{ .Values.seaweedfs.s3.port }}. Volume server PVC: mount0-seaweedfs-volume-0.
+#
+# Secrets referenced here are built by k8s/scripts/bootstrap.sh (they carry credentials):
+#   seaweedfs-filer-config / filer.toml - filer metadata store -> this namespace's Postgres
+#   seaweedfs-s3-config    / s3.json    - the single shared S3 root identity
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Seaweed
+metadata:
+  name: seaweedfs
+spec:
+  image: {{ .Values.seaweedfs.image }}
+  imagePullPolicy: {{ .Values.image.pullPolicy }}
+  {{- if .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml .Values.imagePullSecrets | nindent 4 }}
+  {{- end }}
+  master:
+    replicas: {{ .Values.seaweedfs.master.replicas }}
+  volume:
+    replicas: {{ .Values.seaweedfs.volume.replicas }}
+    requests:
+      storage: {{ .Values.seaweedfs.volume.storageSize }}
+  filer:
+    replicas: {{ .Values.seaweedfs.filer.replicas }}
+    configSecret:
+      name: seaweedfs-filer-config
+      key: filer.toml
+  s3:
+    replicas: {{ .Values.seaweedfs.s3.replicas }}
+    port: {{ .Values.seaweedfs.s3.port }}
+    configSecret:
+      name: seaweedfs-s3-config
+      key: s3.json
+{{- if .Values.seaweedfs.s3.nodePort }}
+---
+# kind only: the operator's ServiceSpec has no nodePort field, so expose the S3 gateway to the
+# host (kind-config.yaml maps hostPort 19000 -> 30900) through a separate NodePort Service that
+# selects the operator-managed gateway pods by their standard labels.
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs-s3-nodeport
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/managed-by: seaweedfs-operator
+    app.kubernetes.io/name: seaweedfs
+    app.kubernetes.io/component: s3
+    app.kubernetes.io/instance: seaweedfs
+  ports:
+    - name: s3-http
+      port: {{ .Values.seaweedfs.s3.port }}
+      targetPort: {{ .Values.seaweedfs.s3.port }}
+      nodePort: {{ .Values.seaweedfs.s3.nodePort }}
+{{- end }}

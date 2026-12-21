@@ -9,8 +9,8 @@ permissions, assignment, and per-cycle history. The acting user is read from
 Runs in stub LLM mode (THALAMUS_BASE_URL unset → stub), so the prefill pipeline
 that ``/open`` runs (questionnaire run → classification run) produces a
 deterministic result: every question answered NOT_ENOUGH_INFORMATION with no answer
-strength → no confidence band. MinIO is replaced by an in-memory store (the
-``minio_store`` fixture) so a live MinIO is not required and the results the
+strength → no confidence band. object store is replaced by an in-memory store (the
+``object_store`` fixture) so a live object store is not required and the results the
 pipelines save can be inspected.
 """
 
@@ -25,7 +25,7 @@ import pytest
 _OWNER = "owner1"
 _CONTRIB = "contrib1"
 
-_STUB_PRESIGNED = "http://minio:9000/stub.json?sig=stub"
+_STUB_PRESIGNED = "http://seaweedfs-s3:8333/stub.json?sig=stub"
 
 
 def _hdr(user: str) -> dict:
@@ -50,13 +50,13 @@ async def _create_system(client: httpx.AsyncClient, owner: str = _OWNER) -> str:
 
 
 @pytest.fixture(autouse=True)
-def minio_store():
-    """In-memory stand-in for MinIO, active for every test in this module.
+def object_store():
+    """In-memory stand-in for object store, active for every test in this module.
 
     The questionnaire pipeline saves its result, and the classification pipeline
     reads it back and saves its own — /open runs both, directly and indirectly
     (e.g. POST /assessment/start-new opens the fresh cycle). Patching the
-    ``minio_client`` JSON helpers keeps those flows hermetic while letting tests
+    ``object_store_client`` JSON helpers keeps those flows hermetic while letting tests
     inspect what was stored. Yields ``{object_key: stored_json}``."""
     store: dict[str, object] = {}
 
@@ -80,21 +80,21 @@ def minio_store():
 
     with ExitStack() as stack:
         stack.enter_context(
-            patch("app.minio_client.put_json", new=AsyncMock(side_effect=_put))
+            patch("app.object_store_client.put_json", new=AsyncMock(side_effect=_put))
         )
         stack.enter_context(
-            patch("app.minio_client.get_json", new=AsyncMock(side_effect=_get))
+            patch("app.object_store_client.get_json", new=AsyncMock(side_effect=_get))
         )
         stack.enter_context(
             patch(
-                "app.minio_client.get_presigned_url",
+                "app.object_store_client.get_presigned_url",
                 new_callable=AsyncMock,
                 return_value=_STUB_PRESIGNED,
             )
         )
         stack.enter_context(
             patch(
-                "app.minio_client.list_latest_classification",
+                "app.object_store_client.list_latest_classification",
                 new=AsyncMock(side_effect=_list_latest_classification),
             )
         )
@@ -2715,18 +2715,18 @@ async def test_open_runs_the_prefill_pipeline_with_the_assessment_hooks(
 
 @pytest.mark.asyncio
 async def test_open_stores_questionnaire_then_classification_results(
-    client: httpx.AsyncClient, minio_store: dict
+    client: httpx.AsyncClient, object_store: dict
 ):
     """After /open both pipelines have saved their result, and the classification
     was run on exactly the questionnaire result that was just saved."""
     system_id = await _create_system(client)
     await _open(client, system_id)
 
-    q_keys = _stored(minio_store, f"questionnaire-results/{system_id}/")
-    c_keys = _stored(minio_store, f"classification-results/{system_id}/")
+    q_keys = _stored(object_store, f"questionnaire-results/{system_id}/")
+    c_keys = _stored(object_store, f"classification-results/{system_id}/")
     assert len(q_keys) == 1 and len(c_keys) == 1
 
-    classification = minio_store[c_keys[0]]
+    classification = object_store[c_keys[0]]
     assert classification["questionnaire_run_key"] == q_keys[0]
     assert classification["classifications"], "stub classifies the active labels"
     assert classification["skipped_labels"] == []
@@ -2755,7 +2755,7 @@ async def test_label_classification_failure_does_not_fail_the_prefill(
 
 @pytest.mark.asyncio
 async def test_all_questionnaire_batches_failing_marks_the_prefill_failed(
-    client: httpx.AsyncClient, minio_store: dict
+    client: httpx.AsyncClient, object_store: dict
 ):
     """No usable questionnaire result is a failure the owner can retry — not a
     silently empty prefill — and the classification step is not run."""
@@ -2772,13 +2772,13 @@ async def test_all_questionnaire_batches_failing_marks_the_prefill_failed(
     assert state["prefill_failed"] is True
     assert state["prefill_pending"] is False
     assert all(not q["answer"] for q in state["questions"])
-    assert _stored(minio_store, f"questionnaire-results/{system_id}/") == []
-    assert _stored(minio_store, f"classification-results/{system_id}/") == []
+    assert _stored(object_store, f"questionnaire-results/{system_id}/") == []
+    assert _stored(object_store, f"classification-results/{system_id}/") == []
 
 
 @pytest.mark.asyncio
 async def test_swagger_pipelines_match_what_the_assessment_start_ran(
-    client: httpx.AsyncClient, minio_store: dict
+    client: httpx.AsyncClient, object_store: dict
 ):
     """Parity: the two Swagger endpoints run the same pipelines as the assessment.
 
@@ -2788,10 +2788,10 @@ async def test_swagger_pipelines_match_what_the_assessment_start_ran(
     system_id = await _create_system(client)
     await _open(client, system_id)
 
-    (q_key,) = _stored(minio_store, f"questionnaire-results/{system_id}/")
-    (c_key,) = _stored(minio_store, f"classification-results/{system_id}/")
-    from_open_questionnaire = minio_store[q_key]
-    from_open_classification = minio_store[c_key]
+    (q_key,) = _stored(object_store, f"questionnaire-results/{system_id}/")
+    (c_key,) = _stored(object_store, f"classification-results/{system_id}/")
+    from_open_questionnaire = object_store[q_key]
+    from_open_classification = object_store[c_key]
 
     q = await client.post(
         f"/v1/systems/{system_id}/questionnaire-llm-run", json={}, headers=_hdr(_OWNER)
@@ -2821,14 +2821,14 @@ async def test_swagger_pipelines_match_what_the_assessment_start_ran(
 
 @pytest.mark.asyncio
 async def test_confirm_does_not_downgrade_high_risk_tier(
-    client: httpx.AsyncClient, minio_store: dict
+    client: httpx.AsyncClient, object_store: dict
 ):
     """Regression for the bug where confirm_question re-solved without passing
     questionnaire_result to solve(), causing base_answers={} and HIGH_RISK rules
     to evaluate False → tier silently downgraded to minimal.
 
     Strategy: open a system (pipeline runs, writes questionnaire + classification to
-    minio_store); then overwrite the stored classification result with a HIGH_RISK
+    object_store); then overwrite the stored classification result with a HIGH_RISK
     pipeline-result; change a question manually; confirm; assert tier is still 'high'.
     """
     from ai_trust_persistence.database import engine
@@ -2838,11 +2838,11 @@ async def test_confirm_does_not_downgrade_high_risk_tier(
     system_id = await _create_system(client)
     await _open(client, system_id)
 
-    (q_key,) = _stored(minio_store, f"questionnaire-results/{system_id}/")
-    (c_key,) = _stored(minio_store, f"classification-results/{system_id}/")
+    (q_key,) = _stored(object_store, f"questionnaire-results/{system_id}/")
+    (c_key,) = _stored(object_store, f"classification-results/{system_id}/")
 
     # Overwrite classification result to look like a HIGH_RISK pipeline run.
-    minio_store[c_key] = {
+    object_store[c_key] = {
         "questionnaire_run_key": q_key,
         "config_id": "risk_role_classification_config",
         "config_version": "1.0.0",

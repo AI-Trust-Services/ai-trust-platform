@@ -35,7 +35,7 @@ class AssessmentDossier(Base):
     trigger, so tests still reset cleanly.)
 
     The depth of ``inputs['documents']`` is PM-open (#366): reference+hash, the
-    serialized text the LLM actually saw, or a byte-exact MinIO copy — the column
+    serialized text the LLM actually saw, or a byte-exact object store copy — the column
     shape does not change with that answer.
     """
 
