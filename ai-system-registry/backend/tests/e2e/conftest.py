@@ -150,14 +150,18 @@ def e2e_setup():
     async def _run_inline_prefill(system_id: str) -> None:
         async with _SL() as _s:
             _row = (
-                await _s.execute(
-                    _select(_Assessment).where(
-                        _Assessment.ai_system_id == system_id,
-                        _Assessment.status != "inactive",
-                        _Assessment.llm_status == "pending",
+                (
+                    await _s.execute(
+                        _select(_Assessment).where(
+                            _Assessment.ai_system_id == system_id,
+                            _Assessment.status != "inactive",
+                            _Assessment.llm_status == "pending",
+                        )
                     )
                 )
-            ).scalars().first()
+                .scalars()
+                .first()
+            )
         if _row:
             await _ar._run_prefill_background(system_id, _row.id, "test-user")
 
