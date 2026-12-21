@@ -1817,8 +1817,10 @@ async def save_co_draft_answers(
         # of the previously-persisted state — i.e. a post-confirmation change, whose prior
         # comment is now void. Derived from the persisted draft + confirmations (the
         # incoming body only asserts the new maps), so a client cannot clear the gate by
-        # lying. Owner answers are the overlay base so "restore the owner's answer" is not
-        # a change. The stamp is never auto-cleared; /issue requires a comment at/after it.
+        # lying. Owner answers are the overlay base, so restoring the owner's answer on an
+        # UNCONFIRMED key is not a change — but once a key was confirmed, any change
+        # (including a revert to the owner's answer, #554) stamps it. The stamp is never
+        # auto-cleared; /issue requires a comment at/after it.
         _known = set(ASSESSMENT_QUESTION_KEYS)
         prev_draft = assessment.co_draft_answers or {}
         prev_confirmed = set(assessment.co_confirmed_keys or [])
@@ -1948,13 +1950,17 @@ async def issue_classification(
         # be at/after that stamp (a pre-change comment, or one whose fresh successor was
         # deleted, no longer qualifies). Derived server-side, so the client cannot bypass
         # it by withholding the stamp.
+        # #554 — a stamped key is comment-required even when its effective answer equals
+        # the owner baseline again: reverting a confirmed CO change back to the owner's
+        # answer is itself a post-confirmation change and needs a fresh comment.
+        stamps = assessment.co_answer_changed_at or {}
         changed_keys = [
             k
             for k in (assessment.co_draft_answers or {})
             if _norm_answer(effective.get(k)) != _norm_answer(owner_baseline.get(k))
         ]
+        changed_keys += [k for k in stamps if k not in changed_keys]
         if changed_keys:
-            stamps = assessment.co_answer_changed_at or {}
             rows = await session.execute(
                 select(
                     QuestionComment.question_key,

@@ -47,6 +47,9 @@ interface AssessmentCtx {
   // #498 — true once every applicable (non-gated) question is CO-confirmed: the gate
   // for the CO's "Issue a Risk Classification" action. Always false outside CO review.
   coAllConfirmed: boolean;
+  // #554 — per-question CO re-change stamps (server co_answer_changed_at merged with
+  // optimistic local stamps). A stamped question needs a CO comment at/after the stamp.
+  coChangeStamps: Record<string, string>;
 }
 
 const Ctx = createContext<AssessmentCtx | null>(null);
@@ -286,6 +289,10 @@ export default function AssessmentApp() {
   // progress). Every link reads the latest refs at send time, so the chain always
   // persists the freshest state and naturally coalesces rapid changes.
   const coSaveChain = useRef<Promise<unknown>>(Promise.resolve());
+  // #554 — re-change stamps (server: co_answer_changed_at, derived on save). A change
+  // to an already-confirmed key is stamped optimistically here so the comment gate
+  // shows at once; the server's stamp from the save response supersedes it.
+  const [pendingCoStamps, setPendingCoStamps] = useState<Record<string, string>>({});
   const queueCoSave = useCallback(() => {
     if (!id) return;
     coSaveChain.current = coSaveChain.current
@@ -293,8 +300,19 @@ export default function AssessmentApp() {
       .then(() =>
         api.saveCoAnswers(id, coOverridesRef.current, coConfirmedRef.current),
       )
+      .then((s) => {
+        const server = s.co_answer_changed_at ?? {};
+        setState((prev) => (prev ? { ...prev, co_answer_changed_at: server } : prev));
+        setPendingCoStamps((p) =>
+          Object.fromEntries(Object.entries(p).filter(([k]) => !(k in server))),
+        );
+      })
       .catch(() => {}); // best-effort — keep the chain alive on a failed save
   }, [id]);
+  const coChangeStamps = useMemo(
+    () => ({ ...pendingCoStamps, ...(state?.co_answer_changed_at ?? {}) }),
+    [pendingCoStamps, state?.co_answer_changed_at],
+  );
 
   // #504 — drain the autosave chain, then persist the freshest refs once more and
   // let a failure PROPAGATE (unlike queueCoSave, which swallows it). The issue flow
@@ -317,6 +335,12 @@ export default function AssessmentApp() {
       const next = { ...coOverridesRef.current, [questionKey]: values };
       coOverridesRef.current = next;
       setCoOverrides(next);
+      // #554 — changing a confirmed answer (even back to the owner's) needs a fresh
+      // comment; stamp it locally until the server's stamp arrives with the save.
+      if (coConfirmedRef.current.includes(questionKey)) {
+        const ts = new Date().toISOString();
+        setPendingCoStamps((p) => ({ ...p, [questionKey]: ts }));
+      }
       const nextConfirmed = coConfirmedRef.current.filter((k) => k !== questionKey);
       coConfirmedRef.current = nextConfirmed;
       setCoConfirmed(nextConfirmed);
@@ -483,7 +507,7 @@ export default function AssessmentApp() {
   }
 
   return (
-    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, flushCoSave, coAllConfirmed }}>
+    <Ctx.Provider value={{ state, reload, savedAt, markSaved, userMap, ensureUserMap, basePath, solverResult, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, flushCoSave, coAllConfirmed, coChangeStamps }}>
       <div className="flex h-full flex-col">
         {state.prefill_failed && (
           <div className="flex shrink-0 items-center gap-2 border-b border-[#fca5a5]/40 bg-[#fef2f2] px-6 py-2 text-sm text-[#991b1b]">

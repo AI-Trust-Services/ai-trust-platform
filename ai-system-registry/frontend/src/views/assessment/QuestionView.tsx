@@ -75,7 +75,7 @@ function ConfidenceIndicator({
 export default function QuestionView() {
   const { id, questionKey } = useParams();
   const navigate = useNavigate();
-  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm } = useAssessment();
+  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, coChangeStamps } = useAssessment();
 
   // Trigger the lazy user-map fetch on first QuestionView mount. AssessmentApp
   // guards with a ref so this is a no-op on every subsequent question navigation.
@@ -468,12 +468,15 @@ export default function QuestionView() {
   // the answer was changed again after being confirmed (server-stamped in
   // co_answer_changed_at), in which case the comment must be recorded at/after that
   // stamp. Mirrors the backend /issue gate; deleting the fresh comment re-blocks.
-  const coChangeStamp = questionKey ? state.co_answer_changed_at?.[questionKey] : undefined;
+  const coChangeStamp = questionKey ? coChangeStamps[questionKey] : undefined;
   const coStampMs = coChangeStamp ? Date.parse(coChangeStamp) : 0;
   const coHasOwnComment = comments.some(
     (c) => c.author_username === currentUser && Date.parse(c.created_at) >= coStampMs,
   );
-  const coCommentRequired = coChanged && !coHasOwnComment;
+  // #554 — a stamped question (changed after the CO confirmed it) needs a fresh
+  // comment even when reverted to the owner's answer. Mirrors the /issue gate.
+  const coCommentRequired =
+    coReviewMode && (coChanged || !!coChangeStamp) && !coHasOwnComment;
   // #498 / #532 — whether an answer value is "real" (not a sentinel or empty).
   // "Not enough information" / "Conflict" / empty are not real answers — the user
   // must pick something before confirming, otherwise a confirm persists nothing

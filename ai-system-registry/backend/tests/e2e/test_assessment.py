@@ -1708,6 +1708,65 @@ async def test_co_issue_blocked_when_changed_answer_is_stale(client: httpx.Async
 
 
 @pytest.mark.asyncio
+async def test_co_revert_to_owner_answer_after_confirm_requires_fresh_comment(
+    client: httpx.AsyncClient,
+):
+    """#554 (CO flow): the CO changes the owner's YES to NO, comments and confirms, then
+    reverts to YES (the owner's answer). The revert is a post-confirmation change, so
+    the earlier comment is void — /issue is 422 until a fresh CO comment is recorded,
+    even though the effective answer equals the owner baseline again."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    system_id = await _submit_as_owner(client)
+    # _submit_as_owner answers every question "YES"; Scope_1 is a binary YES/NO.
+    qkey = "Scope_1"
+    all_keys = list(ASSESSMENT_QUESTION_KEYS)
+    # CO changes YES → NO and confirms it, with a comment justifying the change.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {qkey: ["NO"]}, "confirmed_keys": all_keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Changed to NO after re-review."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # CO reverts the confirmed NO back to the owner's YES and re-confirms.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {qkey: ["YES"]}, "confirmed_keys": all_keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert qkey in (r.json().get("co_answer_changed_at") or {})
+    # The earlier comment predates the revert → blocked.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+    assert "change" in r.text.lower()
+    # A fresh comment after the revert unblocks the issue.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Reverted to YES: owner's answer holds after all."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
 async def test_co_restoring_multiselect_answer_is_not_a_change(
     client: httpx.AsyncClient,
 ):
