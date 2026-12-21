@@ -1,7 +1,7 @@
 """
 Integration test infrastructure.
 
-Tests run against a live platform (kind, ai-trust-test, or ai-trust-main).
+Tests run against a live platform (kind, ai-trust-dev, or ai-trust-main).
 Services are reached via kubectl port-forward — run `make forward-ports` in k8s/
 before executing tests locally, or let `make test-int` handle it automatically.
 
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import secrets
 
 import httpx
 import pytest
@@ -38,26 +39,37 @@ ADMIN_URL = os.getenv("ADMIN_URL", "http://localhost:8010")
 
 ADMIN_USER = os.getenv("APP_ADMIN_USERNAME") or "admin"
 
+# Password for every seeded test user. Tests authenticate via the
+# X-Forwarded-Preferred-Username header, so nothing ever reads it back — a
+# per-run random value keeps a known credential out of git. The fixed suffix
+# guarantees upper/lower/digit/special in case a Keycloak password policy is
+# ever enabled.
+IT_TEST_PASSWORD = f"{secrets.token_urlsafe(16)}Aa1!"
+
 # Test user with business_owner role — created once per session.
 # business_owner has: systems:read/write, assessments:read/write,
 # evidence:read/write/approve, alerts:read. It deliberately does NOT have
 # systems:approve (#348 separation of duties) — issuance is done by CO_USER.
 TEST_USER = "it-business-owner"
-TEST_USER_PASSWORD = "IntegrationTest1!"
+TEST_USER_PASSWORD = IT_TEST_PASSWORD
 TEST_USER_EMAIL = "it-business-owner@integration-tests.example.com"
 
 # Compliance-officer user — created once per session. ai_compliance_officer is the
 # only built-in role with systems:approve, required for the /co-answers review step
 # and the /issue step that drives a system to a non-pending tier.
 CO_USER = "it-compliance-officer"
-CO_USER_PASSWORD = "IntegrationTest1!"
+CO_USER_PASSWORD = IT_TEST_PASSWORD
 CO_USER_EMAIL = "it-compliance-officer@integration-tests.example.com"
 
 ADMIN_HEADERS = {"x-forwarded-preferred-username": ADMIN_USER}
 TEST_USER_HEADERS = {"x-forwarded-preferred-username": TEST_USER}
 CO_USER_HEADERS = {"x-forwarded-preferred-username": CO_USER}
 
-# Track systems created during the session for cleanup.
+# Track systems created during the session for cleanup: (system_id, owner_username).
+# owner_username is used for the DELETE call — only the system owner can delete it.
+_created_systems: list[tuple[str, str]] = []
+# Keep the old list as an alias so existing test modules that append to it still work.
+# Entries here are assumed to be owned by TEST_USER.
 _created_system_ids: list[str] = []
 # Track Keycloak user IDs created during the session for cleanup.
 _created_user_ids: list[str] = []
@@ -170,17 +182,44 @@ async def _provision_user(
 
 
 async def _cleanup_test_data() -> None:
-    """Delete all AI systems and Keycloak users created during the test session."""
-    if _created_system_ids:
-        async with httpx.AsyncClient(base_url=REGISTRY_URL, timeout=15) as client:
-            for system_id in _created_system_ids:
-                r = await client.delete(
-                    f"/v1/systems/{system_id}", headers=TEST_USER_HEADERS
+    """Delete all AI systems and Keycloak users created during the test session.
+
+    Deletes compliance assessments before the system (registry rejects DELETE with
+    409 when assessments exist). Uses the correct owner header per system (registry
+    rejects DELETE with 403 when the caller is not the owner).
+    """
+    # Merge _created_system_ids (legacy, assumed TEST_USER-owned) into _created_systems.
+    all_systems: list[tuple[str, str]] = list(_created_systems) + [
+        (sid, TEST_USER) for sid in _created_system_ids
+    ]
+    if all_systems:
+        async with (
+            httpx.AsyncClient(base_url=COMPLIANCE_URL, timeout=15) as comp,
+            httpx.AsyncClient(base_url=REGISTRY_URL, timeout=15) as reg,
+        ):
+            for system_id, owner in all_systems:
+                # 1. Delete compliance assessments (409 guard on system delete).
+                asmt_r = await comp.get(
+                    "/v1/assessments",
+                    params={"ai_system_id": system_id},
+                    headers=TEST_USER_HEADERS,
+                )
+                if asmt_r.status_code == 200:
+                    for asmt in asmt_r.json():
+                        await comp.delete(
+                            f"/v1/assessments/{asmt['id']}",
+                            headers=TEST_USER_HEADERS,
+                        )
+                # 2. Delete the system as its owner.
+                r = await reg.delete(
+                    f"/v1/systems/{system_id}",
+                    headers={"x-forwarded-preferred-username": owner},
                 )
                 if r.status_code not in (200, 204, 404):
                     print(
                         f"Warning: cleanup of system {system_id} returned {r.status_code}: {r.text}"
                     )
+        _created_systems.clear()
         _created_system_ids.clear()
 
     if _created_user_ids:
@@ -270,16 +309,28 @@ async def register_system(
         import json as _json
 
         _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
-        _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
 
         def _is_confirmable(q: dict) -> bool:
             ans = q.get("answer")
             if not ans or not str(ans).strip():
                 return False
             s = str(ans).strip()
-            if q["question_key"] in _MULTISELECT_KEYS or s.startswith("["):
-                return s not in ("[]", "")
-            return s not in _SCALAR_SENTINELS
+            # Mirror the backend's _has_confirmable_answer logic exactly.
+            _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+            _ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+            if s in _SCALAR_SENTINELS:
+                return False
+            if s.startswith("["):
+                try:
+                    import json as _j
+
+                    items = [v for v in _j.loads(s) if isinstance(v, str)]
+                    return any(
+                        v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items
+                    )
+                except (ValueError, TypeError):
+                    return False
+            return True
 
         for _ in range(10):  # bounded; gating depth is shallow, a few passes suffice
             state_r = await registry_client.get(
@@ -406,7 +457,7 @@ async def _get_user_id(users_client: httpx.AsyncClient, username: str) -> str:
             "email": f"{username}@integration-tests.example.com",
             "firstName": "IT",
             "lastName": "Test",
-            "temporaryPassword": "IntegrationTest1!",
+            "temporaryPassword": IT_TEST_PASSWORD,
         },
         headers=ADMIN_HEADERS,
     )

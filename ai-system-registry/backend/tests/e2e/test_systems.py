@@ -366,7 +366,7 @@ async def test_update_system_rejects_null_notnull_fields(client: httpx.AsyncClie
 
 async def test_delete_system_removes_record(client: httpx.AsyncClient):
     system_id = (await _create_system(client))["system"]["id"]
-    r = await client.delete(f"/v1/systems/{system_id}")
+    r = await client.delete(f"/v1/systems/{system_id}", headers=_HEADERS)
     assert r.status_code == 200
     assert r.json()["id"] == system_id
     assert (await client.get(f"/v1/systems/{system_id}")).status_code == 404
@@ -375,6 +375,28 @@ async def test_delete_system_removes_record(client: httpx.AsyncClient):
 async def test_delete_system_404_on_missing(client: httpx.AsyncClient):
     r = await client.delete("/v1/systems/SYS-NOTFOUND")
     assert r.status_code == 404
+
+
+async def test_delete_system_only_by_owner(client: httpx.AsyncClient):
+    # A non-owner is refused even with systems:approve (conftest grants every
+    # permission) — the CO bypass is gone; only the Owner may delete.
+    system_id = (await _create_system(client))["system"]["id"]
+    r = await client.delete(
+        f"/v1/systems/{system_id}",
+        headers={"x-forwarded-preferred-username": "some-co"},
+    )
+    assert r.status_code == 403
+    assert (await client.get(f"/v1/systems/{system_id}")).status_code == 200
+
+
+async def test_delete_system_blocked_while_assessment_exists(
+    client: httpx.AsyncClient,
+):
+    system_id = (await _create_system(client))["system"]["id"]
+    r = await client.post(f"/v1/systems/{system_id}/assessment/open", headers=_HEADERS)
+    assert r.status_code == 200, r.text
+    r = await client.delete(f"/v1/systems/{system_id}", headers=_HEADERS)
+    assert r.status_code == 409
 
 
 # ---------------------------------------------------------------------------
@@ -460,3 +482,42 @@ async def test_remove_system_model_404(client: httpx.AsyncClient):
     system_id = (await _create_system(client))["system"]["id"]
     r = await client.delete(f"/v1/systems/{system_id}/models/MDL-NOTFOUND")
     assert r.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Registration #480 — intended_purpose and system_description field behavior
+# ---------------------------------------------------------------------------
+
+
+async def test_intake_without_intended_purpose_succeeds(client: httpx.AsyncClient):
+    """Backend currently accepts POST /v1/intake without intended_purpose (stores
+    it as an empty string). This documents the actual behavior — the mandatory
+    enforcement is frontend-only (#480)."""
+    r = await client.post(
+        "/v1/intake",
+        json={"name": "No Purpose System", "assignee_username": _ASSIGNEE},
+        headers=_HEADERS,
+    )
+    assert r.status_code == 201, (
+        f"POST /v1/intake without intended_purpose should succeed (201), "
+        f"got {r.status_code}: {r.text}"
+    )
+    system = r.json().get("system", r.json())
+    assert "intended_purpose" in system
+
+
+async def test_intake_without_system_description_succeeds(client: httpx.AsyncClient):
+    """system_description is optional — POST /v1/intake without it returns 201."""
+    r = await client.post(
+        "/v1/intake",
+        json={
+            "name": "No Description System",
+            "assignee_username": _ASSIGNEE,
+            "intended_purpose": "Some purpose",
+        },
+        headers=_HEADERS,
+    )
+    assert r.status_code == 201, (
+        f"POST /v1/intake without system_description should succeed (201), "
+        f"got {r.status_code}: {r.text}"
+    )

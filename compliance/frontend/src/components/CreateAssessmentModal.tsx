@@ -72,6 +72,7 @@ export default function CreateAssessmentModal({ open, onClose, initialSystemId, 
                   {systems.map((s) => (
                     <SelectItem key={s.id} value={s.id}>
                       {s.name} ({s.id}) — {s.tier === "pending" ? "Pending classification" : s.tier}
+                      {s.co_issued_transparency ? " + Transparency Obligations" : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -40,7 +40,7 @@ async function openAssessmentTab(page: import("@playwright/test").Page, id: stri
   // "Assessment under review" appears only once the async assessments data has loaded
   // and the seeded cycle's status is reflected in the DOM — a more precise sentinel than
   // the unconditional "EU AI Act Assessments" heading.
-  await expect(page.getByText("Assessment under review")).toBeVisible();
+  await expect(page.getByText("Assessment under review").first()).toBeVisible();
 }
 
 test.describe("Compliance Officer", () => {

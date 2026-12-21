@@ -1,15 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { Eye, Trash2, RefreshCw, MoreVertical, Play, ArrowRight, ChevronDown, Search } from "lucide-react";
-import { TierBadge, FormattedDate } from "../components/Badges";
+import { TierBadge, RoleBadge, FormattedDate } from "../components/Badges";
 import InitialsAvatar from "../components/InitialsAvatar";
 import { api } from "../api/client";
 import { useToast, useModalControls } from "../App";
-import { ORG_ROLE_LABELS } from "../constants/orgRoles";
 import type { AISystem, AssessmentRow, AssessmentAction, OrgRole } from "../types";
 import { Input } from "@ai-trust/ui";
 import { Button } from "@ai-trust/ui";
-import { Badge } from "@ai-trust/ui";
 import { Card } from "@ai-trust/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ai-trust/ui";
 import {
@@ -115,17 +113,6 @@ function effectiveOrgRole(role: OrgRole | null | undefined, workflowStatus?: str
   return role ?? "pending";
 }
 
-function RoleBadge({ role, workflowStatus }: { role: OrgRole | null; workflowStatus?: string }) {
-  const effective = effectiveOrgRole(role, workflowStatus);
-  const cls =
-    effective === "provider" ? "bg-[#e8f0fb] text-[#1147E9]"
-    : effective === "deployer" ? "bg-[#d5f5e3] text-[#1a5c35]"
-    : "bg-[#eaecee] text-[#556b82]";
-  // Drop the article reference (e.g. "Provider (Art. 3(3))" → "Provider") for the compact table badge.
-  const label = (ORG_ROLE_LABELS[effective] ?? effective).replace(/\s*\(.*\)\s*$/, "");
-  return <Badge className={cn("rounded-full font-medium", cls)}>{label}</Badge>;
-}
-
 export default function Systems() {
   const navigate = useNavigate();
   const [systems, setSystems] = useState<AISystem[]>([]);
@@ -138,7 +125,7 @@ export default function Systems() {
   const [refreshing, setRefreshing] = useState(false);
   const [indexing, setIndexing] = useState<Record<string, { pct: number; active: boolean; failed: boolean }>>({});
   const [deleteTarget, setDeleteTarget] = useState<AISystem | null>(null);
-  const { mayWrite, mayApprove } = useModalControls();
+  const { mayWrite, mayApprove, username } = useModalControls();
   const showToast = useToast();
 
   const loadAll = useCallback(async () => {
@@ -237,8 +224,10 @@ export default function Systems() {
     return "continue";
   }
 
+  // Mirrors the backend: Owner only (no CO bypass), and only once every assessment
+  // has been deleted.
   function canDelete(s: AISystem): boolean {
-    return mayApprove || (mayWrite && s.workflow_status === "draft");
+    return mayWrite && username === s.business_owners && (assessmentsBySystem[s.id] ?? []).length === 0;
   }
 
   async function confirmDelete() {
@@ -337,8 +326,8 @@ export default function Systems() {
                         </span>
                       ) : "—"}
                     </TableCell>
-                    <TableCell><TierBadge tier={s.tier} workflowStatus={s.workflow_status} isChatbot={s.is_chatbot} generatesSyntheticContent={s.generates_synthetic_content} /></TableCell>
-                    <TableCell><RoleBadge role={s.org_role} workflowStatus={s.workflow_status} /></TableCell>
+                    <TableCell><TierBadge tier={s.tier} workflowStatus={s.workflow_status} transparency={s.co_issued_transparency} /></TableCell>
+                    <TableCell><RoleBadge role={effectiveOrgRole(s.org_role, s.workflow_status)} /></TableCell>
                     <TableCell className="text-[13px]">
                       {(() => {
                         const e = indexing[s.id];

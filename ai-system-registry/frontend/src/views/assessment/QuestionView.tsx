@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ChevronLeft, Loader2, Lock, MoreVertical, Users, SignalHigh, SignalMedium, SignalLow, Trash2, Check } from "lucide-react";
+import { Loader2, Lock, MoreVertical, Users, SignalHigh, SignalMedium, SignalLow, Trash2, Check } from "lucide-react";
 import type { ConfidenceLevel, QuestionComment, QuestionState } from "../../types";
 import { api } from "../../api/client";
 import { usePermissions } from "../../hooks/usePermissions";
@@ -13,6 +13,7 @@ import {
   isMultiselect,
   isGated,
   withCoOverrides,
+  toggleMultiValue,
 } from "../../config/aiQuestionnaire";
 import {
   Dialog,
@@ -75,7 +76,7 @@ function ConfidenceIndicator({
 export default function QuestionView() {
   const { id, questionKey } = useParams();
   const navigate = useNavigate();
-  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm } = useAssessment();
+  const { state, reload, markSaved, basePath, userMap, ensureUserMap, fetchSolverResult, coOverrides, setCoOverride, coConfirmed, toggleCoConfirm, coChangeStamps } = useAssessment();
 
   // Trigger the lazy user-map fetch on first QuestionView mount. AssessmentApp
   // guards with a ref so this is a no-op on every subsequent question navigation.
@@ -120,6 +121,8 @@ export default function QuestionView() {
       : null;
 
   const changedFromAi = qState?.answer_source === "manual";
+  // #554 — true when the answer was changed after a prior confirmed state.
+  const needsFreshComment = qState?.needs_fresh_comment ?? false;
   // #498 — on an approved cycle the backend overlays the compliance officer's FINAL
   // per-question answer onto `answer`, flagged here. The owner's read-only "View
   // results" then shows the issued answer (consistent with the issued classification),
@@ -308,7 +311,11 @@ export default function QuestionView() {
       markSaved();
       const s = await reload();
       fetchSolverResult(s);
-      if (nextKey) navigate(`${basePath}/q/${nextKey}`);
+      if (nextKey) {
+        navigate(`${basePath}/q/${nextKey}`);
+      } else {
+        navigate(`${basePath}/submit`);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Confirm failed");
     } finally {
@@ -328,7 +335,11 @@ export default function QuestionView() {
   const coConfirm = () => {
     if (!questionKey) return;
     toggleCoConfirm(questionKey, true);
-    if (nextKey) navigate(`${basePath}/q/${nextKey}`);
+    if (nextKey) {
+      navigate(`${basePath}/q/${nextKey}`);
+    } else {
+      navigate(`${basePath}/issue`);
+    }
   };
   const coConfirmedThis = !!questionKey && coConfirmed.includes(questionKey);
 
@@ -398,9 +409,7 @@ export default function QuestionView() {
     : [];
 
   const toggleOption = (val: string) => {
-    const next = selectedMulti.includes(val)
-      ? selectedMulti.filter((v) => v !== val)
-      : [...selectedMulti, val];
+    const next = toggleMultiValue(selectedMulti, val);
     const serialized = JSON.stringify(next);
     setAnswer(serialized);
     saveAnswer(serialized);
@@ -458,12 +467,15 @@ export default function QuestionView() {
   // the answer was changed again after being confirmed (server-stamped in
   // co_answer_changed_at), in which case the comment must be recorded at/after that
   // stamp. Mirrors the backend /issue gate; deleting the fresh comment re-blocks.
-  const coChangeStamp = questionKey ? state.co_answer_changed_at?.[questionKey] : undefined;
+  const coChangeStamp = questionKey ? coChangeStamps[questionKey] : undefined;
   const coStampMs = coChangeStamp ? Date.parse(coChangeStamp) : 0;
   const coHasOwnComment = comments.some(
     (c) => c.author_username === currentUser && Date.parse(c.created_at) >= coStampMs,
   );
-  const coCommentRequired = coChanged && !coHasOwnComment;
+  // #554 — a stamped question (changed after the CO confirmed it) needs a fresh
+  // comment even when reverted to the owner's answer. Mirrors the /issue gate.
+  const coCommentRequired =
+    coReviewMode && (coChanged || !!coChangeStamp) && !coHasOwnComment;
   // #498 / #532 — whether an answer value is "real" (not a sentinel or empty).
   // "Not enough information" / "Conflict" / empty are not real answers — the user
   // must pick something before confirming, otherwise a confirm persists nothing
@@ -498,8 +510,9 @@ export default function QuestionView() {
       : _isRealVal(answer.trim() || null);
   // The CONFIRM gate: must be editable, have a real answer, and (if changed from AI)
   // a qualifying comment recorded after the change.
+  const commentRequired = changedFromAi || needsFreshComment;
   const confirmDisabled =
-    busy || !canEdit || !ownerHasAnswer || (changedFromAi && !hasQualifyingComment);
+    busy || !canEdit || !ownerHasAnswer || (commentRequired && !hasQualifyingComment);
   // Per-option provenance markers (CO review mode): literal "AI" / "Owner" pills (not
   // the owner's name/initials — #498) so the CO sees which source proposed an option.
   const ProvenancePill = ({ label }: { label: string }) => (
@@ -665,12 +678,7 @@ export default function QuestionView() {
                     <input
                       type="checkbox"
                       checked={coValue.includes(opt.value)}
-                      onChange={() => {
-                        const next = coValue.includes(opt.value)
-                          ? coValue.filter((v) => v !== opt.value)
-                          : [...coValue, opt.value];
-                        setCoOverride(questionKey, next);
-                      }}
+                      onChange={() => setCoOverride(questionKey, toggleMultiValue(coValue, opt.value))}
                     />
                     <span>{opt.label}</span>
                     {sourceMarkers(opt.value)}
@@ -758,9 +766,9 @@ export default function QuestionView() {
             Select an answer before confirming.
           </p>
         )}
-        {changedFromAi && !hasQualifyingComment && canEdit && (
+        {commentRequired && !hasQualifyingComment && canEdit && (
           <p className="mt-3 text-xs font-medium text-[#8b3a00]">
-            You changed the AI answer — add a comment explaining the change before confirming.
+            You changed the answer — add a comment explaining the change before confirming.
           </p>
         )}
 
@@ -829,9 +837,9 @@ export default function QuestionView() {
         <button
           onClick={() => prevKey && navigate(`${basePath}/q/${prevKey}`)}
           disabled={!prevKey}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground disabled:opacity-40"
+          className="rounded-md border border-border px-4 py-1.5 text-sm hover:bg-accent disabled:opacity-40"
         >
-          <ChevronLeft className="size-4" /> Previous
+          Previous
         </button>
         <div className="flex items-center gap-3">
           <button
@@ -871,7 +879,7 @@ export default function QuestionView() {
               title={
                 !ownerHasAnswer
                   ? "Select an answer before confirming"
-                  : changedFromAi && !hasQualifyingComment
+                  : commentRequired && !hasQualifyingComment
                     ? "Add a comment explaining the change before confirming"
                     : undefined
               }

@@ -352,6 +352,24 @@ def _needs_attention(
     return answer is None or (isinstance(answer, str) and not answer.strip())
 
 
+_NONE_OF_THE_ABOVE = "NOT_APPLICABLE"
+
+
+def _is_mixed_none_of_the_above(values: list) -> bool:
+    """True when a MULTISELECT value list combines ``NOT_APPLICABLE`` ("None of the
+    above") with any real option — a contradictory answer the UI never produces."""
+    real = [v for v in values if isinstance(v, str) and v.strip()]
+    return _NONE_OF_THE_ABOVE in real and any(v != _NONE_OF_THE_ABOVE for v in real)
+
+
+def _reject_mixed_none_of_the_above(values: list, question_key: str) -> None:
+    if _is_mixed_none_of_the_above(values):
+        raise HTTPException(
+            422,
+            f"{question_key}: 'None of the above' cannot be combined with other options",
+        )
+
+
 def _has_confirmable_answer(answer: str | None) -> bool:
     """True when ``answer`` is a real, actionable answer the owner chose.
 
@@ -375,6 +393,8 @@ def _has_confirmable_answer(answer: str | None) -> bool:
     if s.startswith("["):
         try:
             items = [v for v in json.loads(s) if isinstance(v, str)]
+            if _is_mixed_none_of_the_above(items):
+                return False  # contradictory legacy/non-UI answer — not confirmable
             return any(v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items)
         except (ValueError, TypeError):
             return False  # unparseable array → no real answer
@@ -1030,6 +1050,7 @@ async def _build_state(
                 ai_original_answer=st.ai_original_answer if st else None,
                 llm_pending=llm_pending,
                 co_overridden=co_overridden,
+                needs_fresh_comment=bool(st and st.needs_fresh_comment),
             )
         )
 
@@ -1208,6 +1229,18 @@ async def save_answer(
         if is_gated(question_key, _current_answers):
             raise HTTPException(422, "Question is locked by a dependency condition")
 
+        # "None of the above" is mutually exclusive with the real options (the UI
+        # enforces it; this guards non-UI clients, stale tabs and AI-written values).
+        if QUESTION_TYPES.get(
+            question_key
+        ) == "MULTISELECT" and body.answer.lstrip().startswith("["):
+            try:
+                _incoming = json.loads(body.answer)
+            except ValueError:
+                _incoming = []
+            if isinstance(_incoming, list):
+                _reject_mixed_none_of_the_above(_incoming, question_key)
+
         # Capture the previous stored value BEFORE overwriting, so we can detect a
         # genuine change (not just a change from the AI original).
         prev = (state.answer if state and state.answer is not None else None) or (
@@ -1307,15 +1340,12 @@ async def confirm_question(
         if not _has_confirmable_answer(current):
             raise HTTPException(422, "A valid answer is required before confirming")
         changed = _changed_from_ai(state, current)
-        # NOTE (binary vs multi-option): the gate only fires when the answer differs
-        # from the AI original (`_changed_from_ai`). On a binary YES/NO question the
-        # only way to "change again" after confirming is to revert to the AI original,
-        # which is NOT a change (changed=False) and correctly needs no comment — so the
-        # needs_fresh_comment clause has no visible effect there. It bites only on the
-        # multi-option (MULTISELECT) questions, where you can switch between two
-        # distinct non-AI option sets: the second switch is still `changed` AND carries
-        # needs_fresh_comment, so a fresh comment is required.
-        if changed:
+        # Rule C covers two cases: (a) the answer currently differs from the AI
+        # original (changed=True), and (b) the answer was changed after a prior
+        # confirmation and then reverted to the AI original — needs_fresh_comment
+        # is sticky and flags that a fresh comment is still required even though
+        # `changed` would be False for a revert-to-AI-original on a binary question.
+        if changed or state.needs_fresh_comment:
             # Rule C: a changed answer needs a comment to confirm. Any non-deleted
             # comment on the question counts (one made before the change is fine) —
             # UNLESS the answer was changed again after a prior confirmation
@@ -1814,13 +1844,18 @@ async def save_co_draft_answers(
         if assessment is None:
             raise HTTPException(404, "No active assessment cycle")
 
+        for _key, _vals in body.answers.items():
+            _reject_mixed_none_of_the_above(_vals, _key)
+
         # Rule C (server-derived, not client-trusted): stamp co_answer_changed_at[key]
         # when the CO's EFFECTIVE answer for a key changes AND that key was confirmed as
         # of the previously-persisted state — i.e. a post-confirmation change, whose prior
         # comment is now void. Derived from the persisted draft + confirmations (the
         # incoming body only asserts the new maps), so a client cannot clear the gate by
-        # lying. Owner answers are the overlay base so "restore the owner's answer" is not
-        # a change. The stamp is never auto-cleared; /issue requires a comment at/after it.
+        # lying. Owner answers are the overlay base, so restoring the owner's answer on an
+        # UNCONFIRMED key is not a change — but once a key was confirmed, any change
+        # (including a revert to the owner's answer, #554) stamps it. The stamp is never
+        # auto-cleared; /issue requires a comment at/after it.
         _known = set(ASSESSMENT_QUESTION_KEYS)
         prev_draft = assessment.co_draft_answers or {}
         prev_confirmed = set(assessment.co_confirmed_keys or [])
@@ -1950,13 +1985,17 @@ async def issue_classification(
         # be at/after that stamp (a pre-change comment, or one whose fresh successor was
         # deleted, no longer qualifies). Derived server-side, so the client cannot bypass
         # it by withholding the stamp.
+        # #554 — a stamped key is comment-required even when its effective answer equals
+        # the owner baseline again: reverting a confirmed CO change back to the owner's
+        # answer is itself a post-confirmation change and needs a fresh comment.
+        stamps = assessment.co_answer_changed_at or {}
         changed_keys = [
             k
             for k in (assessment.co_draft_answers or {})
             if _norm_answer(effective.get(k)) != _norm_answer(owner_baseline.get(k))
         ]
+        changed_keys += [k for k in stamps if k not in changed_keys]
         if changed_keys:
-            stamps = assessment.co_answer_changed_at or {}
             rows = await session.execute(
                 select(
                     QuestionComment.question_key,

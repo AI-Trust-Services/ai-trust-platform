@@ -1,6 +1,6 @@
 """E2E System test infrastructure.
 
-Runs black-box against a live platform (kind, ai-trust-test, or ai-trust-main) through the
+Runs black-box against a live platform (kind, ai-trust-dev, or ai-trust-main) through the
 single entry point (oauth2-proxy on APP_URL). Unlike tests/integration, this suite:
 
 - goes through the shell proxy on :8080 (``/api/<svc>/v1/...``), never backend ports;
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 import uuid
 from html.parser import HTMLParser
 
@@ -208,18 +209,55 @@ async def _provision_user(
 
 
 async def _cleanup() -> None:
-    # Systems require SYSTEMS_APPROVE or SYSTEMS_WRITE (draft-only).
-    # platform_administrator has only IAM_MANAGE — use compliance (SYSTEMS_APPROVE) instead.
-    sys_cookies = _sessions.get("compliance") or _sessions.get("engineer")
+    # Delete rules (issue: delete permissions): only the system Owner may delete a
+    # system, and only once it has no assessments. Draft assessments are deleted by
+    # the Owner, submitted ones by the CO. Approved/inactive assessments are
+    # undeletable, so their systems are expected leftovers (409) until a
+    # decommission state exists.
     admin_cookies = _sessions.get("admin")
     if not admin_cookies:
         return
-    async with httpx.AsyncClient(
-        base_url=APP_URL, cookies=sys_cookies or admin_cookies, timeout=30
-    ) as a:
+    by_username = {u: _sessions[k] for k, u in _usernames.items() if k in _sessions}
+    co_cookies = _sessions.get("compliance")
+
+    def _client(cookies) -> httpx.AsyncClient:
+        return httpx.AsyncClient(base_url=APP_URL, cookies=cookies, timeout=30)
+
+    reader_cookies = co_cookies or _sessions.get("owner") or admin_cookies
+    async with _client(reader_cookies) as reader:
         for sid in _created_system_ids:
-            r = await a.delete(f"/api/registry/v1/systems/{sid}")
-            if r.status_code not in (200, 204, 404):
+            r = await reader.get(f"/api/registry/v1/systems/{sid}")
+            if r.status_code == 404:
+                continue
+            owner_cookies = by_username.get(r.json().get("business_owners") or "")
+            if not owner_cookies:
+                print(f"Warning: cleanup of system {sid} -> owner session unknown")
+                continue
+            ar = await reader.get(
+                "/api/compliance/v1/assessments", params={"ai_system_id": sid}
+            )
+            assessments = ar.json() if ar.status_code == 200 else []
+            # Approved/inactive cycles are undeletable → the system 409s by design.
+            frozen = any(a["status"] in ("approved", "inactive") for a in assessments)
+            async with _client(owner_cookies) as owner:
+                for a in assessments:
+                    if a["status"] in ("approved", "inactive"):
+                        continue
+                    submitted = a["status"] in (
+                        "submitted",
+                        "pending_review",
+                        "under_review",
+                    )
+                    actor = reader if submitted and co_cookies else owner
+                    d = await actor.delete(f"/api/compliance/v1/assessments/{a['id']}")
+                    if d.status_code not in (200, 404):
+                        print(
+                            f"Warning: cleanup of assessment {a['id']} -> "
+                            f"{d.status_code}: {d.text}"
+                        )
+                r = await owner.delete(f"/api/registry/v1/systems/{sid}")
+            ok = (200, 204, 404) + ((409,) if frozen else ())
+            if r.status_code not in ok:
                 print(f"Warning: cleanup of system {sid} -> {r.status_code}: {r.text}")
     async with httpx.AsyncClient(
         base_url=APP_URL, cookies=admin_cookies, timeout=30
@@ -337,14 +375,108 @@ async def open_assessment(client: httpx.AsyncClient, system_id: str) -> dict:
 
 
 async def confirm_all(client: httpx.AsyncClient, system_id: str, state: dict) -> None:
-    """Owner-confirm every question (the submit gate). A prefilled answer is
-    unchanged, so no mandatory comment is needed."""
+    """Owner-confirm every question (the submit gate).
+
+    Waits for the background prefill to finish first — otherwise _on_batch may
+    overwrite a manually-set answer with NOT_ENOUGH_INFORMATION after our POST,
+    causing the confirm gate to reject with 422.
+
+    Always POSTs a real answer before confirming; skips on answer-422
+    (appliesWhen-gated questions).
+    """
+    import json as _json
+
+    _MULTISELECT_KEYS = {"Scope_2", "Prohibited_1", "High_Risk_1", "High_Risk_2"}
+
     base = f"/api/registry/v1/systems/{system_id}/assessment"
-    for q in state["questions"]:
-        r = await client.post(f"{base}/questions/{q['question_key']}/confirm")
-        assert r.status_code == 200, (
-            f"confirm {q['question_key']} failed: {r.status_code} {r.text[:300]}"
-        )
+
+    # Wait for prefill to complete before touching answers.
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        poll_r = await client.get(f"{base}/state")
+        assert poll_r.status_code == 200, poll_r.text
+        if not poll_r.json().get("prefill_pending"):
+            break
+        await asyncio.sleep(1)
+
+    _SCALAR_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT", "NOT_APPLICABLE"}
+    _ARRAY_SENTINELS = {"NOT_ENOUGH_INFORMATION", "CONFLICT"}
+
+    def _is_confirmable(q: dict) -> bool:
+        """Mirror the backend's _has_confirmable_answer — only overwrite sentinel/null answers.
+
+        Real AI answers with concrete confidence MUST NOT be overwritten: doing so
+        changes them from the AI original, triggering Rule C (_changed_from_ai=True)
+        which requires a comment before confirming, causing a 422 on /confirm.
+        """
+        ans = q.get("answer")
+        if not ans or not str(ans).strip():
+            return False
+        s = str(ans).strip()
+        if s in _SCALAR_SENTINELS:
+            return False
+        if s.startswith("["):
+            try:
+                items = [v for v in _json.loads(s) if isinstance(v, str)]
+                return any(
+                    v.strip() and v.strip() not in _ARRAY_SENTINELS for v in items
+                )
+            except (ValueError, TypeError):
+                return False
+        return True
+
+    # Re-fetch state each pass to pick up gating changes (appliesWhen); bounded loop.
+    for _ in range(10):
+        state_r = await client.get(f"{base}/state")
+        assert state_r.status_code == 200, state_r.text
+        progressed = False
+        for q in state_r.json().get("questions", []):
+            if q.get("owner_confirmed"):
+                continue
+            qkey = q["question_key"]
+            # Only overwrite sentinel/null answers — leave real AI answers alone.
+            # Overwriting a real AI answer triggers Rule C (_changed_from_ai=True),
+            # requiring a comment before confirming, causing a 422 on /confirm.
+            if not _is_confirmable(q):
+                answer = (
+                    _json.dumps(["NOT_APPLICABLE"])
+                    if qkey in _MULTISELECT_KEYS
+                    else "NO"
+                )
+                ans_r = await client.post(
+                    f"{base}/questions/{qkey}/answer",
+                    json={"answer": answer},
+                )
+                # 422 = gated ("locked by a dependency condition"); skip.
+                if ans_r.status_code == 422:
+                    continue
+                assert ans_r.status_code == 200, f"answer {qkey} failed: {ans_r.text}"
+            confirm_r = await client.post(f"{base}/questions/{qkey}/confirm")
+            assert confirm_r.status_code == 200, (
+                f"confirm {qkey} failed: {confirm_r.status_code} {confirm_r.text[:300]}"
+            )
+            progressed = True
+        if not progressed:
+            break
+
+
+async def co_confirm_all(co_client: httpx.AsyncClient, system_id: str) -> None:
+    """CO confirms every question via PUT /co-answers before issuing.
+
+    Sends all question keys as confirmed_keys. The /issue gate recomputes gated
+    questions from the effective answers and excludes them, so over-confirming is
+    harmless (mirrors the pattern in tests/integration/conftest.py).
+    """
+    state_r = await co_client.get(
+        f"/api/registry/v1/systems/{system_id}/assessment/state"
+    )
+    assert state_r.status_code == 200, state_r.text
+    all_keys = [q["question_key"] for q in state_r.json().get("questions", [])]
+    r = await co_client.put(
+        f"/api/registry/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {}, "confirmed_keys": all_keys},
+    )
+    assert r.status_code == 200, f"co-answers failed: {r.status_code} {r.text[:300]}"
 
 
 async def drive_to_pending_review(
