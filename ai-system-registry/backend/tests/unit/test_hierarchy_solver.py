@@ -421,6 +421,35 @@ def test_incomplete_when_prohibited_false_and_high_risk_unanswered():
     assert resp.risk is None
 
 
+def test_risk_winner_override_wins_over_skipped_prohibited():
+    """A forced riskWinner=HIGH_RISK resolves even when PROHIBITED is skipped —
+    the override short-circuits the indeterminate check (prohibited-unknown)."""
+    pipeline_result = {
+        "classifications": [
+            {
+                "labelId": "HIGH_RISK",
+                "result": False,
+                "confidence": 20.0,
+                "explanation": "",
+            },
+        ],
+        "skipped_labels": [
+            {
+                "labelId": "PROHIBITED",
+                "reason": "insufficient_data",
+                "missingQuestionIds": ["Prohibited_1"],
+            },
+        ],
+    }
+
+    resp = hierarchy_solver.solve(
+        pipeline_result, LabelOverrides(riskWinner="HIGH_RISK"), None
+    )
+
+    assert resp.risk.label_id == "HIGH_RISK"
+    assert resp.risk.result is True
+
+
 def test_prohibited_wins_over_conflicting_high_risk():
     """Case 4a — PROHIBITED=True dominates even when HIGH_RISK also claims True."""
     pipeline_result = {

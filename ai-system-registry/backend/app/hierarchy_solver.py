@@ -15,10 +15,10 @@ import logging
 from app import minio_client
 from app.classification_config import DEFAULT_CLASSIFICATION_CONFIG_ID
 from app.classification_constants import (
+    INDETERMINATE_ANSWERS,
     RISK_HIERARCHY,
     RISK_LABEL_IDS,
     TRANSPARENCY_LABEL_ID,
-    INDETERMINATE_ANSWERS,
 )
 from app.llm.templates import load_questionnaire
 from app.questionnaire_tree import eval_label, get_question_ids_from_label
@@ -241,6 +241,8 @@ def solve(
     prohibited = combined.get("PROHIBITED")
     high_risk = combined.get("HIGH_RISK")
     is_indeterminate = (
+        not has_overriden_riskwinner
+        and
         # PROHIBITED unknown
         prohibited is None
         # PROHIBITED=False …
@@ -275,8 +277,10 @@ def solve(
     # filter all Nones or if pipeline does not have any answers for roles, return None
     roles = [role for role in roles if role is not None] or None
 
+    is_risk_prohibted = risk is not None and risk.label_id == "PROHIBITED"
+
     # Transparency: resolved independently of risk hierarchy, except PROHIBITED — suppressed there.
-    if risk is not None and risk.label_id == "PROHIBITED":
+    if is_risk_prohibted:
         transparency = None
     else:
         transparency = combined.get(TRANSPARENCY_LABEL_ID)
@@ -346,7 +350,7 @@ def role_label_to_db_role(roles: list[ResolvedLabel] | None | list[None]) -> str
     """Derive org_role from the solver's role labels."""
     if roles is None:
         return "pending"
-    if all([role is None for role in roles]):
+    if all(role is None for role in roles):
         return "pending"
     roles = [role for role in roles if role is not None]
     has_provider = any(r.label_id == "PROVIDER" and r.result for r in roles)
