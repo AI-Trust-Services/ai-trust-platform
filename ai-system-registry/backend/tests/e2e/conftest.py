@@ -137,6 +137,53 @@ def e2e_setup():
 
     email_sender.notify = _noop_notify
 
+    # The prefill pipeline is now driven by the external assessment-prefill-worker, which
+    # is not running in the e2e test environment.  Restore in-process prefill by wrapping
+    # the open_assessment and start_new_assessment route handlers: after each call, if the
+    # assessment is now pending, run _run_prefill_background synchronously.  FastAPI stores
+    # the callable in route.dependant.call; patching that is what actually changes dispatch.
+    import app.routers.assessment as _ar
+    from ai_trust_persistence.models.assessment import Assessment as _Assessment
+    from ai_trust_persistence.database import SessionLocal as _SL
+    from sqlalchemy import select as _select
+
+    async def _run_inline_prefill(system_id: str) -> None:
+        async with _SL() as _s:
+            _row = (
+                await _s.execute(
+                    _select(_Assessment).where(
+                        _Assessment.ai_system_id == system_id,
+                        _Assessment.status != "inactive",
+                        _Assessment.llm_status == "pending",
+                    )
+                )
+            ).scalars().first()
+        if _row:
+            await _ar._run_prefill_background(system_id, _row.id, "test-user")
+
+    _orig_open = _ar.open_assessment
+
+    async def _open_with_prefill(system_id: str, request, _: str = None):
+        result = await _orig_open(system_id, request, _)
+        await _run_inline_prefill(system_id)
+        return result
+
+    _orig_start_new = _ar.start_new_assessment
+
+    async def _start_new_with_prefill(system_id: str, request, _: str = None):
+        result = await _orig_start_new(system_id, request, _)
+        await _run_inline_prefill(system_id)
+        return result
+
+    # Patch dependant.call — that is what FastAPI dispatches at request time.
+    for _route in _ar.router.routes:
+        if getattr(_route, "dependant", None) is None:
+            continue
+        if _route.dependant.call is _orig_open:
+            _route.dependant.call = _open_with_prefill
+        elif _route.dependant.call is _orig_start_new:
+            _route.dependant.call = _start_new_with_prefill
+
 
 @pytest.fixture(autouse=True)
 def truncate_tables():
