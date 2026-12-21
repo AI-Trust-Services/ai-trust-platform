@@ -407,6 +407,24 @@ async def test_only_co_can_delete_issued_assessment(
     assert (await client.get(f"/v1/assessments/{ass['id']}")).status_code == 404
 
 
+async def test_deleting_one_of_two_approved_keeps_classification(
+    client: httpx.AsyncClient, co_only_approves
+):
+    # /approve doesn't historicize earlier approved rows: with A and B both
+    # approved, deleting A must leave the approval B still backs.
+    system, a = await _issued(client)
+    b = await create_assessment(client, system["id"])
+    await create_obligation(client, b["id"])
+    await client.post(f"/v1/assessments/{b['id']}/submit")
+    r = await client.post(f"/v1/assessments/{b['id']}/approve", headers=_CO_H)
+    assert r.status_code == 200, r.text
+    r = await client.delete(f"/v1/assessments/{a['id']}", headers=_CO_H)
+    assert r.status_code == 200
+    async with AsyncSession(_test_engine) as session:
+        row = await session.get(AISystem, system["id"])
+        assert (row.tier, row.workflow_status) == ("minimal_no", "approved")
+
+
 async def test_deleting_approved_assessment_resets_classification(
     client: httpx.AsyncClient, co_only_approves
 ):

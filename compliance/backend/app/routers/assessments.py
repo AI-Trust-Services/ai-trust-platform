@@ -524,9 +524,18 @@ async def _reset_system_after_delete(
     if not system:
         return
     if deleted_status == "approved":
+        # /approve doesn't historicize earlier approved rows, so several can
+        # coexist; only reset when no approved cycle is left to back the state.
         if system.workflow_status == "approved":
-            system.tier = "pending"
-            system.workflow_status = "draft"
+            other_approved = await session.scalar(
+                select(Assessment.id)
+                .where(Assessment.ai_system_id == system.id)
+                .where(Assessment.status == "approved")
+                .limit(1)
+            )
+            if other_approved is None:
+                system.tier = "pending"
+                system.workflow_status = "draft"
         return
     if deleted_status not in _LOCKING_STATUSES or system.workflow_status not in (
         "pending_review",
