@@ -179,14 +179,20 @@ def e2e_setup():
         await _run_inline_prefill(system_id)
         return result
 
-    # Patch dependant.call — that is what FastAPI dispatches at request time.
-    for _route in _ar.router.routes:
-        if getattr(_route, "dependant", None) is None:
-            continue
-        if _route.dependant.call is _orig_open:
-            _route.dependant.call = _open_with_prefill
-        elif _route.dependant.call is _orig_start_new:
-            _route.dependant.call = _start_new_with_prefill
+    # Patch dependant.call on the compiled app route tree — _ar.router.routes are
+    # copied into the app when include_router() runs, so they are separate objects.
+    # Walk the full app route tree to find the right nodes.
+    def _patch_app_routes(node) -> None:
+        for _route in getattr(node, "routes", []):
+            dep = getattr(_route, "dependant", None)
+            if dep is not None:
+                if dep.call is _orig_open:
+                    dep.call = _open_with_prefill
+                elif dep.call is _orig_start_new:
+                    dep.call = _start_new_with_prefill
+            _patch_app_routes(_route)
+
+    _patch_app_routes(app)
 
 
 @pytest.fixture(autouse=True)
