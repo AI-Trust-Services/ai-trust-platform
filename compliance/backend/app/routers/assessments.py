@@ -437,9 +437,7 @@ async def delete_assessment(assessment_id: str, request: Request) -> dict:
         if not row:
             raise HTTPException(404, f"Assessment {assessment_id} not found")
         ai_system_id = row.ai_system_id
-        system = (
-            await session.execute(select(AISystem).where(AISystem.id == ai_system_id))
-        ).scalar_one_or_none()
+        system = await _lock_system(session, ai_system_id)
         await _assert_may_delete(row, system, current_user)
 
         deleted_requirements = await _delete_generated_requirements(
@@ -481,6 +479,20 @@ _LOCKING_STATUSES = (*_SUBMITTED_STATUSES, "returned")
 _ISSUED_STATUSES = ("approved", "inactive")
 # Once a cycle has reached the CO, only the CO may delete it.
 _CO_ONLY_STATUSES = (*_SUBMITTED_STATUSES, *_ISSUED_STATUSES)
+
+
+async def _lock_system(session: AsyncSession, system_id: str) -> AISystem | None:
+    """Row-lock the system so concurrent deletes on it run one after another.
+
+    _reset_system_after_delete decides from the *remaining* assessments; without
+    this lock two simultaneous deletes each still see the other's (uncommitted)
+    row and both skip the reset. Lock order is always assessment → system.
+    """
+    return (
+        await session.execute(
+            select(AISystem).where(AISystem.id == system_id).with_for_update()
+        )
+    ).scalar_one_or_none()
 
 
 async def _assert_may_delete(
@@ -526,6 +538,10 @@ async def _reset_system_after_delete(
     if deleted_status == "approved":
         # /approve doesn't historicize earlier approved rows, so several can
         # coexist; only reset when no approved cycle is left to back the state.
+        # If workflow_status has moved on, a newer cycle owns the system tier
+        # (/start-new historicizes the approved cycle and resets the tier, then the
+        # new cycle's prefill writes its own) — resetting it would wipe that
+        # cycle's working classification, so leave it alone.
         if system.workflow_status == "approved":
             other_approved = await session.scalar(
                 select(Assessment.id)
@@ -838,7 +854,15 @@ async def abort_assessment(assessment_id: str, request: Request) -> dict:
     """
     current_user = request.headers.get("x-forwarded-preferred-username", "unknown")
     async with SessionLocal() as session:
-        row = await _load(session, assessment_id)
+        row = (
+            await session.execute(
+                select(Assessment)
+                .where(Assessment.id == assessment_id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if not row:
+            raise HTTPException(404, f"Assessment {assessment_id} not found")
         # Abort is for in-flight cycles only. Issued records are removed via
         # DELETE (CO-only) or archived via /historicize.
         if row.status in _ISSUED_STATUSES:
@@ -848,11 +872,7 @@ async def abort_assessment(assessment_id: str, request: Request) -> dict:
                 "/historicize, or a compliance officer may delete it",
             )
         under_review = row.status in _SUBMITTED_STATUSES
-        system = (
-            await session.execute(
-                select(AISystem).where(AISystem.id == row.ai_system_id)
-            )
-        ).scalar_one_or_none()
+        system = await _lock_system(session, row.ai_system_id)
         await _assert_may_delete(row, system, current_user)
         action = (
             "assessment.aborted_under_review" if under_review else "assessment.aborted"

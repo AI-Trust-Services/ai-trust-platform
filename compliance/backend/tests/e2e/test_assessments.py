@@ -330,6 +330,23 @@ async def test_delete_assessment(client: httpx.AsyncClient):
     assert (await client.get(f"/v1/assessments/{ass['id']}")).status_code == 404
 
 
+async def test_cycle_seq_is_stable_after_deleting_older_cycle(
+    client: httpx.AsyncClient,
+):
+    """seq is assigned once per system and never reused, so deleting an older
+    cycle can't make the next one collide with a surviving cycle's number."""
+    system = await create_system(business_owners=_OWNER)
+    first = await create_assessment(client, system["id"])
+    second = await create_assessment(client, system["id"])
+    assert (first["seq"], second["seq"]) == (1, 2)
+    r = await client.delete(f"/v1/assessments/{first['id']}", headers=_OWNER_H)
+    assert r.status_code == 200
+    third = await create_assessment(client, system["id"])
+    assert third["seq"] == 3
+    other = await create_assessment(client, (await create_system())["id"])
+    assert other["seq"] == 1
+
+
 async def test_delete_assessment_404_on_missing(client: httpx.AsyncClient):
     r = await client.delete("/v1/assessments/ASS-NOTFOUND")
     assert r.status_code == 404

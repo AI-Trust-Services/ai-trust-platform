@@ -512,6 +512,7 @@ export interface ComplianceAssessment {
   ai_system_id: string;
   framework_id: string;
   title: string;
+  seq: number;
   type: string;
   status: string;
   score: number | null;
