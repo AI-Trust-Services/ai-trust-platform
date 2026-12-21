@@ -1263,9 +1263,14 @@ async def save_answer(
                     # change-away) and drop the stale gate flag, so a net-zero edit
                     # does not demand a fresh comment. The reverting user re-owns the
                     # confirmation.
-                    state.confirmed_at = datetime.now(UTC)
-                    state.confirmed_by = user
-                    state.needs_fresh_comment = False
+                    if not _changed_from_ai(state, new):
+                        state.confirmed_at = datetime.now(UTC)
+                        state.confirmed_by = user
+                        state.needs_fresh_comment = False
+                    else:
+                        state.confirmed_at = None
+                        state.confirmed_by = None
+                        state.needs_fresh_comment = True
                 else:
                     if state.confirmed_at is not None:
                         state.needs_fresh_comment = True
