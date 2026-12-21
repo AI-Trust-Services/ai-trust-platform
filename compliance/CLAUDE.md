@@ -13,6 +13,8 @@ Backend (`compliance/backend/app/`):
 
 **Delete** — `DELETE /api/v1/assessments/{id}` cascades obligations (FK `ondelete=CASCADE`) and removes auto-generated requirements (`requirement_ref` not null) linked **only** to that assessment's obligations. Manual requirements (`requirement_ref` null) and shared requirements are kept. Response includes `requirements_deleted`.
 
+**Pagination caps** — `app/pagination.py` is the single source for `ASSESSMENTS_MAX_LIMIT` (500, the `le=` bound on `GET /v1/assessments?limit=`) and `ASSESSMENTS_DEFAULT_LIMIT` (100). `ASSESSMENTS_FETCH_LIMIT` in `ai-system-registry/frontend/src/api/client.ts` and `overview/frontend/src/api/client.ts` **must mirror the max** — those "fetch-all" views request one page and aggregate client-side, so lowering the cap without updating them makes their requests 422 (errors are swallowed → empty views), and beyond the cap they silently truncate. Bounds are pinned by `test_list_assessments_limit_bounds`.
+
 **Evidence** — `POST /api/v1/evidence` accepts `requirement_ids` as repeated form fields (multi-value, one M2M row each); at least one `requirement_id` required. Versioned: `/upload-version` snapshots current file metadata to `evidence_versions` before replacing (old MinIO file deleted, snapshot retained); `/versions` returns history oldest-first; `version_label` tracks the current label. Stored in MinIO bucket `evidence-files`, key `evidence/{evidence_id}/{filename}`.
 
 ## Evidence expiry (policy-checker-worker)

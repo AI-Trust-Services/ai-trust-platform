@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trust_persistence.database import engine
 from ai_trust_persistence.models import AISystem, AuditEvent, Obligation
+from app.pagination import ASSESSMENTS_DEFAULT_LIMIT, ASSESSMENTS_MAX_LIMIT
 from tests.e2e.conftest import (
     _test_engine,
     create_assessment,
@@ -204,6 +205,26 @@ async def test_list_assessments_pagination(client: httpx.AsyncClient):
     r = await client.get("/v1/assessments?limit=2&offset=0")
     assert r.status_code == 200
     assert len(r.json()) == 2
+
+
+async def test_list_assessments_limit_bounds(client: httpx.AsyncClient):
+    # The registry and overview frontends request limit=ASSESSMENTS_MAX_LIMIT
+    # (mirrored as ASSESSMENTS_FETCH_LIMIT) — the max must stay accepted.
+    r = await client.get(f"/v1/assessments?limit={ASSESSMENTS_MAX_LIMIT}")
+    assert r.status_code == 200
+    r = await client.get(f"/v1/assessments?limit={ASSESSMENTS_MAX_LIMIT + 1}")
+    assert r.status_code == 422
+    r = await client.get("/v1/assessments?limit=0")
+    assert r.status_code == 422
+
+
+async def test_list_assessments_default_limit(client: httpx.AsyncClient):
+    system = await create_system()
+    for _ in range(ASSESSMENTS_DEFAULT_LIMIT + 1):
+        await create_assessment(client, system["id"])
+    r = await client.get("/v1/assessments")
+    assert r.status_code == 200
+    assert len(r.json()) == ASSESSMENTS_DEFAULT_LIMIT
 
 
 async def test_list_assessments_updated_after_includes_recent(
