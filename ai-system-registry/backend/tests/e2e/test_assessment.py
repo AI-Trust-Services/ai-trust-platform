@@ -638,6 +638,139 @@ async def test_revert_to_ai_original_clears_confirmation(client: httpx.AsyncClie
 
 
 @pytest.mark.asyncio
+async def test_revert_to_ai_original_after_confirm_requires_comment(
+    client: httpx.AsyncClient,
+):
+    """#554: changing a confirmed answer back to the AI original voids the prior
+    confirmation and requires a fresh comment before re-confirming."""
+    system_id = await _create_system(client)
+    await _open_with_concrete(client, system_id)  # Scope_1 → YES
+    qkey = "Scope_1"
+    # Confirm the AI answer unchanged.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # Change to NO, add comment, confirm.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "NO"},
+        headers=_hdr(_OWNER),
+    )
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Changed to NO."},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # Revert to YES (AI original) — needs_fresh_comment is now sticky.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": "YES"},
+        headers=_hdr(_OWNER),
+    )
+    # Confirm without a fresh comment → 422.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    # Add a fresh comment and confirm → 200.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Reverted back to AI original."},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_confirm_previously_confirmed_answer_requires_comment(
+    client: httpx.AsyncClient,
+):
+    """#554: changing a confirmed answer to a NEW value (neither the AI original nor
+    the previously confirmed one) also requires a fresh comment. Uses a MULTISELECT
+    question (Scope_2) so two distinct non-AI option sets exist — the non-revert path
+    that a binary YES/NO question cannot exercise."""
+    from ai_trust_persistence.database import SessionLocal
+    from ai_trust_persistence.models.question_state import QuestionState
+    from sqlalchemy import select
+
+    system_id = await _create_system(client)
+    # Scope_1=YES ungates Scope_2 (MULTISELECT: Defense / Research / NOT_APPLICABLE).
+    state = await _open_with_concrete(client, system_id)
+    qkey = "Scope_2"
+    # The offline stub declines Scope_2 (null confidence); force a concrete AI
+    # original so the change-from-AI gate applies.
+    async with SessionLocal() as session:
+        qs = (
+            await session.execute(
+                select(QuestionState).where(
+                    QuestionState.assessment_id == state["assessment_id"],
+                    QuestionState.question_key == qkey,
+                )
+            )
+        ).scalar_one()
+        qs.answer = '["NOT_APPLICABLE"]'
+        qs.ai_original_answer = '["NOT_APPLICABLE"]'
+        qs.confidence = "high"
+        await session.commit()
+
+    # Change to ["Defense"], add comment, confirm.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": '["Defense"]'},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "First change."},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    # Change again to ["Research"] — still differs from the AI original, and differs
+    # from the confirmed ["Defense"] (not a revert) → needs_fresh_comment set.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+        json={"answer": '["Research"]'},
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["answer_source"] == "manual"
+    # Stale comment does not qualify — confirm without fresh comment → 422.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    # Add fresh comment → confirm succeeds.
+    await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Second change rationale."},
+        headers=_hdr(_OWNER),
+    )
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
 async def test_state_exposes_ai_original_answer_after_override(
     client: httpx.AsyncClient,
 ):
@@ -1663,6 +1796,65 @@ async def test_co_issue_blocked_when_changed_answer_is_stale(client: httpx.Async
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
         json={"body": "Fresh rationale for Research after the re-change."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["workflow_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_co_revert_to_owner_answer_after_confirm_requires_fresh_comment(
+    client: httpx.AsyncClient,
+):
+    """#554 (CO flow): the CO changes the owner's YES to NO, comments and confirms, then
+    reverts to YES (the owner's answer). The revert is a post-confirmation change, so
+    the earlier comment is void — /issue is 422 until a fresh CO comment is recorded,
+    even though the effective answer equals the owner baseline again."""
+    from app.assessment_catalogue import ASSESSMENT_QUESTION_KEYS
+
+    system_id = await _submit_as_owner(client)
+    # _submit_as_owner answers every question "YES"; Scope_1 is a binary YES/NO.
+    qkey = "Scope_1"
+    all_keys = list(ASSESSMENT_QUESTION_KEYS)
+    # CO changes YES → NO and confirms it, with a comment justifying the change.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {qkey: ["NO"]}, "confirmed_keys": all_keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Changed to NO after re-review."},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    # CO reverts the confirmed NO back to the owner's YES and re-confirms.
+    r = await client.put(
+        f"/v1/systems/{system_id}/assessment/co-answers",
+        json={"answers": {qkey: ["YES"]}, "confirmed_keys": all_keys},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 200, r.text
+    assert qkey in (r.json().get("co_answer_changed_at") or {})
+    # The earlier comment predates the revert → blocked.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/issue",
+        json={"tier": "high", "confirmed": True},
+        headers=_hdr(_CO),
+    )
+    assert r.status_code == 422, r.text
+    assert "change" in r.text.lower()
+    # A fresh comment after the revert unblocks the issue.
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
+        json={"body": "Reverted to YES: owner's answer holds after all."},
         headers=_hdr(_CO),
     )
     assert r.status_code == 200, r.text
