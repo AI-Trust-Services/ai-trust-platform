@@ -186,6 +186,14 @@ fi
 if [[ -n "${SEAWEEDFS_VOLUME_SIZE_LIMIT_MB:-}" ]]; then
   flux_values_args+=(--from-literal=SEAWEEDFS_VOLUME_SIZE_LIMIT_MB="${SEAWEEDFS_VOLUME_SIZE_LIMIT_MB}")
 fi
+# SEAWEEDFS_VOLUME_GROWTH_COPY1 — same optional pattern. SeaweedFS's default volume
+# growth policy pre-allocates 7 volumes per grow request, which can consume a small
+# namespace's entire volume budget for the first collection that requests growth,
+# starving every other collection/bucket (see templates/seaweedfs.yaml comment). Omit
+# to keep the seaweedfs binary's default (7).
+if [[ -n "${SEAWEEDFS_VOLUME_GROWTH_COPY1:-}" ]]; then
+  flux_values_args+=(--from-literal=SEAWEEDFS_VOLUME_GROWTH_COPY1="${SEAWEEDFS_VOLUME_GROWTH_COPY1}")
+fi
 
 kubectl create secret generic "ai-trust-flux-values-${NAMESPACE}" \
   "${flux_values_args[@]}" \

@@ -101,6 +101,14 @@ spec:
         # unset and the seaweedfs binary's own 30720MB/volume default applies. This is a
         # MASTER-side flag (-volumeSizeLimitMB), not a volume-server one.
         optional: true
+      - kind: Secret
+        name: ai-trust-flux-values-${NAMESPACE}
+        valuesKey: SEAWEEDFS_VOLUME_GROWTH_COPY1
+        targetPath: seaweedfs.master.volumeGrowthCopy1
+        # Only set by bootstrap.sh when SEAWEEDFS_VOLUME_GROWTH_COPY1 is present in the
+        # cluster's k8s/env/<cluster>/.env. When absent, the chart leaves this unset and
+        # the seaweedfs binary's own master.toml default (copy_1 = 7) applies.
+        optional: true
     values:
       image:
         repository: ghcr.io/ai-trust-services/ai-trust-platform

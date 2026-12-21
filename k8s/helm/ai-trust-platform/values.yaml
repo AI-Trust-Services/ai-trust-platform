@@ -93,6 +93,13 @@ seaweedfs:
     # multiple buckets/collections are expected (overridden per-cluster via
     # SEAWEEDFS_VOLUME_SIZE_LIMIT_MB, see bootstrap.sh).
     volumeSizeLimitMB: null
+    # Null = let the seaweedfs binary's own master.toml default apply (copy_1 = 7, i.e.
+    # 7 un-replicated volumes created per grow request). With a small per-namespace disk
+    # (volumeSizeLimitMB above), one collection's first grow request can consume most or
+    # all available volume slots at once, starving every other collection/bucket that
+    # requests growth afterwards - set to 1 wherever multiple collections are expected
+    # (overridden per-cluster via SEAWEEDFS_VOLUME_GROWTH_COPY1, see bootstrap.sh).
+    volumeGrowthCopy1: null
   volume:
     replicas: 1
     storageSize: 5Gi

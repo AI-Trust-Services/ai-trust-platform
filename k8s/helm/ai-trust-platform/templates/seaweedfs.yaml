@@ -33,6 +33,21 @@ spec:
     # volumes left"). Set this well under volume.storageSize so multiple volumes fit.
     volumeSizeLimitMB: {{ .Values.seaweedfs.master.volumeSizeLimitMB }}
     {{- end }}
+    {{- if .Values.seaweedfs.master.volumeGrowthCopy1 }}
+    # master.toml [master.volume_growth] copy_1 override — SeaweedFS's default (7)
+    # pre-allocates 7 un-replicated volumes per grow request. With a small per-namespace
+    # disk (volumeSizeLimitMB above), the first collection to request growth can claim
+    # most/all available volume slots at once, leaving every other collection/bucket
+    # permanently stuck with zero writable volumes even though free capacity exists on
+    # disk. Setting this to 1 makes each grow request claim only what it needs so
+    # capacity is shared fairly across collections. The operator mounts this as
+    # master.toml via a ConfigMap it manages (not configSecret below, which is filer/s3
+    # credentials only).
+    config: |
+      [master.volume_growth]
+      copy_1 = {{ .Values.seaweedfs.master.volumeGrowthCopy1 }}
+      copy_other = {{ .Values.seaweedfs.master.volumeGrowthCopy1 }}
+    {{- end }}
   volume:
     replicas: {{ .Values.seaweedfs.volume.replicas }}
     requests:
