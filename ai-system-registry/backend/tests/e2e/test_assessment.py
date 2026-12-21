@@ -697,16 +697,41 @@ async def test_revert_to_ai_original_after_confirm_requires_comment(
 async def test_confirm_previously_confirmed_answer_requires_comment(
     client: httpx.AsyncClient,
 ):
-    """#554: changing a confirmed answer to a new value also requires a fresh comment."""
+    """#554: changing a confirmed answer to a NEW value (neither the AI original nor
+    the previously confirmed one) also requires a fresh comment. Uses a MULTISELECT
+    question (Scope_2) so two distinct non-AI option sets exist — the non-revert path
+    that a binary YES/NO question cannot exercise."""
+    from ai_trust_persistence.database import SessionLocal
+    from ai_trust_persistence.models.question_state import QuestionState
+    from sqlalchemy import select
+
     system_id = await _create_system(client)
-    await _open_with_concrete(client, system_id)  # Scope_1 → YES
-    qkey = "Scope_1"
-    # Change to NO, add comment, confirm.
-    await client.post(
+    # Scope_1=YES ungates Scope_2 (MULTISELECT: Defense / Research / NOT_APPLICABLE).
+    state = await _open_with_concrete(client, system_id)
+    qkey = "Scope_2"
+    # The offline stub declines Scope_2 (null confidence); force a concrete AI
+    # original so the change-from-AI gate applies.
+    async with SessionLocal() as session:
+        qs = (
+            await session.execute(
+                select(QuestionState).where(
+                    QuestionState.assessment_id == state["assessment_id"],
+                    QuestionState.question_key == qkey,
+                )
+            )
+        ).scalar_one()
+        qs.answer = '["NOT_APPLICABLE"]'
+        qs.ai_original_answer = '["NOT_APPLICABLE"]'
+        qs.confidence = "high"
+        await session.commit()
+
+    # Change to ["Defense"], add comment, confirm.
+    r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
-        json={"answer": "NO"},
+        json={"answer": '["Defense"]'},
         headers=_hdr(_OWNER),
     )
+    assert r.status_code == 200, r.text
     await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/comments",
         json={"body": "First change."},
@@ -717,12 +742,15 @@ async def test_confirm_previously_confirmed_answer_requires_comment(
         headers=_hdr(_OWNER),
     )
     assert r.status_code == 200, r.text
-    # Change again to YES (different from confirmed NO — needs_fresh_comment set).
-    await client.post(
+    # Change again to ["Research"] — still differs from the AI original, and differs
+    # from the confirmed ["Defense"] (not a revert) → needs_fresh_comment set.
+    r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
-        json={"answer": "YES"},
+        json={"answer": '["Research"]'},
         headers=_hdr(_OWNER),
     )
+    assert r.status_code == 200, r.text
+    assert r.json()["answer_source"] == "manual"
     # Stale comment does not qualify — confirm without fresh comment → 422.
     r = await client.post(
         f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
