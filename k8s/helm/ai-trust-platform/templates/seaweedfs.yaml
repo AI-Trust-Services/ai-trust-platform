@@ -26,6 +26,15 @@ spec:
     replicas: {{ .Values.seaweedfs.volume.replicas }}
     requests:
       storage: {{ .Values.seaweedfs.volume.storageSize }}
+    {{- if .Values.seaweedfs.volume.volumeSizeLimitMB }}
+    # Caps how large a single SeaweedFS "volume" (its unit of pre-allocation) can grow.
+    # The seaweedfs binary defaults this to 30000 (30GB) regardless of the PVC size above,
+    # so a small storageSize (e.g. 5Gi) only ever fits ONE volume total on the node — the
+    # first collection to request a volume gets it, and every other collection/bucket is
+    # permanently stuck with zero writable volumes (uploads 500 with "No writable volumes
+    # and no free volumes left"). Set this well under storageSize so multiple volumes fit.
+    volumeSizeLimitMB: {{ .Values.seaweedfs.volume.volumeSizeLimitMB }}
+    {{- end }}
   filer:
     replicas: {{ .Values.seaweedfs.filer.replicas }}
     configSecret:

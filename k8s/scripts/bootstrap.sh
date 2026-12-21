@@ -179,6 +179,13 @@ flux_values_args=(
 if [[ -n "${COGNEE_GRAPH_IMAGE:-}" ]]; then
   flux_values_args+=(--from-literal=COGNEE_GRAPH_IMAGE="${COGNEE_GRAPH_IMAGE}")
 fi
+# SEAWEEDFS_VOLUME_SIZE_LIMIT_MB — same optional pattern as COGNEE_GRAPH_IMAGE above.
+# Only needed where storageSize (values.yaml, default 5Gi) is far below the seaweedfs
+# binary's default 30000MB/volume cap, which otherwise limits the namespace to a single
+# writable volume total (see templates/seaweedfs.yaml comment). Omit to keep that default.
+if [[ -n "${SEAWEEDFS_VOLUME_SIZE_LIMIT_MB:-}" ]]; then
+  flux_values_args+=(--from-literal=SEAWEEDFS_VOLUME_SIZE_LIMIT_MB="${SEAWEEDFS_VOLUME_SIZE_LIMIT_MB}")
+fi
 
 kubectl create secret generic "ai-trust-flux-values-${NAMESPACE}" \
   "${flux_values_args[@]}" \

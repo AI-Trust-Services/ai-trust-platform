@@ -92,6 +92,14 @@ spec:
         # reconciles without setting cogneeEval.graphImage — the template skips
         # rendering cognee-eval entirely (no fallback, no default image).
         optional: true
+      - kind: Secret
+        name: ai-trust-flux-values-${NAMESPACE}
+        valuesKey: SEAWEEDFS_VOLUME_SIZE_LIMIT_MB
+        targetPath: seaweedfs.volume.volumeSizeLimitMB
+        # Only set by bootstrap.sh when SEAWEEDFS_VOLUME_SIZE_LIMIT_MB is present in the
+        # cluster's k8s/env/<cluster>/.env. When absent, the chart leaves volumeSizeLimitMB
+        # unset and the seaweedfs binary's own 30000MB/volume default applies.
+        optional: true
     values:
       image:
         repository: ghcr.io/ai-trust-services/ai-trust-platform
