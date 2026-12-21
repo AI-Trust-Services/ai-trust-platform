@@ -95,10 +95,11 @@ spec:
       - kind: Secret
         name: ai-trust-flux-values-${NAMESPACE}
         valuesKey: SEAWEEDFS_VOLUME_SIZE_LIMIT_MB
-        targetPath: seaweedfs.volume.volumeSizeLimitMB
+        targetPath: seaweedfs.master.volumeSizeLimitMB
         # Only set by bootstrap.sh when SEAWEEDFS_VOLUME_SIZE_LIMIT_MB is present in the
         # cluster's k8s/env/<cluster>/.env. When absent, the chart leaves volumeSizeLimitMB
-        # unset and the seaweedfs binary's own 30000MB/volume default applies.
+        # unset and the seaweedfs binary's own 30720MB/volume default applies. This is a
+        # MASTER-side flag (-volumeSizeLimitMB), not a volume-server one.
         optional: true
     values:
       image:

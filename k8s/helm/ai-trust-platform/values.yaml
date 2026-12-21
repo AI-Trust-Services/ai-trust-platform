@@ -86,15 +86,16 @@ seaweedfs:
   image: ghcr.io/ai-trust-services/ai-trust-platform/seaweedfs:latest
   master:
     replicas: 1
+    # Null = let the operator/seaweedfs binary default apply (30720MB/30GB per volume,
+    # a MASTER-side flag: -volumeSizeLimitMB). Only safe with volume.storageSize: 5Gi
+    # when the namespace never needs more than one collection/bucket to hold a writable
+    # volume at a time - set a value well under volume.storageSize (e.g. 1024) wherever
+    # multiple buckets/collections are expected (overridden per-cluster via
+    # SEAWEEDFS_VOLUME_SIZE_LIMIT_MB, see bootstrap.sh).
+    volumeSizeLimitMB: null
   volume:
     replicas: 1
     storageSize: 5Gi
-    # Null = let the operator/seaweedfs binary default apply (30000MB/30GB per volume).
-    # Only safe with a 5Gi storageSize when the namespace never needs more than one
-    # collection/bucket to hold a writable volume at a time - set a value well under
-    # storageSize (e.g. 1024) wherever multiple buckets/collections are expected
-    # (overridden per-cluster via SEAWEEDFS_VOLUME_SIZE_LIMIT_MB, see bootstrap.sh).
-    volumeSizeLimitMB: null
   filer:
     replicas: 1
   s3:
