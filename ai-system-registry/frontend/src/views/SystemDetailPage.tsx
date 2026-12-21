@@ -1520,10 +1520,10 @@ export default function SystemDetailPage() {
   const { mayWrite, mayApprove, mayWriteAssessments, username } = useModalControls();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // The active tab lives in the URL (`?tab=assessments`) so a browser refresh —
-  // which restores `registryRestorePath` below — reopens the same tab instead of
-  // falling back to Overview. Tab switches REPLACE the entry: switching tabs is
-  // not a back-button step.
+  // The active tab lives in the URL (`?tab=assessments`) so it is part of the
+  // mfePath useTopHistory stamps — a browser refresh or back-button restore
+  // reopens the same tab instead of falling back to Overview. Tab switches
+  // REPLACE the entry: switching tabs is not a back-button step.
   const tabParam = searchParams.get("tab");
   const activeTab: DetailTab = isDetailTab(tabParam) ? tabParam : "overview";
   const setActiveTab = useCallback((tab: string) => {
@@ -1534,20 +1534,6 @@ export default function SystemDetailPage() {
       return next;
     }, { replace: true });
   }, [setSearchParams]);
-
-  // Save current path under a refresh-restore key so a browser refresh can
-  // restore it. The cleanup runs on normal in-app navigation away (but NOT on
-  // page refresh), so it only lingers in sessionStorage after a real refresh.
-  // A separate key from the cross-MFE `lastSystemPath` handoff: the registry
-  // init only honours this one on a genuine shell reload, so a nav-menu click
-  // doesn't bounce back to this detail page. Includes the search so the active
-  // tab survives the refresh too.
-  const search = searchParams.toString();
-  useEffect(() => {
-    if (!id) return;
-    sessionStorage.setItem("registryRestorePath", `/systems/${id}${search ? `?${search}` : ""}`);
-    return () => sessionStorage.removeItem("registryRestorePath");
-  }, [id, search]);
 
   const [system, setSystem] = useState<AISystem | null>(null);
   const [loading, setLoading] = useState(true);

@@ -54,7 +54,7 @@ export function useTopHistory(): void {
   // race: the key is available synchronously in the same render cycle.
   const restoringKey = useRef<string | null>(null);
   // Path + search (e.g. `?tab=files` on the system detail page) so a back-button
-  // or refresh restore reopens the same tab, consistent with registryRestorePath.
+  // or refresh restore reopens the same tab.
   const mfePath = location.pathname + location.search;
 
   // Sync current MFE path into top-window history on every navigation.

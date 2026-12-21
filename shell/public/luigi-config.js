@@ -4,8 +4,9 @@
 // the `mfePath` an MFE stamped on it (registry useTopHistory), and the fresh iframe
 // would read it as a back-button restore and bounce back to the deep page (#552).
 // Clear it so a nav click always lands on the MFE root. Back-button restores are
-// unaffected — they arrive via popstate, never refreshRoute. Registered at script
-// load (before Luigi's own listener) and runs long before the new iframe boots.
+// unaffected — they arrive via popstate, never refreshRoute. Timing is safe: this
+// handler runs as soon as the message is dispatched, long before the new iframe has
+// loaded and read history.state.
 window.addEventListener("message", (e) => {
   if (e.origin !== window.origin || e.data?.msg !== "refreshRoute") return;
   if (history.state?.mfePath === undefined) return;
