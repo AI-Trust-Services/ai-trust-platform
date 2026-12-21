@@ -65,7 +65,11 @@ ADMIN_HEADERS = {"x-forwarded-preferred-username": ADMIN_USER}
 TEST_USER_HEADERS = {"x-forwarded-preferred-username": TEST_USER}
 CO_USER_HEADERS = {"x-forwarded-preferred-username": CO_USER}
 
-# Track systems created during the session for cleanup.
+# Track systems created during the session for cleanup: (system_id, owner_username).
+# owner_username is used for the DELETE call — only the system owner can delete it.
+_created_systems: list[tuple[str, str]] = []
+# Keep the old list as an alias so existing test modules that append to it still work.
+# Entries here are assumed to be owned by TEST_USER.
 _created_system_ids: list[str] = []
 # Track Keycloak user IDs created during the session for cleanup.
 _created_user_ids: list[str] = []
@@ -178,17 +182,44 @@ async def _provision_user(
 
 
 async def _cleanup_test_data() -> None:
-    """Delete all AI systems and Keycloak users created during the test session."""
-    if _created_system_ids:
-        async with httpx.AsyncClient(base_url=REGISTRY_URL, timeout=15) as client:
-            for system_id in _created_system_ids:
-                r = await client.delete(
-                    f"/v1/systems/{system_id}", headers=TEST_USER_HEADERS
+    """Delete all AI systems and Keycloak users created during the test session.
+
+    Deletes compliance assessments before the system (registry rejects DELETE with
+    409 when assessments exist). Uses the correct owner header per system (registry
+    rejects DELETE with 403 when the caller is not the owner).
+    """
+    # Merge _created_system_ids (legacy, assumed TEST_USER-owned) into _created_systems.
+    all_systems: list[tuple[str, str]] = list(_created_systems) + [
+        (sid, TEST_USER) for sid in _created_system_ids
+    ]
+    if all_systems:
+        async with (
+            httpx.AsyncClient(base_url=COMPLIANCE_URL, timeout=15) as comp,
+            httpx.AsyncClient(base_url=REGISTRY_URL, timeout=15) as reg,
+        ):
+            for system_id, owner in all_systems:
+                # 1. Delete compliance assessments (409 guard on system delete).
+                asmt_r = await comp.get(
+                    "/v1/assessments",
+                    params={"ai_system_id": system_id},
+                    headers=TEST_USER_HEADERS,
+                )
+                if asmt_r.status_code == 200:
+                    for asmt in asmt_r.json():
+                        await comp.delete(
+                            f"/v1/assessments/{asmt['id']}",
+                            headers=TEST_USER_HEADERS,
+                        )
+                # 2. Delete the system as its owner.
+                r = await reg.delete(
+                    f"/v1/systems/{system_id}",
+                    headers={"x-forwarded-preferred-username": owner},
                 )
                 if r.status_code not in (200, 204, 404):
                     print(
                         f"Warning: cleanup of system {system_id} returned {r.status_code}: {r.text}"
                     )
+        _created_systems.clear()
         _created_system_ids.clear()
 
     if _created_user_ids:
