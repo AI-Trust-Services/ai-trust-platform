@@ -24,7 +24,7 @@ function bandColor(band: string | null) {
 }
 
 function ResultTable({ resp }: { resp: ResolveResponse }) {
-  const rows: ResolvedLabel[] = [resp.risk, ...resp.roles];
+  const rows: ResolvedLabel[] = [resp.risk, ...(resp.roles ?? [])].filter((r): r is ResolvedLabel => r != null);
   return (
     <table className="w-full text-xs border-collapse">
       <thead>
