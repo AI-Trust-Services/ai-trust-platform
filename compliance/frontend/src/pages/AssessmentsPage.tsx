@@ -117,13 +117,14 @@ export default function AssessmentsPage() {
   const mayWrite = can("assessments:write");
   const noWriteTitle = "Requires permission: assessments:write";
 
-  // Mirrors backend _assert_may_delete: Owner until submitted, then the reviewing CO.
+  // Mirrors backend _assert_may_delete: Owner until submitted; submitted, approved
+  // or historicized → the reviewing CO only.
   function deleteBlockedReason(a: Assessment): string | null {
     const sys = systemsById[a.ai_system_id];
-    if (["submitted", "pending_review", "under_review"].includes(a.status)) {
+    if (["submitted", "pending_review", "under_review", "approved", "inactive"].includes(a.status)) {
       const isCo = can("assessments:approve") &&
         (!sys?.compliance_officer_username || sys.compliance_officer_username === username);
-      return isCo ? null : "Only the compliance officer can delete a submitted assessment";
+      return isCo ? null : "Only the compliance officer can delete a submitted or approved assessment";
     }
     return sys?.business_owners === username ? null : "Only the system owner can delete this assessment";
   }
@@ -309,11 +310,13 @@ export default function AssessmentsPage() {
                           title={mayWrite ? undefined : noWriteTitle}
                           onClick={() => act(api.submitAssessment, a.id, "Submitted")}>Submit</Button>
                       )}
-                      {!(["approved", "inactive"] as string[]).includes(a.status) && (
-                        <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive"
+                      <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive"
                           disabled={busy === a.id || !!deleteBlockedReason(a)} title={deleteBlockedReason(a) ?? undefined}
                           onClick={async () => {
-                            if (!confirm(`Delete "${a.title}"?`)) return;
+                            const issued = ["approved", "inactive"].includes(a.status);
+                            if (!confirm(issued
+                              ? `Delete the issued assessment "${a.title}"? Its approved classification, obligations, requirements and audit dossier are permanently removed.`
+                              : `Delete "${a.title}"?`)) return;
                             setBusy(a.id);
                             try {
                               await api.deleteAssessment(a.id);
@@ -325,7 +328,6 @@ export default function AssessmentsPage() {
                             catch (e) { showToast((e as Error).message, true); }
                             finally { setBusy(null); }
                           }}>Delete</Button>
-                      )}
                     </div>
                   </TableCell>
                 </TableRow>

@@ -1042,12 +1042,10 @@ function AssessmentsTab({
                                 View results
                               </Button>
                             )}
-                            {/* Only under-review and returned assessments get mutation
-                                actions. Approved rows must go through /historicize (never a
-                                raw delete), and inactive rows are terminal — neither exposes
-                                Delete/Submit. Under review → the reviewing CO deletes; returned
-                                (back with the Owner) → the Owner deletes. */}
-                            {(isUnderReview || isReturned) && (
+                            {/* Delete gating mirrors compliance _assert_may_delete:
+                                returned (back with the Owner) → the Owner; under review,
+                                approved or historicized → the reviewing CO only. */}
+                            {(isUnderReview || isReturned || isApproved || isInactive) && (
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                   <Button variant="ghost" size="icon" className="size-7">
@@ -1055,7 +1053,7 @@ function AssessmentsTab({
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem variant="destructive" disabled={isUnderReview ? !isAssignedCo : !isSystemOwner} onSelect={() => setDeleteTarget(a)}>
+                                  <DropdownMenuItem variant="destructive" disabled={isReturned ? !isSystemOwner : !isAssignedCo} onSelect={() => setDeleteTarget(a)}>
                                     <Trash2 className="size-3.5" /> Delete
                                   </DropdownMenuItem>
                                 </DropdownMenuContent>
@@ -1080,6 +1078,13 @@ function AssessmentsTab({
             <DialogTitle>Delete assessment?</DialogTitle>
             <DialogDescription>
               Are you sure you want to delete <strong>Assessment {deleteTarget ? seqIndex(deleteTarget) : ""}</strong>? This cannot be undone.
+              {deleteTarget && ["approved", "inactive"].includes(deleteTarget.status) && (
+                <span className="mt-2 block font-medium text-destructive">
+                  This is an issued assessment. Its approved classification, obligations,
+                  requirements and audit dossier are permanently removed
+                  {deleteTarget.status === "approved" ? ", and the system's risk classification is reset to pending" : ""}.
+                </span>
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

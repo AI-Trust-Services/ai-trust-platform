@@ -8,9 +8,8 @@ import { readRun } from "./src/run";
  * created. Mirrors tests/e2e_system/conftest.py::_cleanup:
  *   - systems (by name suffix). Only the system OWNER may delete a system, and only once it has
  *     no assessments. Every system this suite creates is owned by the ENGINEER, so: delete each
- *     system's draft assessments as the engineer, submitted ones as the COMPLIANCE OFFICER, then
- *     the system as the engineer. Approved/inactive assessments are undeletable, so such a system
- *     is an expected leftover (409) until a decommission state exists.
+ *     system's draft/returned assessments as the engineer, submitted/approved/historicized ones as
+ *     the COMPLIANCE OFFICER, then the system as the engineer.
  *   - users are deleted as `admin`.
  *
  * Both cleanup phases always run: errors from the systems phase are collected and the user phase
@@ -40,19 +39,15 @@ teardown("delete provisioned users and created systems", async ({ baseURL }) => 
         if (!s.name?.includes(run.suffix)) continue;
         const ar = await owner.get("/api/compliance/v1/assessments", { params: { ai_system_id: s.id } });
         const assessments: Array<{ id: string; status: string }> = ar.ok() ? await ar.json() : [];
-        // Approved/inactive cycles are undeletable → the system 409s by design.
-        const frozen = assessments.some((a) => ["approved", "inactive"].includes(a.status));
         for (const a of assessments) {
-          if (["approved", "inactive"].includes(a.status)) continue;
-          const submitted = ["submitted", "pending_review", "under_review"].includes(a.status);
-          const d = await (submitted && co ? co : owner).delete(`/api/compliance/v1/assessments/${a.id}`);
+          const coOnly = ["submitted", "pending_review", "under_review", "approved", "inactive"].includes(a.status);
+          const d = await (coOnly && co ? co : owner).delete(`/api/compliance/v1/assessments/${a.id}`);
           if (![200, 404].includes(d.status())) {
             errors.push(new Error(`delete assessment ${a.id}: ${d.status()} ${await d.text()}`));
           }
         }
         const del = await owner.delete(`/api/registry/v1/systems/${s.id}`);
-        const ok = [200, 202, 204, 404, ...(frozen ? [409] : [])];
-        if (!ok.includes(del.status())) {
+        if (![200, 202, 204, 404].includes(del.status())) {
           errors.push(new Error(`delete system ${s.id}: ${del.status()} ${await del.text()}`));
         }
       }
