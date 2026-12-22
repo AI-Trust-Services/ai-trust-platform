@@ -1,34 +1,36 @@
 ---
 name: review-pr
-description: Full review of a teammate's PR — the verifier (ticket fit, gates, conventions) plus /code-review (bugs), merged into one report. Usage: /review-pr <PR number>. Posts nothing to GitHub without asking.
+description: Code review of a teammate's PR — the verifier (is the ticket correctly fixed/implemented, and proven?) plus /code-review (bugs and conventions in the changed lines), merged into a recommendation with draft comments. Usage: /review-pr <PR number>. Doesn't touch your checkout; posts nothing to GitHub without asking.
 ---
 
-Review PR #$ARGUMENTS. (For your own branch, ask for the verifier directly, then run `/code-review`.)
+Review PR #$ARGUMENTS. Your checkout stays as it is — the verifier reads the PR in a temporary
+worktree and `/code-review` works from the PR number.
 
-## 1. Check out the PR
-- `gh pr view $ARGUMENTS --json headRefName,title,url` and `git branch --show-current`.
-- Already on the PR's `headRefName` → continue.
-- Otherwise run `git status --short`. Uncommitted changes → **stop and ask the user** (checking out
-  could disturb their work). Clean → `gh pr checkout $ARGUMENTS`.
-
-## 2. Run both reviews in parallel
+## 1. Run both reviews in parallel
+- `gh pr view $ARGUMENTS --json title,author,url,isDraft` for the header.
 - Launch the `verifier` agent with only: "Verify PR #$ARGUMENTS." — no summary or opinion of your own.
 - Meanwhile run `/code-review high $ARGUMENTS`.
 
-## 3. One combined report
+## 2. Combined report
 ```
-PR #<n> — <title>
-Verdict: <verifier PASS / FAIL / PARTIAL> · <N> confirmed bugs
+PR #<n> — <title> (by <author>)
+Recommendation: APPROVE | REQUEST CHANGES | COMMENT — <one-line reason>
 
-Requirements (verifier)      — criteria table: MET / NOT MET / UNVERIFIED
-Gates (verifier)             — lint, typecheck, unit, e2e, migrations
-Bugs (code review)           — most severe first, file:line
-Conventions & missing tests  (verifier)
-Not verified                 — SKIPPED gates, UNVERIFIED criteria, and why
+Correctness vs ticket (verifier) — verdict, requirements table, bug-fix proof or feature wiring
+CI                               — one line
+Bugs (code review)               — most severe first, file:line
+Could not verify                 — and why
 ```
-Drop duplicates (the same issue found by both) and keep the version with the stronger evidence.
+Recommendation: REQUEST CHANGES if a criterion is NOT MET, the root cause isn't fixed, a test
+doesn't catch the bug, CI fails, or code review found a confirmed bug. APPROVE only if the verifier
+says PASS and code review found nothing blocking. Otherwise COMMENT.
+When both found the same issue, list it once with the stronger evidence.
+
+## 3. Draft review comments
+Write them ready to post, each anchored to file:line where possible:
+- **Blocking** — must change before merge.
+- **Non-blocking** — suggestions, nits, questions.
 
 ## 4. Don't post anything
-Comments on the PR notify the author. Ask whether to post the findings (e.g. `/code-review --comment`)
-and wait for the answer. Leave the PR branch checked out and tell the user how to go back
-(`git switch -`).
+Comments notify the PR author. Ask whether to post the draft (as a review, or via
+`/code-review --comment`) and wait for the answer.

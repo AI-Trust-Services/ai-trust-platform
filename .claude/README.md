@@ -2,17 +2,16 @@
 
 | Path | What |
 |---|---|
-| `agents/verifier.md` | Independent verifier subagent — reads the ticket (or a PR's linked issue), traces acceptance criteria to evidence (MET / NOT MET / UNVERIFIED), runs lint, typecheck, unit + e2e tests of the touched services, and checks CLAUDE.md conventions. Read/run only, never edits or switches branches. |
-| `commands/review-pr.md` | `/review-pr <n>` — reviews a teammate's PR: checks it out, runs the `verifier` + `/code-review` in parallel, one combined report; posts nothing without asking |
+| `agents/verifier.md` | Independent verifier — checks that a PR (or branch) **correctly fixes the bug / implements the feature** in its ticket, with evidence: CI results, fail-before/pass-after tests, root cause, same bug elsewhere, end-to-end wiring. Read-only; works in a temporary worktree, never touches your checkout. |
+| `commands/review-pr.md` | `/review-pr <n>` — code review of a teammate's PR: verifier + `/code-review` in parallel → recommendation (approve / request changes / comment) + draft blocking / non-blocking comments. Posts nothing without asking. |
 | `commands/*.md` | Other slash commands (`/tdd`, `/prepr`, `/grill-me`, …) |
 
 ## Usage
 
+- **A teammate's PR:** `/review-pr <n>`. The verifier answers *"is the ticket correctly done, and is
+  that proven?"*; `/code-review` answers *"are the changed lines buggy, do they follow CLAUDE.md?"*.
+  (The verifier can't run `/code-review` itself — subagents have no slash commands and can't start
+  subagents — so the command combines them.)
 - **Your own branch, before pushing:** ask Claude to *"run the verifier on this branch against #<n>"*.
-  Run `make lint` first so it doesn't spend a round on formatting.
-- **A teammate's PR:** `/review-pr <n>` — the verifier covers ticket fit, gates and conventions,
-  `/code-review` covers bugs in the diff. (The verifier can't run `/code-review` itself: subagents have
-  no access to slash commands and can't start their own subagents, so the command combines them.)
-
-e2e suites need Postgres/ClickHouse reachable (`make up` + `make forward-ports`); otherwise the
-verifier reports them as SKIPPED, not PASS.
+  With no CI yet, it runs lint and the touched services' tests locally; e2e needs Postgres/ClickHouse
+  reachable (`make up` + `make forward-ports`), otherwise SKIPPED.
