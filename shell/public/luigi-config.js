@@ -7,6 +7,10 @@
 // unaffected — they arrive via popstate, never refreshRoute. Timing is safe: this
 // handler runs as soon as the message is dispatched, long before the new iframe has
 // loaded and read history.state.
+// Verified against Luigi core 2.31.0 (shell/public/index.html): Luigi posts
+// window.postMessage({msg:"refreshRoute"}, "*") on a same-node click, and Luigi's own
+// route-change listener filters it with the same `origin === window.origin` check.
+// Re-verify the payload when bumping the Luigi version.
 window.addEventListener("message", (e) => {
   if (e.origin !== window.origin || e.data?.msg !== "refreshRoute") return;
   if (history.state?.mfePath === undefined) return;

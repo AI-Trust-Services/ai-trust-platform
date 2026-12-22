@@ -53,9 +53,20 @@ async function expectSystemsList(page: Page, name: string, id: string) {
   const frame = registryFrame(page);
   await expect(frame.getByRole("heading", { name: "AI System Registry" })).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => new URL(registryFrameUrl(page) || "about:blank").hash).toBe("#/systems");
-  await page.waitForTimeout(500); // give a (regressed) restore navigation time to fire
-  expect(registryFrameUrl(page)).not.toContain(id);
+  // A regressed restore would navigate to the detail page shortly after the list rendered.
+  // Sample over a stability window and fail on the first bounce, instead of a single check
+  // after a fixed sleep that a slow restore could slip past.
+  await expectStaysOffDetail(page, id);
   await expect(frame.getByRole("heading", { name })).toHaveCount(0);
+}
+
+/** Assert the registry iframe never shows the detail route for `id` during `windowMs`. */
+async function expectStaysOffDetail(page: Page, id: string, windowMs = 2_000, stepMs = 100) {
+  const deadline = Date.now() + windowMs;
+  while (Date.now() < deadline) {
+    expect(registryFrameUrl(page), "registry bounced back to the detail page").not.toContain(id);
+    await page.waitForTimeout(stepMs);
+  }
 }
 
 test("re-clicking the registry side-nav node on a detail page lands on the systems list", async ({ page, request }) => {
