@@ -215,14 +215,50 @@ async def test_list_assessments_pagination(client: httpx.AsyncClient):
 
 
 async def test_list_assessments_limit_bounds(client: httpx.AsyncClient):
-    # The registry and overview frontends request limit=ASSESSMENTS_MAX_LIMIT
-    # (mirrored as ASSESSMENTS_FETCH_LIMIT) — the max must stay accepted.
+    # ASSESSMENTS_MAX_LIMIT is the largest accepted page size.
     r = await client.get(f"/v1/assessments?limit={ASSESSMENTS_MAX_LIMIT}")
     assert r.status_code == 200
     r = await client.get(f"/v1/assessments?limit={ASSESSMENTS_MAX_LIMIT + 1}")
     assert r.status_code == 422
     r = await client.get("/v1/assessments?limit=0")
     assert r.status_code == 422
+
+
+async def test_list_assessments_filters_by_multiple_systems(
+    client: httpx.AsyncClient,
+):
+    a = await create_system(name="A")
+    b = await create_system(name="B")
+    c = await create_system(name="C")
+    a1 = await create_assessment(client, a["id"])
+    b1 = await create_assessment(client, b["id"])
+    await create_assessment(client, c["id"])
+
+    r = await client.get(
+        f"/v1/assessments?ai_system_id={a['id']}&ai_system_id={b['id']}"
+    )
+    assert r.status_code == 200
+    assert sorted(x["id"] for x in r.json()) == sorted([a1["id"], b1["id"]])
+
+    # A single id keeps working as before.
+    r = await client.get(f"/v1/assessments?ai_system_id={a['id']}")
+    assert [x["id"] for x in r.json()] == [a1["id"]]
+
+
+async def test_list_assessments_system_filter_pages_without_gaps(
+    client: httpx.AsyncClient,
+):
+    # Paging through a filtered set with limit/offset returns every row once.
+    system = await create_system()
+    created = {(await create_assessment(client, system["id"]))["id"] for _ in range(5)}
+    seen: list[str] = []
+    for offset in range(0, 6, 2):
+        r = await client.get(
+            f"/v1/assessments?ai_system_id={system['id']}&limit=2&offset={offset}"
+        )
+        seen += [x["id"] for x in r.json()]
+    assert len(seen) == 5
+    assert set(seen) == created
 
 
 async def test_list_assessments_default_limit(client: httpx.AsyncClient):
