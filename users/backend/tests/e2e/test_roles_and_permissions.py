@@ -78,7 +78,7 @@ async def test_assign_role_replaces_existing_role(client: httpx.AsyncClient):
 
 
 async def test_assign_role_blocks_demoting_last_admin(client: httpx.AsyncClient):
-    """Last-admin guard: cannot reassign the only platform_administrator."""
+    """Last-admin guard: cannot reassign the only iam:manage holder."""
     user = _kc_user("uid-1", "alice")
     with (
         patch("app.routers.users.admin_client") as mock_ctx,
@@ -99,7 +99,7 @@ async def test_assign_role_blocks_demoting_last_admin(client: httpx.AsyncClient)
         r = await client.post("/v1/users/uid-1/roles/auditor")
 
     assert r.status_code == 409
-    assert "last platform administrator" in r.json()["detail"]
+    assert "last administrator" in r.json()["detail"]
 
 
 async def test_assign_role_allows_demoting_admin_when_others_exist(
@@ -126,6 +126,87 @@ async def test_assign_role_allows_demoting_admin_when_others_exist(
         kc.get.return_value = _make_kc_response(200, user)
 
         r = await client.post("/v1/users/uid-1/roles/auditor")
+
+    assert r.status_code == 200
+
+
+async def test_assign_role_guard_counts_custom_role_admins(
+    client: httpx.AsyncClient,
+):
+    """#387: the last-admin guard keys off iam:manage, not the role name — a
+    custom role holding iam:manage counts as a second administrator."""
+    user = _kc_user("uid-1", "alice")
+
+    async def _subjects(relation: str, obj: str) -> list[str]:
+        if relation == "can_manage_iam":
+            return ["role:platform_administrator#member", "role:it_admins#member"]
+        return []
+
+    async def _members(role_obj: str) -> list[str]:
+        return {
+            "role:platform_administrator": ["user:alice"],
+            "role:it_admins": ["user:bob"],
+        }.get(role_obj, [])
+
+    with (
+        patch("app.routers.users.admin_client") as mock_ctx,
+        patch(
+            "ai_trust_authorization.openfga_client.read_user_roles",
+            new=AsyncMock(return_value=["role:platform_administrator"]),
+        ),
+        patch(
+            "ai_trust_authorization.openfga_client.read_permission_subjects",
+            new=AsyncMock(side_effect=_subjects),
+        ),
+        patch(
+            "ai_trust_authorization.openfga_client.read_role_members",
+            new=AsyncMock(side_effect=_members),
+        ),
+    ):
+        kc = MagicMock()
+        mock_ctx.return_value.__enter__ = MagicMock(return_value=kc)
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        kc.get.return_value = _make_kc_response(200, user)
+
+        r = await client.post("/v1/users/uid-1/roles/auditor")
+
+    assert r.status_code == 200
+
+
+async def test_assign_role_guard_allows_moving_to_role_with_iam_manage(
+    client: httpx.AsyncClient,
+):
+    """Moving the only admin to another role that also grants iam:manage keeps
+    IAM access, so it is not a lockout."""
+    user = _kc_user("uid-1", "alice")
+
+    async def _subjects(relation: str, obj: str) -> list[str]:
+        if relation == "can_manage_iam":
+            return ["role:platform_administrator#member", "role:it_admins#member"]
+        return []
+
+    with (
+        patch("app.routers.users.admin_client") as mock_ctx,
+        patch("app.routers.users._is_valid_role", new=AsyncMock(return_value=True)),
+        patch(
+            "ai_trust_authorization.openfga_client.read_user_roles",
+            new=AsyncMock(return_value=["role:platform_administrator"]),
+        ),
+        patch(
+            "ai_trust_authorization.openfga_client.read_permission_subjects",
+            new=AsyncMock(side_effect=_subjects),
+        ),
+        patch(
+            "ai_trust_authorization.openfga_client.read_role_members",
+            new=AsyncMock(return_value=["user:alice"]),
+        ),
+    ):
+        kc = MagicMock()
+        mock_ctx.return_value.__enter__ = MagicMock(return_value=kc)
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        kc.get.return_value = _make_kc_response(200, user)
+
+        r = await client.post("/v1/users/uid-1/roles/it_admins")
 
     assert r.status_code == 200
 
@@ -173,6 +254,31 @@ async def test_remove_role_deletes_openfga_tuple(client: httpx.AsyncClient):
 
     assert r.status_code == 200
     del_tuple.assert_awaited_once_with("user:alice", "member", "role:auditor")
+
+
+async def test_remove_role_blocks_removing_last_admin(client: httpx.AsyncClient):
+    """Removing the role that grants the only iam:manage holder their access is
+    the same lockout as reassigning it — 409, nothing deleted."""
+    user = _kc_user("uid-1", "alice")
+    with (
+        patch("app.routers.users.admin_client") as mock_ctx,
+        patch(
+            "ai_trust_authorization.openfga_client.read_role_members",
+            new=AsyncMock(return_value=["user:alice"]),
+        ),
+        patch(
+            "ai_trust_authorization.openfga_client.delete_tuple", new=AsyncMock()
+        ) as del_tuple,
+    ):
+        kc = MagicMock()
+        mock_ctx.return_value.__enter__ = MagicMock(return_value=kc)
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        kc.get.return_value = _make_kc_response(200, user)
+
+        r = await client.delete("/v1/users/uid-1/roles/platform_administrator")
+
+    assert r.status_code == 409
+    del_tuple.assert_not_awaited()
 
 
 async def test_remove_role_rejects_unknown_role(client: httpx.AsyncClient):
