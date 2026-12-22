@@ -4,6 +4,27 @@
 
 **License:** [Apache License 2.0](https://github.com/seaweedfs/seaweedfs/blob/master/LICENSE)
 
+## Why object storage
+
+Postgres and K8s PVCs cannot replace a dedicated S3-compatible store for this platform:
+
+- **Presigned URLs** — browsers download files directly from storage without touching FastAPI; app servers don't carry file-transfer load.
+- **Stateless app tier** — all backend replicas share the same buckets; no pod holds exclusive volume ownership; rolling updates are non-blocking.
+- **ClickHouse cold-tier S3 disk** — ClickHouse's MergeTree tiered storage uses an S3 HTTP endpoint internally; this cannot be redirected to Postgres or a filesystem.
+- **Multi-tenant bucket isolation** — per-tenant buckets (`tenant-<org>`) enforce data isolation at the storage layer, independent of application code.
+
+Full analysis: [issue #510](https://github.com/AI-Trust-Services/ai-trust-platform/issues/510).
+
+## Why SeaweedFS
+
+MinIO CE was replaced because it reached end-of-life and carries an AGPL-3.0 licence — a legal risk for a SaaS platform. SeaweedFS was chosen as the standalone replacement:
+
+- Apache 2.0, actively maintained, 10-year production history.
+- S3-compatible (all 7 operations the platform uses verified in source), PVC-based (no raw block disks required).
+- **Future path:** when the platform moves to IronCore infrastructure, SeaweedFS is replaced by Rook-Ceph via `ObjectBucketClaim` CRDs — zero application code change, only Helm values and endpoint env vars.
+
+Full alternatives comparison: [issue #510](https://github.com/AI-Trust-Services/ai-trust-platform/issues/510).
+
 ## Mirror
 
 `Dockerfile` mirrors the upstream image to our own GHCR registry, pinned to a specific tag. This insulates deployments from upstream registry availability issues.
