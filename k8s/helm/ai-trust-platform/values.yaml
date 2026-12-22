@@ -154,7 +154,7 @@ indexing:
   embedModel: intfloat/multilingual-e5-small # 384-dim; see libs/persistence …/models/document.py EMBEDDING_DIM
   embedding:
     port: 8012
-    storageSize: 10Gi # embedding model + Docling models cached on the HF-cache PVC
+    storageSize: 5Gi # embedding model + Docling models cached on the HF-cache PVC
     serviceType: ClusterIP
 
 # Cognee eval — graph-based grounded Q&A over the EU AI Act.
