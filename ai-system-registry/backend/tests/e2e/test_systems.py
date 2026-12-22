@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import ai_trust_authorization.openfga_client as _fga_module
 import httpx
+from ai_trust_persistence import SessionLocal
+from ai_trust_persistence.models.ai_system import AISystem
+from sqlalchemy import update
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -174,6 +177,93 @@ async def test_list_systems_pagination(client: httpx.AsyncClient):
     r = await client.get("/v1/systems?limit=2&offset=0", headers=_HEADERS)
     assert r.status_code == 200
     assert len(r.json()) == 2
+    # Total matches (before limit/offset) travel in a header so the UI can page.
+    assert r.headers["x-total-count"] == "3"
+    r = await client.get("/v1/systems?limit=2&offset=2", headers=_HEADERS)
+    assert len(r.json()) == 1
+    assert r.headers["x-total-count"] == "3"
+
+
+async def _set_system(system_id: str, **values) -> None:
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AISystem).where(AISystem.id == system_id).values(**values)
+        )
+        await session.commit()
+
+
+async def _list_names(client: httpx.AsyncClient, query: str) -> list[str]:
+    r = await client.get(f"/v1/systems?{query}", headers=_HEADERS)
+    assert r.status_code == 200
+    return sorted(s["name"] for s in r.json())
+
+
+async def test_list_systems_search_matches_name_and_owner(client: httpx.AsyncClient):
+    await _create_system(client, {"name": "Chatbot Alpha"})
+    r = await client.post(
+        "/v1/intake",
+        json={"name": "Scoring Engine", "assignee_username": "mmueller"},
+        headers={"x-forwarded-preferred-username": "mmueller"},
+    )
+    assert r.status_code == 201
+
+    assert await _list_names(client, "search=chatbot") == ["Chatbot Alpha"]
+    assert await _list_names(client, "search=MMUEL") == ["Scoring Engine"]
+    # LIKE wildcards are matched literally, not as patterns.
+    assert await _list_names(client, "search=%25") == []
+
+
+async def test_list_systems_filters_by_tier_role_and_owner(
+    client: httpx.AsyncClient,
+):
+    high = (await _create_system(client, {"name": "High"}))["system"]["id"]
+    draft = (await _create_system(client, {"name": "Draft"}))["system"]["id"]
+    r = await client.post(
+        "/v1/intake",
+        json={"name": "Other Owner", "assignee_username": "other-user"},
+        headers={"x-forwarded-preferred-username": "other-user"},
+    )
+    other = r.json()["system"]["id"]
+    await _set_system(
+        high, workflow_status="approved", tier="high", org_role="deployer"
+    )
+    await _set_system(draft, tier="high", org_role="deployer")
+    await _set_system(
+        other, workflow_status="approved", tier="minimal_no", org_role="provider"
+    )
+
+    # Risk filter only matches approved systems (unapproved show as "Pending").
+    assert await _list_names(client, "tier=high") == ["High"]
+    assert await _list_names(client, "tier=high&tier=minimal_no") == [
+        "High",
+        "Other Owner",
+    ]
+    # Role filter uses the effective role: not approved => "pending".
+    assert await _list_names(client, "org_role=deployer") == ["High"]
+    assert await _list_names(client, "org_role=pending") == ["Draft"]
+    assert await _list_names(client, "org_role=pending&org_role=provider") == [
+        "Draft",
+        "Other Owner",
+    ]
+    assert await _list_names(client, f"owner={_ASSIGNEE}") == ["Draft", "High"]
+    # Filters AND together; the count reflects the filtered set.
+    r = await client.get(f"/v1/systems?owner={_ASSIGNEE}&tier=high", headers=_HEADERS)
+    assert [s["name"] for s in r.json()] == ["High"]
+    assert r.headers["x-total-count"] == "1"
+
+
+async def test_list_system_owners_returns_distinct_owners(client: httpx.AsyncClient):
+    await _create_system(client, {"name": "A"})
+    await _create_system(client, {"name": "B"})
+    r = await client.post(
+        "/v1/intake",
+        json={"name": "C", "assignee_username": "other-user"},
+        headers={"x-forwarded-preferred-username": "other-user"},
+    )
+    assert r.status_code == 201
+    r = await client.get("/v1/systems/owners", headers=_HEADERS)
+    assert r.status_code == 200
+    assert r.json() == sorted([_ASSIGNEE, "other-user"])
 
 
 # ---------------------------------------------------------------------------

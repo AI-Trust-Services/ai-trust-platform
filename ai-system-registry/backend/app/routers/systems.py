@@ -36,8 +36,17 @@ from app.schemas import (
     SystemModelResponse,
 )
 from app.workflow_utils import section_owner
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from sqlalchemy import cast, delete, or_, select
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from sqlalchemy import and_, cast, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -139,6 +148,33 @@ async def _assert_can_edit_section(
         )
 
 
+def _escape_like(value: str) -> str:
+    """Escape LIKE wildcards so a search for "50%" matches literally."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+async def _visibility_filter(request: Request) -> list:
+    """Row-visibility conditions for the caller.
+
+    CO (systems:approve) and read-only roles (no systems:write) see everything.
+    Business Owners and AI Engineers (write but not approve) see only systems
+    where they are the owner or an explicit contributor.
+    """
+    current_user = get_current_user(request)
+    is_co, has_write = await asyncio.gather(
+        check_permission(current_user, SYSTEMS_APPROVE),
+        check_permission(current_user, SYSTEMS_WRITE),
+    )
+    if not (has_write and not is_co):
+        return []
+    return [
+        or_(
+            AISystem.business_owners == current_user,
+            AISystem.contributors.contains(cast([current_user], JSONB)),
+        )
+    ]
+
+
 @router.get(
     "/systems",
     response_model=list[AISystemResponse],
@@ -146,22 +182,75 @@ async def _assert_can_edit_section(
 )
 async def list_systems(
     request: Request,
+    response: Response,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    search: str | None = Query(
+        default=None,
+        description="Case-insensitive substring match on system name or owner username.",
+    ),
+    tier: list[str] | None = Query(
+        default=None,
+        description="Risk filter (repeatable, OR). Matches only approved systems with one of these tiers.",
+    ),
+    org_role: list[str] | None = Query(
+        default=None,
+        description=(
+            "Organisation-role filter (repeatable, OR) on the *effective* role: "
+            "a system that is not approved yet counts as 'pending'."
+        ),
+    ),
+    owner: list[str] | None = Query(
+        default=None,
+        description="Owner filter (repeatable, OR) on business_owners.",
+    ),
 ) -> list[AISystemResponse]:
-    current_user = get_current_user(request)
-    # CO (systems:approve) and read-only roles (no systems:write) see everything.
-    # Business Owners and AI Engineers (write but not approve) see only systems
-    # where they are the owner or an explicit contributor.
-    is_co, has_write = await asyncio.gather(
-        check_permission(current_user, SYSTEMS_APPROVE),
-        check_permission(current_user, SYSTEMS_WRITE),
-    )
-    scope_to_contributor = has_write and not is_co
+    """Paginated, server-side filtered system list.
+
+    The total number of matching rows (before limit/offset) is returned in the
+    ``X-Total-Count`` header so the UI can render page counts without changing
+    the list response shape.
+    """
+    conds = await _visibility_filter(request)
+    if search and search.strip():
+        pattern = f"%{_escape_like(search.strip())}%"
+        conds.append(
+            or_(
+                AISystem.name.ilike(pattern, escape="\\"),
+                AISystem.business_owners.ilike(pattern, escape="\\"),
+            )
+        )
+    if tier:
+        conds.append(AISystem.workflow_status == "approved")
+        conds.append(AISystem.tier.in_(tier))
+    if org_role:
+        # Mirrors the table's display rule: until approval the role shows "pending".
+        role_conds = []
+        if "pending" in org_role:
+            role_conds.append(AISystem.workflow_status != "approved")
+            role_conds.append(AISystem.org_role == "pending")
+            role_conds.append(AISystem.org_role.is_(None))
+        concrete = [r for r in org_role if r != "pending"]
+        if concrete:
+            role_conds.append(
+                and_(
+                    AISystem.workflow_status == "approved",
+                    AISystem.org_role.in_(concrete),
+                )
+            )
+        conds.append(or_(*role_conds))
+    if owner:
+        conds.append(AISystem.business_owners.in_(owner))
 
     async with SessionLocal() as session:
+        total = (
+            await session.execute(
+                select(func.count()).select_from(AISystem).where(*conds)
+            )
+        ).scalar_one()
         q = (
             select(AISystem)
+            .where(*conds)
             # id is a secondary sort key so offset pagination is stable: a batch
             # import inserts many rows in one transaction sharing the same
             # created_at (func.now()), and without a tiebreaker Postgres may order
@@ -171,15 +260,32 @@ async def list_systems(
             .limit(limit)
             .offset(offset)
         )
-        if scope_to_contributor:
-            q = q.where(
-                or_(
-                    AISystem.business_owners == current_user,
-                    AISystem.contributors.contains(cast([current_user], JSONB)),
-                )
-            )
         result = await session.execute(q)
+        response.headers["X-Total-Count"] = str(total)
         return [AISystemResponse.model_validate(r) for r in result.scalars().all()]
+
+
+@router.get(
+    "/systems/owners",
+    response_model=list[str],
+    dependencies=[Depends(require_permission(SYSTEMS_READ))],
+)
+async def list_system_owners(request: Request) -> list[str]:
+    """Distinct owner usernames across every system the caller can see.
+
+    Feeds the Systems-table Owner filter, which can no longer derive its options
+    from the (now paginated) rows. Declared before ``/systems/{system_id}`` so
+    "owners" is not captured as a system id.
+    """
+    conds = await _visibility_filter(request)
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(AISystem.business_owners)
+            .where(AISystem.business_owners.is_not(None), *conds)
+            .distinct()
+            .order_by(AISystem.business_owners)
+        )
+        return [r for r in result.scalars().all() if r]
 
 
 @router.get(
