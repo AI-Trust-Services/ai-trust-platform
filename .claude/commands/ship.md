@@ -11,7 +11,9 @@ which ones are truly independent. Present the plan and **stop until the user app
 If requirements are unclear, ask (or suggest `/grill-me`) instead of guessing.
 
 ## 2. Implement
-Follow the `/tdd` workflow: one behavior at a time, test first.
+Follow the `/tdd` workflow: one behavior at a time, test first. Turn each acceptance criterion
+from the ticket into at least one test where the component has a test runner — that is what lets
+the verifier mark the criterion MET rather than UNVERIFIED.
 - Default: implement sequentially in this session — most changes here are coupled
   (migration → model → router → client.ts → UI).
 - Only for tasks with **no shared files or interfaces** (e.g. the same change in several
@@ -19,9 +21,10 @@ Follow the `/tdd` workflow: one behavior at a time, test first.
 
 ## 3. Verify (independent)
 First run `make lint` from the repo root (ruff format + check) and fix anything it reports.
-Then launch the `verifier` agent. Give it only the scope (branch / components touched) — **not** your
-summary or your belief that it works. If the verdict is FAIL, fix the cause and re-run the verifier.
-Do not continue past a FAIL. Report SKIPPED gates honestly.
+Then launch the `verifier` agent. Give it the scope (branch / components touched) **and the issue
+number or URL** (the spec it checks against) — **not** your summary or your belief that it works.
+If the verdict is FAIL (a failing gate or a NOT MET criterion), fix the cause and re-run the verifier.
+Do not continue past a FAIL. Report SKIPPED gates and UNVERIFIED criteria honestly.
 
 ## 4. Review
 Run `/code-review high` on the diff, fix confirmed findings, then `/prepr`.
