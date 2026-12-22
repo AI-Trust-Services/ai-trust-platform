@@ -9,8 +9,9 @@ Both paths use the exact same host ports (see the "Service URLs" table in
 `CLAUDE.md`). **Exception:** the SeaweedFS S3 gateway is
 mapped to host port **19000** (kind NodePort 30900, via a separate `seaweedfs-s3-nodeport` Service
 because the operator exposes no nodePort field) — port 9000 is commonly held by
-corporate VPN/proxy agents (e.g. Zscaler) on managed laptops. There is no SeaweedFS console;
-reach the S3 API from the host at `http://localhost:19000`.
+corporate VPN/proxy agents (e.g. Zscaler) on managed laptops. The S3 gateway has no console;
+reach it from the host at `http://localhost:19000`. On Gardener, the master (9333) and filer (8888)
+expose web UIs via `kubectl port-forward` — see [infra/seaweedfs/README.md](../infra/seaweedfs/README.md).
 
 ## Prerequisites
 

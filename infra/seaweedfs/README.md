@@ -48,6 +48,22 @@ The platform runs SeaweedFS via the [seaweedfs-operator](https://github.com/seaw
 | `seaweedfs-s3` | 8333 | S3-compatible gateway (used by all application backends) |
 | volume server | — | Actual data storage (PVC `mount0-seaweedfs-volume-0`) |
 
+## Accessing the UI on Gardener
+
+The master and filer ship built-in web UIs. On Gardener all SeaweedFS ports are ClusterIP-only — port-forward to reach them:
+
+```bash
+# Master — cluster/volume status
+kubectl port-forward svc/seaweedfs-master 9333:9333 -n <namespace>
+# open http://localhost:9333
+
+# Filer — browse /buckets and stored files
+kubectl port-forward svc/seaweedfs-filer 8888:8888 -n <namespace>
+# open http://localhost:8888
+```
+
+Both can run simultaneously (open two terminals). The filer's `/buckets` view is the most useful for verifying that files are stored correctly.
+
 ## Scaling
 
 See [k8s/README.md — Scaling → Storage infrastructure → SeaweedFS](../../k8s/README.md) for replica and volume sizing guidance.
