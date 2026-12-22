@@ -82,8 +82,13 @@ clickhouse:
 # Postgres (db `seaweedfs_filer`) via the `seaweedfs-filer-config` Secret; the shared S3
 # root identity is the `seaweedfs-s3-config` Secret - both created by bootstrap.sh.
 # Single replica everywhere, no SeaweedFS-level replication (parity with the old single-PVC MinIO).
+#
+# Image: `{{ .Values.image.repository }}/seaweedfs:{{ .Values.image.tag }}` (see templates/seaweedfs.yaml
+# and templates/jobs.yaml) - the SAME repository/tag variables every other platform image uses, so the
+# mirrored image built from infra/seaweedfs/Dockerfile is versioned identically to the rest of the
+# platform and upgraded by the same IMAGE_TAG (see root CLAUDE.md "Deploy to Gardener"). There is no
+# separate seaweedfs version/tag variable and no ":latest" default to fall back to.
 seaweedfs:
-  image: ghcr.io/ai-trust-services/ai-trust-platform/seaweedfs:latest
   master:
     replicas: 1
     # Null = let the operator/seaweedfs binary default apply (30720MB/30GB per volume,

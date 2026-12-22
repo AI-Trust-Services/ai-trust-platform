@@ -81,7 +81,7 @@ spec:
         # bucket self-provisions via each backend's ensure_bucket(). Uses `weed shell` from
         # the mirrored SeaweedFS image - idempotent: lists first, creates only if absent.
         - name: seaweedfs-bucket-init
-          image: {{ .Values.seaweedfs.image }}
+          image: {{ .Values.image.repository }}/seaweedfs:{{ .Values.image.tag }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command:
             - /bin/sh

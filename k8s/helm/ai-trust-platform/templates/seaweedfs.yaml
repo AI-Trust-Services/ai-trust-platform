@@ -14,7 +14,7 @@ kind: Seaweed
 metadata:
   name: seaweedfs
 spec:
-  image: {{ .Values.seaweedfs.image }}
+  image: {{ .Values.image.repository }}/seaweedfs:{{ .Values.image.tag }}
   imagePullPolicy: {{ .Values.image.pullPolicy }}
   {{- if .Values.imagePullSecrets }}
   imagePullSecrets:

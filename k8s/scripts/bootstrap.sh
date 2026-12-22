@@ -170,7 +170,6 @@ flux_values_args=(
   --from-literal=INGRESS_KEYCLOAK_HOST="${INGRESS_KEYCLOAK_HOST}"
   --from-literal=INGRESS_SEAWEEDFS_HOST="${INGRESS_SEAWEEDFS_HOST}"
   --from-literal=IMAGE_TAG="${IMAGE_TAG:-latest}"
-  --from-literal=SEAWEEDFS_IMAGE="ghcr.io/${GHCR_OWNER}/ai-trust-platform/seaweedfs:${IMAGE_TAG:-latest}"
 )
 # COGNEE_GRAPH_IMAGE (digest-pinned ref from the mirror-cognee-graph CI action) is
 # only added when set — the matching valuesFrom entry in k8s/ocm/manifests.yaml is

@@ -24,7 +24,8 @@ clickhouse:
   nodePort: 30123
 
 seaweedfs:
-  image: ai-trust/seaweedfs:local
+  # No image override here: the global image.repository/image.tag defaults (ai-trust/local)
+  # already produce ai-trust/seaweedfs:local, matching build-and-load-images.sh's local tag.
   s3:
     nodePort: 30900
 

@@ -79,10 +79,9 @@ spec:
         name: ai-trust-flux-values-${NAMESPACE}
         valuesKey: IMAGE_TAG
         targetPath: image.tag
-      - kind: Secret
-        name: ai-trust-flux-values-${NAMESPACE}
-        valuesKey: SEAWEEDFS_IMAGE
-        targetPath: seaweedfs.image
+        # Same tag every other component's image uses (image.repository/image.tag) - the
+        # chart's seaweedfs.image template resolves from these two, so there is no separate
+        # SEAWEEDFS_IMAGE/seaweedfs.image override: one variable controls every image's version.
       - kind: Secret
         name: ai-trust-flux-values-${NAMESPACE}
         valuesKey: COGNEE_GRAPH_IMAGE
