@@ -60,6 +60,7 @@ spec:
           requests:
             storage: {{ .Values.indexing.embedding.storageSize }}
 ---
+{{- include "ai-trust.assertNoNodePortInCloud" (dict "ctx" $ "name" "indexing.embedding.serviceType" "serviceType" .Values.indexing.embedding.serviceType) }}
 apiVersion: v1
 kind: Service
 metadata:

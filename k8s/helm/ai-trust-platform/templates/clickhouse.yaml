@@ -90,6 +90,7 @@ spec:
           requests:
             storage: {{ .Values.clickhouse.storageSize }}
 ---
+{{- include "ai-trust.assertNoNodePortInCloud" (dict "ctx" $ "name" "clickhouse.serviceType" "serviceType" .Values.clickhouse.serviceType) }}
 apiVersion: v1
 kind: Service
 metadata:
