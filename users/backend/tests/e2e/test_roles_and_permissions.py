@@ -267,6 +267,10 @@ async def test_remove_role_blocks_removing_last_admin(client: httpx.AsyncClient)
             new=AsyncMock(return_value=["user:alice"]),
         ),
         patch(
+            "ai_trust_authorization.openfga_client.read_user_roles",
+            new=AsyncMock(return_value=["role:platform_administrator"]),
+        ),
+        patch(
             "ai_trust_authorization.openfga_client.delete_tuple", new=AsyncMock()
         ) as del_tuple,
     ):
@@ -279,6 +283,37 @@ async def test_remove_role_blocks_removing_last_admin(client: httpx.AsyncClient)
 
     assert r.status_code == 409
     del_tuple.assert_not_awaited()
+
+
+async def test_remove_role_allows_removing_unheld_iam_role_from_last_admin(
+    client: httpx.AsyncClient,
+):
+    """The sole iam:manage holder keeps access when a role they don't hold is
+    removed — no lockout, so no 409 even if that role grants iam:manage."""
+    user = _kc_user("uid-1", "alice")
+    with (
+        patch("app.routers.users.admin_client") as mock_ctx,
+        patch(
+            "ai_trust_authorization.openfga_client.read_role_members",
+            new=AsyncMock(return_value=["user:alice"]),
+        ),
+        patch(
+            "ai_trust_authorization.openfga_client.read_user_roles",
+            new=AsyncMock(return_value=["role:auditor"]),
+        ),
+        patch(
+            "ai_trust_authorization.openfga_client.delete_tuple", new=AsyncMock()
+        ) as del_tuple,
+    ):
+        kc = MagicMock()
+        mock_ctx.return_value.__enter__ = MagicMock(return_value=kc)
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        kc.get.return_value = _make_kc_response(200, user)
+
+        r = await client.delete("/v1/users/uid-1/roles/platform_administrator")
+
+    assert r.status_code == 200
+    del_tuple.assert_awaited_once()
 
 
 async def test_remove_role_rejects_unknown_role(client: httpx.AsyncClient):

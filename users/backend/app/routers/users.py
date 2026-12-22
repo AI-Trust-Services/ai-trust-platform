@@ -214,6 +214,11 @@ async def users_by_role(
     role: str = Query(...),
     _: str = Depends(require_permission("systems:read")),
 ):
+    """Members of one role by name — display/seeding/tooling only.
+
+    No platform code calls this any more (#387): to answer "who may do X" use
+    `/by-permission`, and for name resolution or pickers use `/directory`.
+    """
     members = await openfga_client.read_role_members(f"role:{role}")
     usernames = [m.removeprefix("user:") for m in members]
     if not usernames:
@@ -469,7 +474,11 @@ async def remove_role(
     if not username:
         raise HTTPException(500, "Keycloak returned a user without a username.")
 
-    await _assert_not_last_iam_manager(username, None, removed_role=role_name)
+    # Removing a role the user doesn't hold changes nothing, so it can't lock
+    # anyone out — only guard a real removal.
+    existing_fga_roles = await openfga_client.read_user_roles(f"user:{username}")
+    if _role_object(role_name) in existing_fga_roles:
+        await _assert_not_last_iam_manager(username, None, removed_role=role_name)
 
     await openfga_client.delete_tuple(
         f"user:{username}", "member", _role_object(role_name)

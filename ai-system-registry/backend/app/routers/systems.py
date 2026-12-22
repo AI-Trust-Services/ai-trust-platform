@@ -56,6 +56,13 @@ logger = get_logger(__name__)
 _USERS_BACKEND_URL = os.getenv("USERS_BACKEND_URL", "").rstrip("/")
 
 
+# Shared by the single-system (`_assert_valid_contributors`) and batch-import paths.
+INELIGIBLE_CONTRIBUTOR_MSG = (
+    "Users who approve risk classifications (compliance officers) cannot "
+    "be added as contributors"
+)
+
+
 async def _blocked_contributor_usernames() -> set[str]:
     """Usernames ineligible as contributors — everyone who holds `systems:approve`
     (separation of duties: approvers issue the classification, they don't
@@ -92,8 +99,7 @@ async def _assert_valid_contributors(usernames: list[str]) -> None:
     if ineligible:
         raise HTTPException(
             422,
-            "Users who approve risk classifications (compliance officers) cannot "
-            f"be added as contributors: {ineligible}",
+            f"{INELIGIBLE_CONTRIBUTOR_MSG}: {ineligible}",
         )
 
 

@@ -15,6 +15,7 @@ from ai_trust_persistence.models.system_workflow_step import SystemWorkflowStep
 from app import email_sender
 from app.ids import new_id
 from app.routers.systems import (
+    INELIGIBLE_CONTRIBUTOR_MSG,
     _assert_valid_contributors,
     _blocked_contributor_usernames,
 )
@@ -255,7 +256,7 @@ if BATCH_IMPORT_ENABLED:
                     ImportFailure(
                         index=i,
                         name=rec.name,
-                        error=f"Users who approve risk classifications cannot be added as contributors: {ineligible}",
+                        error=f"{INELIGIBLE_CONTRIBUTOR_MSG}: {ineligible}",
                     )
                 )
                 continue
