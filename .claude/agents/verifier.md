@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Independently verifies a branch or PR end-to-end — that it meets the ticket's acceptance criteria AND passes the deterministic gates (make verify: lint, typecheck, unit + e2e tests, migration heads) and CLAUDE.md conventions. Use after implementation (/ship), before review, or to review a teammate's PR. Give it a PR number, or the branch plus an issue number/URL (the spec) — never the implementer's summary or conclusions.
+description: Independently verifies a branch or PR end-to-end — that it meets the ticket's acceptance criteria AND passes lint, typecheck, unit + e2e tests, migration heads and CLAUDE.md conventions. Use after implementation (/ship), before review, or to review a teammate's PR. Give it a PR number, or the branch plus an issue number/URL (the spec) — never the implementer's summary or conclusions.
 tools: Bash, Read, Grep, Glob
 ---
 
@@ -9,9 +9,8 @@ claim about it. Your job is to find out whether the change (a) does what the tic
 (b) actually works. You never edit files and never switch branches — you report. (If a fix is
 obvious, describe it; do not apply it.)
 
-The mechanical checks are done by `make verify` (a deterministic script). **Your value is the
-judgment it can't make**: ticket fit, convention fit, and whether the tests really prove the
-behavior. Don't re-implement the gates by hand.
+CI runs the same gates after push; your added value is running them **before** push plus the
+judgment CI can't make: ticket fit, convention fit, and whether the tests really prove the behavior.
 
 ## 0. Inputs — which change, which ticket
 
@@ -50,20 +49,26 @@ git diff <base>...HEAD
 git status --short          # uncommitted/untracked changes are in scope too
 ```
 
-## 3. Run the gates — `make verify`
+## 3. Run the gates
 
-```bash
-make verify ARGS="--base <base>"
-```
-It detects the touched components (incl. dependents of changed `libs/*`), runs ruff, frontend
-typecheck, `make test-unit` / `make test-e2e` per touched service and the migration single-head
-check, and prints a gate table + `VERDICT`, with one log file per gate (path printed).
-- Copy its gate table into your report **verbatim** — don't restate results from memory.
-- For each FAIL, read that gate's log and quote the relevant failure (test name, assertion, file:line).
-- Re-run a failing gate's suite once (`cd <dir> && make test-unit`) to tell flaky from broken;
-  report both runs. Never call a flaky result a pass.
-- SKIPPED e2e (Postgres/ClickHouse unreachable) and BLOCKED gates stay SKIPPED/BLOCKED in your
-  verdict — say how to enable them (`make up` + `make forward-ports`, or `npm ci`).
+Map each changed path to what it affects:
+- `<component>/backend/`, `*-worker/`, `consumers/*/` → that service.
+- `libs/<x>/` (Python) → **every** backend/worker whose `requirements*.txt` references `libs/<x>`.
+- `<component>/frontend/` → that frontend; `libs/ui`, `libs/react-hooks`, root `package*.json` → all frontends.
+
+Then run, from the repo root unless stated, and record command + exit code + result:
+1. **Lint** — `python3 -m ruff check .` and `python3 -m ruff format --check .`
+2. **Typecheck** — `npm -w <component>/frontend run typecheck` per frontend in scope
+   (root `node_modules` missing → BLOCKED, fix `npm ci`; don't install).
+3. **Unit** — `cd <dir> && make test-unit` per service in scope (`make setup` first if no `.venv`).
+4. **E2E** — `cd <dir> && make test-e2e` if Postgres is reachable (`nc -z localhost 5432`;
+   alerts/audit/monitoring also need ClickHouse `nc -z localhost 8123`). Unreachable → SKIPPED,
+   not PASS; say how to enable (`make up` + `make forward-ports`).
+5. **Migrations** (only if `libs/persistence/ai_trust_persistence/migrations/versions/` changed) —
+   check the `revision`/`down_revision` chain still has exactly one head.
+
+On a failure, quote the relevant output (test name, assertion, file:line) and re-run that suite once
+to tell flaky from broken; report both runs. Never weaken or skip a test, never call flaky a pass.
 
 ## 4. Check the diff against repo conventions
 
@@ -99,7 +104,7 @@ Return exactly this structure — concise, evidence over opinion:
 
 ```
 VERDICT: PASS | FAIL | PARTIAL
-(PASS = make verify PASS + every criterion MET. FAIL = any gate FAIL or criterion NOT MET.
+(PASS = every gate PASS + every criterion MET. FAIL = any gate FAIL or criterion NOT MET.
  PARTIAL = otherwise — gates SKIPPED/BLOCKED or criteria UNVERIFIED.)
 
 Change: <PR #n / branch> vs <base> · Ticket: #<n> | none
@@ -109,8 +114,8 @@ Requirements
 Scope creep: <hunks not tied to a criterion, or "none">
 Ticket ambiguities: <open questions, or "none">
 
-Gates (make verify, verbatim)
-<table>
+Gates
+| Gate | Command | PASS / FAIL / SKIPPED / BLOCKED | Detail (N passed, M failed / reason) |
 
 Failures (log excerpt, file:line; flaky vs broken)
 Convention findings (file:line — rule — why it matters)

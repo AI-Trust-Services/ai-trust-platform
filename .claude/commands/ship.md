@@ -21,8 +21,7 @@ the verifier mark the criterion MET rather than UNVERIFIED.
 
 ## 3. Verify (independent)
 First run `make lint` from the repo root (ruff format + check) and fix anything it reports.
-Optionally run `make verify` yourself for a fast gate check while fixing.
-Then launch the `verifier` agent (it runs `make verify` itself). Give it the branch **and the issue
+Then launch the `verifier` agent. Give it the branch **and the issue
 number or URL** (the spec it checks against) — **not** your summary or your belief that it works.
 If the verdict is FAIL (a failing gate or a NOT MET criterion), fix the cause and re-run the verifier.
 Do not continue past a FAIL. Report SKIPPED gates and UNVERIFIED criteria honestly.
