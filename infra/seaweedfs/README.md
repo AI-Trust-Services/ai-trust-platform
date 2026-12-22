@@ -48,6 +48,36 @@ The platform runs SeaweedFS via the [seaweedfs-operator](https://github.com/seaw
 | `seaweedfs-s3` | 8333 | S3-compatible gateway (used by all application backends) |
 | volume server | — | Actual data storage (PVC `mount0-seaweedfs-volume-0`) |
 
+### How it works
+
+```mermaid
+graph LR
+  subgraph "Your namespace (e.g. sebastian-rochacki)"
+    S3["S3 Gateway<br/>seaweedfs-s3 (Deployment)<br/>:8333 — speaks the S3 protocol"]
+    Filer["Filer<br/>seaweedfs-filer (StatefulSet)<br/>:8888 — POSIX-like file/folder metadata"]
+    Master["Master<br/>seaweedfs-master (StatefulSet)<br/>:9333 — topology/volume-location directory"]
+    Volume["Volume Server<br/>seaweedfs-volume (StatefulSet)<br/>:8444 — PVC-backed, stores actual file bytes"]
+  end
+  App["Backend (registry, document-indexing, ClickHouse...)"] -->|S3 API calls| S3
+  S3 -->|resolve bucket→collection, file metadata| Filer
+  Filer -->|where to write/read bytes| Master
+  Filer -->|actual data| Volume
+  Master -.->|tracks capacity of| Volume
+```
+
+Nothing in application code ever talks to the filer, master, or volume server directly — every call goes through the **S3 gateway**, exactly like it would against real AWS S3 or the MinIO it replaced. The split only matters when debugging capacity/health:
+
+1. An app calls `PUT /<bucket>/<key>` → hits the **S3 gateway**.
+2. The gateway asks the **filer** to store the path; the filer asks the **master** for a writable volume ID for that bucket's collection.
+3. The filer writes the bytes to that volume on the **volume server**, packed as a "needle" inside a pre-allocated volume file (capped at `volumeSizeLimitMB`) physically living on the PVC `mount0-seaweedfs-volume-0`.
+4. The filer records the path → volume + needle-offset mapping in this namespace's Postgres `seaweedfs_filer` DB.
+
+So **metadata** (bucket/file paths) lives in Postgres, while **actual bytes** live in the volume server's PVC, batched into large volume files rather than one OS file per upload (SeaweedFS's "needle in a haystack" design — avoids the small-files-on-disk problem).
+
+Each S3 **bucket** (`registration-docs`, `indexing-docs`, `clickhouse`, ...) maps 1:1 to a SeaweedFS **collection** — volumes are grown per collection on demand, one at a time (`master.volume_growth.copy_1`/`copy_other` are both pinned to `1` in this chart to avoid over-allocating volumes on a single growth request). `GET /dir/status` on the master (`kubectl port-forward svc/seaweedfs-master 9333:9333`, then `curl localhost:9333/dir/status`) shows live capacity per collection — useful for diagnosing "upload failed" issues caused by volume-capacity exhaustion.
+
+**Important caveat:** the master has **no PVC** — its topology state is rebuilt in-memory from volume server reports on every restart. The volume server (PVC-backed) can report a stale topology ID on reconnect, which trips SeaweedFS's safety freeze on volume growth. If uploads start failing with 500s after a master restart, check for a frozen growth state and resume it with `echo "volume.growth.resume" | weed shell -master=localhost:9333` from inside a SeaweedFS pod.
+
 ## Accessing the UI on Gardener
 
 The master and filer ship built-in web UIs. On Gardener all SeaweedFS ports are ClusterIP-only — port-forward to reach them:
