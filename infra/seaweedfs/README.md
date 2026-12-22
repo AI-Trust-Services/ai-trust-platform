@@ -106,3 +106,4 @@ docker run --rm chrislusf/seaweedfs:4.59 cat /licenses/github.com/seaweedfs/seaw
 # or fetch from the upstream repo
 curl https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/LICENSE
 ```
+
