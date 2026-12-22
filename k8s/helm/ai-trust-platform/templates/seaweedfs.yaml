@@ -63,6 +63,34 @@ spec:
     configSecret:
       name: seaweedfs-s3-config
       key: s3.json
+---
+# Unlike the S3 gateway (credential-checked via configSecret above), the master, volume
+# and filer servers have no authentication of their own - e.g. the filer's raw HTTP API
+# happily serves GET/POST on /buckets/<bucket>/... to anyone who can reach port 8888.
+# Relying on the ClusterIP Services + namespace naming alone isn't an access-control
+# boundary: on this shared cluster, any pod in ANY other namespace can resolve
+# seaweedfs-filer.<this-namespace>.svc and read/write this namespace's object store
+# directly, bypassing OBJECT_STORE_ROOT_USER/PASSWORD entirely. Restrict ingress to these
+# three components to pods already running in this namespace (the S3 gateway, the
+# components themselves, and the bucket-init Job) - cross-namespace traffic is dropped.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seaweedfs-internal-restrict
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["seaweedfs"]
+      - key: app.kubernetes.io/component
+        operator: In
+        values: ["master", "volume", "filer"]
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
 {{- include "ai-trust.assertNoNodePortInCloud" (dict "ctx" $ "name" "seaweedfs.s3.serviceType" "serviceType" .Values.seaweedfs.s3.serviceType) }}
 {{- if eq (.Values.seaweedfs.s3.serviceType | default "ClusterIP") "NodePort" }}
 ---
