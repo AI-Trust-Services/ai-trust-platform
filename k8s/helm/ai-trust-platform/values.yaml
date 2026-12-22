@@ -87,9 +87,9 @@ seaweedfs:
   master:
     replicas: 1
     # Null = let the operator/seaweedfs binary default apply (30720MB/30GB per volume,
-    # a MASTER-side flag: -volumeSizeLimitMB). Only safe with volume.storageSize: 5Gi
+    # a MASTER-side flag: -volumeSizeLimitMB). Only safe with volume.storageSize: 20Gi
     # when the namespace never needs more than one collection/bucket to hold a writable
-    # volume at a time - set a value well under volume.storageSize (e.g. 1024) wherever
+    # volume at a time - set a value well under volume.storageSize (e.g. 2048) wherever
     # multiple buckets/collections are expected (overridden per-cluster via
     # SEAWEEDFS_VOLUME_SIZE_LIMIT_MB, see bootstrap.sh).
     volumeSizeLimitMB: null
@@ -102,7 +102,7 @@ seaweedfs:
     volumeGrowthCopy1: null
   volume:
     replicas: 1
-    storageSize: 5Gi
+    storageSize: 20Gi
   filer:
     replicas: 1
   s3:
