@@ -7,12 +7,12 @@ import {
   PaginationPrevious,
   PaginationNext,
   PaginationEllipsis,
-} from "@ai-trust/ui";
+} from "./pagination";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@ai-trust/ui";
+} from "./select";
 
-interface PaginationProps {
+interface PaginationBarProps {
   page: number;                 // 1-indexed
   pageSize: number;
   total: number;                // total items (after filtering)
@@ -26,10 +26,10 @@ interface PaginationProps {
  * prev/next + numbered buttons. Purely presentational — the parent slices its
  * own data by (page, pageSize).
  */
-export default function Pagination({
+export function PaginationBar({
   page, pageSize, total, onPageChange, onPageSizeChange,
   pageSizeOptions = [10, 25, 50, 100],
-}: PaginationProps) {
+}: PaginationBarProps) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const clamped = Math.min(page, pageCount);
   const from = total === 0 ? 0 : (clamped - 1) * pageSize + 1;

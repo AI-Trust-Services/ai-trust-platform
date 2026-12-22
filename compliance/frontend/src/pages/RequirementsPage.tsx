@@ -6,7 +6,7 @@ import { StatusBadge } from "../components/Badges";
 import KpiCard from "../components/KpiCard";
 import DetailPanel, { DetailField, DetailSection } from "../components/DetailPanel";
 import CreateRequirementModal from "../components/CreateRequirementModal";
-import Pagination from "../components/Pagination";
+import { PaginationBar } from "@ai-trust/ui";
 import { REQUIREMENT_STATUS_META, OBLIGATION_STATUS_META, EVIDENCE_STATUS_META, fmtDate, humanize } from "../utils";
 import { usePermissions } from "../hooks/usePermissions";
 import type { AISystem, Requirement, RequirementDetail, Evidence, Obligation } from "../types";
@@ -244,7 +244,7 @@ export default function RequirementsPage() {
             </TableBody>
           </Table>
         </Card>
-        <Pagination
+        <PaginationBar
           page={safePage}
           pageSize={pageSize}
           total={filtered.length}

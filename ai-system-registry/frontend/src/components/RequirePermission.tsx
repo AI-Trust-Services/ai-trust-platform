@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { usePermissions } from "../hooks/usePermissions";
-import { NoAccess } from "./NoAccess";
+import { NoAccess } from "@ai-trust/ui";
 
 /**
  * Renders `children` only if the user holds at least one of `anyOf`; otherwise

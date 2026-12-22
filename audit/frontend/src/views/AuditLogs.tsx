@@ -31,7 +31,7 @@ import {
 } from "@ai-trust/ui";
 import { Skeleton } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
-import Pagination from "../components/Pagination";
+import { PaginationBar } from "@ai-trust/ui";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const ACTION_LABELS: Record<string, string> = {
@@ -624,7 +624,7 @@ export function AuditLogs() {
           </table>
 
           {/* Pagination */}
-          <Pagination
+          <PaginationBar
             page={page + 1}
             pageSize={pageSize}
             total={total}
