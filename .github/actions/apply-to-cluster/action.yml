@@ -134,6 +134,33 @@ runs:
         export LANGFUSE_PUBLIC_KEY="$SECRET_LANGFUSE_PUBLIC_KEY"
         export LANGFUSE_SECRET_KEY="$SECRET_LANGFUSE_SECRET_KEY"
 
+        # Fail fast if any required secret is empty. GitHub does not enforce
+        # composite-action required:true at runtime — a missing secret silently
+        # becomes an empty string, e.g. deploying SeaweedFS with no password.
+        required_secrets=(
+          APP_ADMIN_PASSWORD
+          CLICKHOUSE_PASSWORD
+          KEYCLOAK_ADMIN_PASSWORD
+          KEYCLOAK_CLIENT_SECRET
+          OBJECT_STORE_ROOT_PASSWORD
+          OAUTH2_PROXY_COOKIE_SECRET
+          POSTGRES_PASSWORD
+          RABBITMQ_PASSWORD
+          USERS_BACKEND_CLIENT_SECRET
+          DEV_USER_PASSWORD
+          THALAMUS_BEARER_TOKEN
+        )
+        missing=()
+        for var in "${required_secrets[@]}"; do
+          [[ -z "${!var}" ]] && missing+=("$var")
+        done
+        if [[ ${#missing[@]} -gt 0 ]]; then
+          echo "error: the following required GitHub secrets are empty or unset:" >&2
+          printf '  %s\n' "${missing[@]}" >&2
+          echo "Add them under Settings → Secrets and variables → Actions." >&2
+          exit 1
+        fi
+
         while IFS='=' read -r key _; do
           [[ -z "$key" || "$key" == \#* ]] && continue
           value=$(printenv "$key" 2>/dev/null || true)
