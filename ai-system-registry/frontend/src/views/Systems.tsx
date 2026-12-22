@@ -162,6 +162,36 @@ export default function Systems() {
       .slice(0, OWNER_MATCH_MAX);
   }, [debouncedSearch, userMap]);
 
+  // Per-system indexing progress (indexed documents / total), read directly from the
+  // document-indexing service. Polls every 3s while any system still has documents
+  // being indexed. ponytail: one status call per listed system; a batch status
+  // endpoint is the upgrade path if the list grows large.
+  // `merge` keeps existing entries (an infinite-scroll append queries only its new
+  // slice); `isStale` drops the result if a newer list load superseded this one.
+  const loadIndexing = useCallback(async (sys: AISystem[], merge = false, isStale?: () => boolean) => {
+    const entries = await Promise.all(
+      sys.map(async (s) => {
+        try {
+          const docs = await api.listIndexedDocuments(s.id);
+          if (docs.length === 0) return null;
+          const frac = docs.reduce((a, d) => a + docProgress(d.status, d.stage), 0) / docs.length;
+          // active/failed drive the Processing column's color + tooltip (assessments are
+          // no longer gated on indexing, #448); keep polling only while real work is in
+          // flight; surface failures separately so a failed doc doesn't look like a
+          // stalled percentage.
+          const active = docs.some((d) => d.status === "pending" || d.status === "processing");
+          const failed = docs.some((d) => d.status === "failed");
+          return [s.id, { pct: Math.round(frac * 100), active, failed }] as const;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    if (isStale?.()) return;
+    const next = Object.fromEntries(entries.filter((e): e is NonNullable<typeof e> => e !== null));
+    setIndexing((prev) => (merge ? { ...prev, ...next } : next));
+  }, []);
+
   const hasFilters = debouncedSearch.trim() !== "" || riskSel.size > 0 || roleSel.size > 0 || ownerSel.size > 0;
 
   // Fetch one slice of systems (filters applied server-side) plus the
@@ -171,7 +201,11 @@ export default function Systems() {
   const fetchSlice = useCallback(async (offset: number, limit: number, append: boolean) => {
     const seq = append ? loadSeq.current : ++loadSeq.current;
     if (append) setLoadingMore(true);
-    else setRefreshing(true);
+    else {
+      setRefreshing(true);
+      // A reset supersedes any in-flight append, whose finally will be skipped.
+      setLoadingMore(false);
+    }
     try {
       const res = await api.getSystemsPage({
         limit,
@@ -201,6 +235,7 @@ export default function Systems() {
         setAssessmentsBySystem(byId);
       }
       setTotal(res.total);
+      void loadIndexing(res.items, append, () => seq !== loadSeq.current);
     } catch (e) {
       if (seq === loadSeq.current) showToast(`Failed to load systems: ${(e as Error).message}`, true);
     } finally {
@@ -209,7 +244,7 @@ export default function Systems() {
         else setRefreshing(false);
       }
     }
-  }, [debouncedSearch, ownerMatch, riskSel, roleSel, ownerSel, showToast]);
+  }, [debouncedSearch, ownerMatch, riskSel, roleSel, ownerSel, showToast, loadIndexing]);
 
   // Filters changed → start over from the top.
   useEffect(() => { fetchSlice(0, PAGE_SIZE, false); }, [fetchSlice]);
@@ -270,34 +305,7 @@ export default function Systems() {
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [owners, userMap]);
 
-  // Per-system indexing progress (indexed documents / total), read directly from the
-  // document-indexing service. Polls every 3s while any system still has documents
-  // being indexed. ponytail: one status call per listed system; a batch status
-  // endpoint is the upgrade path if the list grows large.
-  const loadIndexing = useCallback(async (sys: AISystem[]) => {
-    const entries = await Promise.all(
-      sys.map(async (s) => {
-        try {
-          const docs = await api.listIndexedDocuments(s.id);
-          if (docs.length === 0) return null;
-          const frac = docs.reduce((a, d) => a + docProgress(d.status, d.stage), 0) / docs.length;
-          // active/failed drive the Processing column's color + tooltip (assessments are
-          // no longer gated on indexing, #448); keep polling only while real work is in
-          // flight; surface failures separately so a failed doc doesn't look like a
-          // stalled percentage.
-          const active = docs.some((d) => d.status === "pending" || d.status === "processing");
-          const failed = docs.some((d) => d.status === "failed");
-          return [s.id, { pct: Math.round(frac * 100), active, failed }] as const;
-        } catch {
-          return null;
-        }
-      }),
-    );
-    setIndexing(Object.fromEntries(entries.filter((e): e is NonNullable<typeof e> => e !== null)));
-  }, []);
-
-  useEffect(() => { if (systems.length) loadIndexing(systems); }, [systems, loadIndexing]);
-
+  // Re-poll every loaded row while any document is still being indexed.
   useEffect(() => {
     const active = Object.values(indexing).some((v) => v.active);
     if (!active) return;

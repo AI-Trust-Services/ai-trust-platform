@@ -69,13 +69,23 @@ async function fetchAssessmentsForSystems<T>(
   return perChunk.flat();
 }
 
-async function request<T>(path: string, options: RequestInit = {}, base: string = API_BASE): Promise<T> {
+// Like request<T>(), but also returns the response headers (e.g. X-Total-Count).
+async function requestWithHeaders<T>(
+  path: string,
+  options: RequestInit = {},
+  base: string = API_BASE,
+): Promise<{ data: T; headers: Headers }> {
   const res = await fetch(`${base}${path}`, options);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || `HTTP ${res.status}`);
   }
-  return res.status === 204 ? (null as T) : res.json();
+  const data = res.status === 204 ? (null as T) : ((await res.json()) as T);
+  return { data, headers: res.headers };
+}
+
+async function request<T>(path: string, options: RequestInit = {}, base: string = API_BASE): Promise<T> {
+  return (await requestWithHeaders<T>(path, options, base)).data;
 }
 
 export const api = {
@@ -88,13 +98,8 @@ export const api = {
     for (const v of q.tier ?? []) params.append("tier", v);
     for (const v of q.orgRole ?? []) params.append("org_role", v);
     for (const v of q.owner ?? []) params.append("owner", v);
-    const res = await fetch(`${API_BASE}/systems?${params}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${res.status}`);
-    }
-    const items: AISystem[] = await res.json();
-    const total = Number(res.headers.get("X-Total-Count") ?? items.length);
+    const { data: items, headers } = await requestWithHeaders<AISystem[]>(`/systems?${params}`);
+    const total = Number(headers.get("X-Total-Count") ?? items.length);
     return { items, total };
   },
   // Distinct owner usernames across all visible systems (Owner filter options).
