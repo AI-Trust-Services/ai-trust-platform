@@ -89,7 +89,7 @@ export function PreliminaryClassificationCard({
 }: Props) {
   // Prefer the live solver (matches the start-page card); fall back to the
   // /state snapshot before it resolves.
-  const tier = labelToTier(solverResult?.risk.labelId) ?? stateTier;
+  const tier = labelToTier(solverResult?.risk?.labelId) ?? stateTier;
   const transparency = solverResult ? !!solverResult.transparency?.result : stateTransparency;
 
   const activeTier = activeTierSegment(tier);

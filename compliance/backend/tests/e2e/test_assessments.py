@@ -330,6 +330,23 @@ async def test_delete_assessment(client: httpx.AsyncClient):
     assert (await client.get(f"/v1/assessments/{ass['id']}")).status_code == 404
 
 
+async def test_cycle_seq_is_stable_after_deleting_older_cycle(
+    client: httpx.AsyncClient,
+):
+    """seq is assigned once per system and never reused, so deleting an older
+    cycle can't make the next one collide with a surviving cycle's number."""
+    system = await create_system(business_owners=_OWNER)
+    first = await create_assessment(client, system["id"])
+    second = await create_assessment(client, system["id"])
+    assert (first["seq"], second["seq"]) == (1, 2)
+    r = await client.delete(f"/v1/assessments/{first['id']}", headers=_OWNER_H)
+    assert r.status_code == 200
+    third = await create_assessment(client, system["id"])
+    assert third["seq"] == 3
+    other = await create_assessment(client, (await create_system())["id"])
+    assert other["seq"] == 1
+
+
 async def test_delete_assessment_404_on_missing(client: httpx.AsyncClient):
     r = await client.delete("/v1/assessments/ASS-NOTFOUND")
     assert r.status_code == 404
@@ -378,26 +395,64 @@ async def test_delete_assessment_keeps_manual_requirements(client: httpx.AsyncCl
     assert manual["id"] in ids
 
 
-async def test_delete_approved_assessment_returns_409(client: httpx.AsyncClient):
-    system = await create_system()
+async def _issued(client: httpx.AsyncClient, historicize: bool = False):
+    system = await create_system(business_owners=_OWNER)
     ass = await create_assessment(client, system["id"])
     await create_obligation(client, ass["id"])
     await client.post(f"/v1/assessments/{ass['id']}/submit")
-    await client.post(f"/v1/assessments/{ass['id']}/approve")
-    r = await client.delete(f"/v1/assessments/{ass['id']}")
-    assert r.status_code == 409
+    # Approve/historicize need assessments:approve → act as the CO (some tests
+    # run under co_only_approves).
+    r = await client.post(f"/v1/assessments/{ass['id']}/approve", headers=_CO_H)
+    assert r.status_code == 200, r.text
+    if historicize:
+        r = await client.post(f"/v1/assessments/{ass['id']}/historicize", headers=_CO_H)
+        assert r.status_code == 200, r.text
+    return system, ass
 
 
-async def test_delete_inactive_assessment_returns_409(client: httpx.AsyncClient):
-    # inactive = historicized approved assessment; must also be non-deletable
-    system = await create_system()
-    ass = await create_assessment(client, system["id"])
-    await create_obligation(client, ass["id"])
-    await client.post(f"/v1/assessments/{ass['id']}/submit")
-    await client.post(f"/v1/assessments/{ass['id']}/approve")
-    await client.post(f"/v1/assessments/{ass['id']}/historicize")
-    r = await client.delete(f"/v1/assessments/{ass['id']}")
-    assert r.status_code == 409
+@pytest.mark.parametrize("historicize", [False, True])
+async def test_only_co_can_delete_issued_assessment(
+    client: httpx.AsyncClient, co_only_approves, historicize
+):
+    # Approved and historicized (inactive) records: CO only — not the Owner.
+    system, ass = await _issued(client, historicize)
+    for headers in (_OWNER_H, _CONTRIB_H):
+        r = await client.delete(f"/v1/assessments/{ass['id']}", headers=headers)
+        assert r.status_code == 403
+    r = await client.delete(f"/v1/assessments/{ass['id']}", headers=_CO_H)
+    assert r.status_code == 200
+    assert (await client.get(f"/v1/assessments/{ass['id']}")).status_code == 404
+
+
+async def test_deleting_one_of_two_approved_keeps_classification(
+    client: httpx.AsyncClient, co_only_approves
+):
+    # /approve doesn't historicize earlier approved rows: with A and B both
+    # approved, deleting A must leave the approval B still backs.
+    system, a = await _issued(client)
+    b = await create_assessment(client, system["id"])
+    await create_obligation(client, b["id"])
+    await client.post(f"/v1/assessments/{b['id']}/submit")
+    r = await client.post(f"/v1/assessments/{b['id']}/approve", headers=_CO_H)
+    assert r.status_code == 200, r.text
+    r = await client.delete(f"/v1/assessments/{a['id']}", headers=_CO_H)
+    assert r.status_code == 200
+    async with AsyncSession(_test_engine) as session:
+        row = await session.get(AISystem, system["id"])
+        assert (row.tier, row.workflow_status) == ("minimal_no", "approved")
+
+
+async def test_deleting_approved_assessment_resets_classification(
+    client: httpx.AsyncClient, co_only_approves
+):
+    # Same reset as /historicize: the system must not keep showing an approval
+    # whose assessment no longer exists.
+    system, ass = await _issued(client)
+    r = await client.delete(f"/v1/assessments/{ass['id']}", headers=_CO_H)
+    assert r.status_code == 200
+    async with AsyncSession(_test_engine) as session:
+        row = await session.get(AISystem, system["id"])
+        assert (row.tier, row.workflow_status) == ("pending", "draft")
 
 
 # ---------------------------------------------------------------------------
@@ -414,14 +469,15 @@ async def test_abort_draft_assessment_deletes_it(client: httpx.AsyncClient):
     assert (await client.get(f"/v1/assessments/{ass['id']}")).status_code == 404
 
 
-async def test_abort_approved_assessment_returns_409(client: httpx.AsyncClient):
-    system = await create_system()
-    ass = await create_assessment(client, system["id"])
-    await create_obligation(client, ass["id"])
-    await client.post(f"/v1/assessments/{ass['id']}/submit")
-    await client.post(f"/v1/assessments/{ass['id']}/approve")
-    r = await client.post(f"/v1/assessments/{ass['id']}/abort")
-    assert r.status_code == 409
+@pytest.mark.parametrize("historicize", [False, True])
+async def test_abort_issued_assessment_returns_409(
+    client: httpx.AsyncClient, historicize
+):
+    # Abort is in-flight only; issued records go through DELETE (CO) instead.
+    _, ass = await _issued(client, historicize)
+    for headers in (_OWNER_H, _CO_H):
+        r = await client.post(f"/v1/assessments/{ass['id']}/abort", headers=headers)
+        assert r.status_code == 409
 
 
 # ---------------------------------------------------------------------------
@@ -438,7 +494,10 @@ def co_only_approves():
 
     async def _check(user, relation, *_a, **_kw):
         if relation == "can_approve_assessments":
-            return user == f"user:{_CO}"
+            # "test-user" is conftest's get_current_user override, i.e. the
+            # route-level require_permission identity — let it through so the
+            # in-handler header-based check (_assert_may_delete) is what's tested.
+            return user in (f"user:{_CO}", "user:test-user")
         return True
 
     _fga.check = _check

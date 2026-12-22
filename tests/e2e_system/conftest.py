@@ -210,10 +210,8 @@ async def _provision_user(
 
 async def _cleanup() -> None:
     # Delete rules (issue: delete permissions): only the system Owner may delete a
-    # system, and only once it has no assessments. Draft assessments are deleted by
-    # the Owner, submitted ones by the CO. Approved/inactive assessments are
-    # undeletable, so their systems are expected leftovers (409) until a
-    # decommission state exists.
+    # system, and only once it has no assessments. Draft/returned assessments are
+    # deleted by the Owner; submitted, approved and historicized ones by the CO.
     admin_cookies = _sessions.get("admin")
     if not admin_cookies:
         return
@@ -237,18 +235,16 @@ async def _cleanup() -> None:
                 "/api/compliance/v1/assessments", params={"ai_system_id": sid}
             )
             assessments = ar.json() if ar.status_code == 200 else []
-            # Approved/inactive cycles are undeletable → the system 409s by design.
-            frozen = any(a["status"] in ("approved", "inactive") for a in assessments)
             async with _client(owner_cookies) as owner:
                 for a in assessments:
-                    if a["status"] in ("approved", "inactive"):
-                        continue
-                    submitted = a["status"] in (
+                    co_only = a["status"] in (
                         "submitted",
                         "pending_review",
                         "under_review",
+                        "approved",
+                        "inactive",
                     )
-                    actor = reader if submitted and co_cookies else owner
+                    actor = reader if co_only and co_cookies else owner
                     d = await actor.delete(f"/api/compliance/v1/assessments/{a['id']}")
                     if d.status_code not in (200, 404):
                         print(
@@ -256,8 +252,7 @@ async def _cleanup() -> None:
                             f"{d.status_code}: {d.text}"
                         )
                 r = await owner.delete(f"/api/registry/v1/systems/{sid}")
-            ok = (200, 204, 404) + ((409,) if frozen else ())
-            if r.status_code not in ok:
+            if r.status_code not in (200, 204, 404):
                 print(f"Warning: cleanup of system {sid} -> {r.status_code}: {r.text}")
     async with httpx.AsyncClient(
         base_url=APP_URL, cookies=admin_cookies, timeout=30

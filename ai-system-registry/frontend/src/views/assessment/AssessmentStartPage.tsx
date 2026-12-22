@@ -28,7 +28,7 @@ export default function AssessmentStartPage() {
     ORDERED_QUESTION_KEYS.find((k) => !isGated(k, currentAnswers)) ??
     ORDERED_QUESTION_KEYS[0];
 
-  const solverLabel = solverResult ? solverResult.risk.labelId.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : null;
+  const solverLabel = solverResult?.risk ? solverResult.risk.labelId.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : null;
 
   return (
     <div className="mx-auto max-w-4xl px-8 py-8">

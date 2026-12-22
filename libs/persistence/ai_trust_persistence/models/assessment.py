@@ -2,7 +2,16 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import (
+    DateTime,
+    FetchedValue,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -20,6 +29,8 @@ class Assessment(Base):
     """
 
     __tablename__ = "assessments"
+    # Fetch the trigger-assigned ``seq`` via RETURNING at flush (no lazy load in async).
+    __mapper_args__ = {"eager_defaults": True}
 
     id: Mapped[str] = mapped_column(String(30), primary_key=True)
     ai_system_id: Mapped[str] = mapped_column(
@@ -32,6 +43,11 @@ class Assessment(Base):
         String(30), ForeignKey("frameworks.id"), nullable=False, index=True
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
+    # Stable per-system cycle number (#1, #2, …), assigned once by a BEFORE INSERT
+    # trigger (migration 0060) — never reused after a delete.
+    seq: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=FetchedValue()
+    )
     type: Mapped[str] = mapped_column(String(50), default="compliance")
     status: Mapped[str] = mapped_column(String(30), default="draft", index=True)
     score: Mapped[float | None] = mapped_column(Float, nullable=True)

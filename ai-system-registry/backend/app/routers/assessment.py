@@ -49,8 +49,8 @@ from app.dossier import (
     write_output_layer_in_session,
 )
 from app.hierarchy_solver import (
-    label_to_tier,
-    org_role_from_roles,
+    risk_label_to_db_tier,
+    role_label_to_db_role,
     resolve_latest_for_system,
     solve,
 )
@@ -534,29 +534,20 @@ async def _ensure_assessment(session, row: AISystem, actor: str) -> Assessment:
     current = await _current_assessment(session, row.id)
     if current is not None:
         return current
-    # Title each cycle with its sequence number so obligations/requirements filters
-    # and the assessments list distinguish cycles ("… (#1)", "(#2)", …). Count all
-    # EU-AI-Act assessments for this system (incl. inactive/superseded) for the seq.
-    prior = (
-        await session.execute(
-            select(func.count())
-            .select_from(Assessment)
-            .where(
-                Assessment.ai_system_id == row.id,
-                Assessment.framework_id == _EU_AI_ACT_FRAMEWORK_ID,
-            )
-        )
-    ).scalar_one()
     assessment = Assessment(
         id=new_id("ASS"),
         ai_system_id=row.id,
         framework_id=_EU_AI_ACT_FRAMEWORK_ID,
-        title=f"EU AI Act Assessment — {row.name} (#{prior + 1})",
+        title="",
         status="questionnaire_pending",
     )
     session.add(assessment)
-    # Flush so the new id is usable as an FK by freshly-seeded question_states.
+    # Flush so the new id is usable as an FK by freshly-seeded question_states, and
+    # to get the trigger-assigned ``seq`` (stable, never reused after a delete).
     await session.flush()
+    # Title each cycle with its number so obligations/requirements filters and the
+    # assessments list distinguish cycles ("… (#1)", "(#2)", …).
+    assessment.title = f"EU AI Act Assessment — {row.name} (#{assessment.seq})"
     log_audit_event(
         session,
         actor=actor,
@@ -664,9 +655,9 @@ async def _run_prefill_background(
     async def _on_classification_done(classification_output: dict) -> None:
         """Tier step: solve the classification result, persist tier/org_role."""
         result = solve(classification_output["result"], overrides=None)
-        tier = label_to_tier(result.risk.label_id)
-        org_role = org_role_from_roles(result.roles)
-        basis = result.risk.explanation or tier
+        tier = risk_label_to_db_tier(result.risk)
+        org_role = role_label_to_db_role(result.roles)
+        basis = (result.risk and result.risk.explanation) or tier
         async with SessionLocal() as session:
             row = await _get_system(session, system_id)
             row.tier = tier
@@ -1398,14 +1389,14 @@ async def confirm_question(
         except LookupError:
             pass  # no pipeline run yet — skip re-solve, tier stays as-is
         else:
-            tier = label_to_tier(result.risk.label_id)
-            org_role = org_role_from_roles(result.roles)
+            tier = risk_label_to_db_tier(result.risk)
+            org_role = role_label_to_db_role(result.roles)
             async with SessionLocal() as session:
                 row = await _get_system(session, system_id)
                 row.tier = tier
                 if org_role is not None:
                     row.org_role = org_role
-                row.basis = result.risk.explanation or tier
+                row.basis = (result.risk and result.risk.explanation) or tier
                 await session.commit()
 
     return ConfirmResponse(question_key=question_key, confirmed=True)
