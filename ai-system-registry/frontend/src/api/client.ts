@@ -22,6 +22,8 @@ export interface SystemListQuery {
   limit: number;
   offset: number;
   search?: string;
+  /** Owner usernames whose full name matches `search` (resolved client-side). */
+  ownerMatch?: string[];
   tier?: string[];
   orgRole?: string[];
   owner?: string[];
@@ -79,7 +81,10 @@ async function request<T>(path: string, options: RequestInit = {}, base: string 
 export const api = {
   getSystemsPage: async (q: SystemListQuery): Promise<SystemPage> => {
     const params = new URLSearchParams({ limit: String(q.limit), offset: String(q.offset) });
-    if (q.search?.trim()) params.set("search", q.search.trim());
+    if (q.search?.trim()) {
+      params.set("search", q.search.trim());
+      for (const v of q.ownerMatch ?? []) params.append("owner_match", v);
+    }
     for (const v of q.tier ?? []) params.append("tier", v);
     for (const v of q.orgRole ?? []) params.append("org_role", v);
     for (const v of q.owner ?? []) params.append("owner", v);

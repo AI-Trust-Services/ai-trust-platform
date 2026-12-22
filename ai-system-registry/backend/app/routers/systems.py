@@ -175,6 +175,11 @@ async def _visibility_filter(request: Request) -> list:
     ]
 
 
+# Cap on ?owner_match= values — keeps the query string bounded when a short
+# search term matches many user names (mirrored in the registry frontend).
+OWNER_MATCH_MAX = 50
+
+
 @router.get(
     "/systems",
     response_model=list[AISystemResponse],
@@ -188,6 +193,16 @@ async def list_systems(
     search: str | None = Query(
         default=None,
         description="Case-insensitive substring match on system name or owner username.",
+    ),
+    owner_match: list[str] | None = Query(
+        default=None,
+        max_length=OWNER_MATCH_MAX,
+        description=(
+            "Owner usernames that also count as a `search` hit (repeatable, OR). "
+            "Full names live in Keycloak, not Postgres, so the UI resolves the "
+            "search term against the user names it already shows and passes the "
+            "matching usernames here. Ignored without `search`."
+        ),
     ),
     tier: list[str] | None = Query(
         default=None,
@@ -218,6 +233,7 @@ async def list_systems(
             or_(
                 AISystem.name.ilike(pattern, escape="\\"),
                 AISystem.business_owners.ilike(pattern, escape="\\"),
+                *([AISystem.business_owners.in_(owner_match)] if owner_match else []),
             )
         )
     if tier:

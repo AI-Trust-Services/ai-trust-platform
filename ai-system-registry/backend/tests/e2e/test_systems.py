@@ -213,6 +213,34 @@ async def test_list_systems_search_matches_name_and_owner(client: httpx.AsyncCli
     assert await _list_names(client, "search=%25") == []
 
 
+async def test_list_systems_search_includes_owner_match(client: httpx.AsyncClient):
+    # The UI resolves full names (Keycloak) to usernames and passes them as
+    # owner_match; those owners' systems count as search hits.
+    await _create_system(client, {"name": "Chatbot Alpha"})
+    r = await client.post(
+        "/v1/intake",
+        json={"name": "Scoring Engine", "assignee_username": "mmueller"},
+        headers={"x-forwarded-preferred-username": "mmueller"},
+    )
+    assert r.status_code == 201
+
+    assert await _list_names(client, "search=Maria") == []
+    assert await _list_names(client, "search=Maria&owner_match=mmueller") == [
+        "Scoring Engine"
+    ]
+    # Name hits and owner_match hits are OR'd.
+    assert await _list_names(client, "search=chatbot&owner_match=mmueller") == [
+        "Chatbot Alpha",
+        "Scoring Engine",
+    ]
+    # Without a search term owner_match does not filter.
+    assert len(await _list_names(client, "owner_match=mmueller")) == 2
+    # Bounded to keep the query string small.
+    too_many = "&".join(f"owner_match=u{i}" for i in range(51))
+    r = await client.get(f"/v1/systems?search=x&{too_many}", headers=_HEADERS)
+    assert r.status_code == 422
+
+
 async def test_list_systems_filters_by_tier_role_and_owner(
     client: httpx.AsyncClient,
 ):

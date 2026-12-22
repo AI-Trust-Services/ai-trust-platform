@@ -23,6 +23,9 @@ import { cn } from "@/lib/utils";
 // Systems fetched per infinite-scroll chunk; the backend caps a request at 200.
 const PAGE_SIZE = 25;
 const MAX_LIMIT = 200;
+// Mirrors OWNER_MATCH_MAX in the registry backend (routers/systems.py).
+const OWNER_MATCH_MAX = 50;
+const NO_OWNER_MATCH: string[] = [];
 const SEARCH_DEBOUNCE_MS = 300;
 
 // Map the indexing worker's lifecycle to 5 even steps so a single document
@@ -146,6 +149,19 @@ export default function Systems() {
     return () => clearTimeout(t);
   }, [search]);
 
+  // Full names live in Keycloak, not Postgres: resolve the search term against
+  // the user names already loaded for display and let the server match those
+  // owners' usernames too. A very unspecific term is capped — name/username hits
+  // still come from the server-side ILIKE.
+  const ownerMatch = useMemo(() => {
+    const q = debouncedSearch.trim().toLowerCase();
+    if (!q) return NO_OWNER_MATCH;
+    return Object.entries(userMap)
+      .filter(([, u]) => `${u.firstName} ${u.lastName}`.toLowerCase().includes(q))
+      .map(([username]) => username)
+      .slice(0, OWNER_MATCH_MAX);
+  }, [debouncedSearch, userMap]);
+
   const hasFilters = debouncedSearch.trim() !== "" || riskSel.size > 0 || roleSel.size > 0 || ownerSel.size > 0;
 
   // Fetch one slice of systems (filters applied server-side) plus the
@@ -161,6 +177,7 @@ export default function Systems() {
         limit,
         offset,
         search: debouncedSearch,
+        ownerMatch,
         tier: [...riskSel],
         orgRole: [...roleSel],
         owner: [...ownerSel],
@@ -192,7 +209,7 @@ export default function Systems() {
         else setRefreshing(false);
       }
     }
-  }, [debouncedSearch, riskSel, roleSel, ownerSel, showToast]);
+  }, [debouncedSearch, ownerMatch, riskSel, roleSel, ownerSel, showToast]);
 
   // Filters changed → start over from the top.
   useEffect(() => { fetchSlice(0, PAGE_SIZE, false); }, [fetchSlice]);
@@ -322,7 +339,7 @@ export default function Systems() {
           <Input
             type="text"
             className="w-full pl-9"
-            placeholder="Search by system name or owner username"
+            placeholder="Search by system name or owner name"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
