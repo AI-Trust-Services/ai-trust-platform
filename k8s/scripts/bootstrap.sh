@@ -193,15 +193,21 @@ fi
 if [[ -n "${SEAWEEDFS_VOLUME_GROWTH_COPY1:-}" ]]; then
   flux_values_args+=(--from-literal=SEAWEEDFS_VOLUME_GROWTH_COPY1="${SEAWEEDFS_VOLUME_GROWTH_COPY1}")
 fi
-# SEAWEEDFS_VOLUME_STORAGE_SIZE — PVC size for the volume server. Chart default is 5Gi
-# (dev/kind). Override for prod (20Gi) via k8s/env/ai-trust-prod/.env.
+# PVC storage sizes — same optional pattern as above. Chart defaults (values.yaml) are
+# the dev/kind sizes; these set the prod sizes when present in k8s/env/<cluster>/.env.
+# Each one is a StatefulSet volumeClaimTemplate size — Kubernetes forbids changing it
+# in place once the StatefulSet exists (server-side apply rejects the field), so a
+# namespace already deployed at the old size needs its StatefulSet (and usually its
+# PVC, since PVCs can't shrink) deleted before the new size takes effect on redeploy.
+# See k8s/ocm/manifests.yaml valuesFrom for the matching targetPath of each.
 if [[ -n "${SEAWEEDFS_VOLUME_STORAGE_SIZE:-}" ]]; then
   flux_values_args+=(--from-literal=SEAWEEDFS_VOLUME_STORAGE_SIZE="${SEAWEEDFS_VOLUME_STORAGE_SIZE}")
 fi
-# EMBEDDING_STORAGE_SIZE — PVC size for the embedding-service HF-cache. Chart default
-# is 2Gi (dev/kind). Override for prod (5Gi) via k8s/env/ai-trust-prod/.env.
 if [[ -n "${EMBEDDING_STORAGE_SIZE:-}" ]]; then
   flux_values_args+=(--from-literal=EMBEDDING_STORAGE_SIZE="${EMBEDDING_STORAGE_SIZE}")
+fi
+if [[ -n "${CLICKHOUSE_STORAGE_SIZE:-}" ]]; then
+  flux_values_args+=(--from-literal=CLICKHOUSE_STORAGE_SIZE="${CLICKHOUSE_STORAGE_SIZE}")
 fi
 
 kubectl create secret generic "ai-trust-flux-values-${NAMESPACE}" \

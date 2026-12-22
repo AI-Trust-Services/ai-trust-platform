@@ -72,7 +72,7 @@ rabbitmq:
 
 clickhouse:
   image: clickhouse/clickhouse-server:24.5-alpine
-  storageSize: 5Gi
+  storageSize: 2Gi  # dev/kind default; override per cluster via CLICKHOUSE_STORAGE_SIZE (prod: 5Gi)
   serviceType: ClusterIP
 
 # Object storage: a per-namespace `Seaweed` CR (seaweed.seaweedfs.com/v1) reconciled by the
