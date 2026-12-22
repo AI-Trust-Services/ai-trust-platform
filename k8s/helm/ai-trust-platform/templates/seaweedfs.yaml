@@ -63,10 +63,10 @@ spec:
     configSecret:
       name: seaweedfs-s3-config
       key: s3.json
-{{- if and .Values.seaweedfs.s3.nodePort .Values.ingress.enabled }}
-{{- fail "seaweedfs.s3.nodePort must not be set when ingress.enabled is true (Gardener/cloud) - NodePort Services bypass the Ingress and expose the port on every node's IP. Route S3 access through ingress.seaweedfsHost instead; nodePort is for kind only (values-kind.yaml)." }}
+{{- if and (eq (.Values.seaweedfs.s3.serviceType | default "ClusterIP") "NodePort") .Values.ingress.enabled }}
+{{- fail "seaweedfs.s3.serviceType must not be NodePort when ingress.enabled is true (Gardener/cloud) - NodePort Services bypass the Ingress and expose the port on every node's IP. Route S3 access through ingress.seaweedfsHost instead; NodePort is for kind only (values-kind.yaml)." }}
 {{- end }}
-{{- if .Values.seaweedfs.s3.nodePort }}
+{{- if eq (.Values.seaweedfs.s3.serviceType | default "ClusterIP") "NodePort" }}
 ---
 # kind-only Service, gated above: never renders when ingress.enabled is true (Gardener/cloud
 # uses the Ingress + ingress.seaweedfsHost instead - see templates/ingress.yaml). On kind the

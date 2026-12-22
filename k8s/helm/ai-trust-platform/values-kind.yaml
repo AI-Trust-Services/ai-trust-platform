@@ -27,6 +27,7 @@ seaweedfs:
   # No image override here: the global image.repository/image.tag defaults (ai-trust/local)
   # already produce ai-trust/seaweedfs:local, matching build-and-load-images.sh's local tag.
   s3:
+    serviceType: NodePort
     nodePort: 30900
 
 keycloak:

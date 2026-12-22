@@ -113,12 +113,14 @@ seaweedfs:
   s3:
     replicas: 1
     port: 8333
-    # kind only (set in values-kind.yaml): the operator exposes no nodePort field, so the
-    # chart renders a separate NodePort Service in front of the gateway pods when this is set.
-    # Must stay null here and on Gardener (ingress.enabled: true) - templates/seaweedfs.yaml
-    # fails the render if both are set, since a NodePort exposes the port on every node's IP,
-    # bypassing the Ingress. Gardener reaches the S3 gateway via ingress.seaweedfsHost instead.
-    nodePort: null
+    # Same ClusterIP/NodePort convention as postgres/rabbitmq/clickhouse/keycloak above:
+    # ClusterIP here, NodePort on kind (values-kind.yaml). The operator's own seaweedfs-s3
+    # Service has no nodePort field, so serviceType: NodePort makes the chart render a
+    # second Service in front of the same gateway pods (templates/seaweedfs.yaml) - it fails
+    # the render if serviceType is NodePort while ingress.enabled is true (Gardener/cloud),
+    # since a NodePort exposes the port on every node's IP, bypassing the Ingress. Gardener
+    # reaches the S3 gateway via ingress.seaweedfsHost instead.
+    serviceType: ClusterIP
 
 keycloak:
   image: quay.io/keycloak/keycloak:25.0
