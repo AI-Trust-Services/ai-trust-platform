@@ -244,6 +244,12 @@ export interface UserSummary {
   lastName: string;
 }
 
+/** `GET /api/users/v1/users/directory` row — a user plus the permissions their
+ *  roles grant (built-in or custom). */
+export interface DirectoryUser extends UserSummary {
+  permissions: string[];
+}
+
 // ── Model Card (new rich schema) ─────────────────────────────────────────────
 
 export interface Metric {
