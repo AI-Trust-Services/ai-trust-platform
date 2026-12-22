@@ -255,7 +255,7 @@ if BATCH_IMPORT_ENABLED:
                     ImportFailure(
                         index=i,
                         name=rec.name,
-                        error=f"Compliance officers cannot be added as contributors: {ineligible}",
+                        error=f"Users who approve risk classifications cannot be added as contributors: {ineligible}",
                     )
                 )
                 continue

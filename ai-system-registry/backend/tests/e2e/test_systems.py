@@ -639,3 +639,37 @@ async def test_intake_without_system_description_succeeds(client: httpx.AsyncCli
         f"POST /v1/intake without system_description should succeed (201), "
         f"got {r.status_code}: {r.text}"
     )
+
+
+async def test_intake_rejects_approver_as_contributor_by_permission(
+    client: httpx.AsyncClient, monkeypatch
+):
+    """#387: contributor eligibility asks the users backend who holds
+    `systems:approve` — not who is in the `ai_compliance_officer` role — so a
+    custom reviewer role is blocked too."""
+    from app.routers import systems as systems_router
+
+    calls: list[tuple[str, dict]] = []
+
+    async def _fake_get(self, url, params=None, **_kw):
+        calls.append((url, params))
+        return httpx.Response(
+            200,
+            json=[{"username": "rita", "firstName": "Rita", "lastName": "R"}],
+            request=httpx.Request("GET", url),
+        )
+
+    monkeypatch.setattr(systems_router, "_USERS_BACKEND_URL", "http://users")
+    monkeypatch.setattr(httpx.AsyncClient, "get", _fake_get)
+
+    r = await client.post(
+        "/v1/intake",
+        json={"name": "SoD System", "contributors": ["alice", "rita"]},
+        headers=_HEADERS,
+    )
+    assert r.status_code == 422
+    assert "rita" in r.json()["detail"]
+    assert "alice" not in r.json()["detail"]
+    assert calls == [
+        ("http://users/users/by-permission", {"permission": "systems:approve"})
+    ]
