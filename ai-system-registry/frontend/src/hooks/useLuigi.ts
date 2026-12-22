@@ -16,8 +16,11 @@ export function useLuigiInit(onInit: (ctx: unknown, restoredPath?: string) => vo
 
   useEffect(() => {
     const id = LuigiClient.addInitListener((ctx) => {
-      // Clear any stale mfePath state from a prior visit so a sidebar click always
-      // lands on the systems list rather than a remembered detail page.
+      // The restore path was already captured above; drop it from the entry. This is
+      // housekeeping only — it does NOT keep a sidebar re-click on the list: a restore
+      // (consumeHandoff → navigate replace) re-stamps mfePath right after, on purpose,
+      // so a second refresh still restores. The re-click guard is the shell's
+      // refreshRoute handler (luigi-config.js, #552).
       // Spread existing state to preserve any keys Luigi/the shell stored on this entry.
       window.top?.history.replaceState(
         { ...(window.top.history.state ?? {}), mfePath: undefined },

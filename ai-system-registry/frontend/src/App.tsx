@@ -44,8 +44,8 @@ export default function App() {
   // open an assessment, or restore the deep page the user left (back-button or browser
   // refresh). Idempotent: the flags are removed once read.
   //
-  // restoredPath: the mfePath captured from top-window history state by useLuigiInit
-  // before it clears the entry. history.state is per history entry and survives a
+  // restoredPath: the mfePath useLuigiInit read from the current top-window history
+  // entry on this iframe load. history.state is per history entry and survives a
   // browser refresh, so this one source covers both a back-button return (Luigi
   // re-activates this iframe on a registry entry) and a refresh on a registry entry —
   // and, being per-entry, never leaks into a refresh taken on another MFE's page.
