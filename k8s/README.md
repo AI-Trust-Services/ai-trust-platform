@@ -434,6 +434,31 @@ kubectl get pods -n <github-username>
 
 Pass `--secrets-file=<path>` to use a credentials file at a different location.
 
+## Scaling
+
+### Storage infrastructure
+
+#### SeaweedFS
+
+All four components ship with `replicas: 1` — matching the former single-PVC MinIO setup. Scale by editing `seaweedfs.*` in `values.yaml`; the operator reconciles without manual restarts.
+
+| Component | Scale for | Notes |
+|---|---|---|
+| `master` | Upload availability | Use **3** (odd number, Raft quorum). With 1 replica every pod restart freezes volume growth until `volume.growth.resume` runs. With 3, leader election takes seconds and growth never freezes. |
+| `volume` | Storage capacity / read throughput | Add replicas for more capacity. Enable volume-level replication (`replication` field on the CR) only if Ceph storage-class replication is insufficient — on Gardener, Ceph already replicates PVCs. |
+| `filer` | Write throughput | Stateless (metadata in Postgres). Any number of replicas. |
+| `s3` | S3 gateway throughput | Stateless. Any number of replicas. |
+
+**Master HA is the highest-value change** for production: it eliminates the volume-growth-freeze on redeploy that currently requires the `seaweedfs-bucket-init` Job workaround.
+
+#### PostgreSQL
+
+_TBD_
+
+#### ClickHouse
+
+_TBD_
+
 ## Known limitations / gaps (local kind scope)
 
 - Single-node only for kind: `postgres-data`, `clickhouse-data`, and the SeaweedFS volume server's `mount0-seaweedfs-volume-0`
