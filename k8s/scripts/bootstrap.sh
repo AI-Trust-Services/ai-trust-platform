@@ -198,6 +198,11 @@ fi
 if [[ -n "${SEAWEEDFS_VOLUME_STORAGE_SIZE:-}" ]]; then
   flux_values_args+=(--from-literal=SEAWEEDFS_VOLUME_STORAGE_SIZE="${SEAWEEDFS_VOLUME_STORAGE_SIZE}")
 fi
+# EMBEDDING_STORAGE_SIZE — PVC size for the embedding-service HF-cache. Chart default
+# is 2Gi (dev/kind). Override for prod (5Gi) via k8s/env/ai-trust-prod/.env.
+if [[ -n "${EMBEDDING_STORAGE_SIZE:-}" ]]; then
+  flux_values_args+=(--from-literal=EMBEDDING_STORAGE_SIZE="${EMBEDDING_STORAGE_SIZE}")
+fi
 
 kubectl create secret generic "ai-trust-flux-values-${NAMESPACE}" \
   "${flux_values_args[@]}" \
