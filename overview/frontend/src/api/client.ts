@@ -12,6 +12,12 @@ const USERS_API_BASE = requireEnv("VITE_USERS_API_BASE");
 const REGISTRY_API_BASE = requireEnv("VITE_REGISTRY_API_BASE");
 const COMPLIANCE_API_BASE = requireEnv("VITE_COMPLIANCE_API_BASE");
 
+// Assessments are fetched only for the systems a view displays. Ids are sent in
+// chunks so the query string stays far below proxy URL-length limits, and each
+// chunk is paged with limit/offset so no assessment is ever cut off (#389).
+const SYSTEM_IDS_PER_REQUEST = 25;
+const ASSESSMENTS_PAGE_SIZE = 100;
+
 async function request<T>(path: string, base: string = API_BASE): Promise<T> {
   const res = await fetch(`${base}${path}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -124,8 +130,36 @@ export const api = {
   mySystems: () => request<MySystemRow[]>("/me/systems", REGISTRY_API_BASE),
   recentSystems: (limit = 5) =>
     request<RecentSystemRow[]>(`/recent-systems?limit=${limit}`, API_BASE),
-  allAssessments: () =>
-    request<AssessmentSummary[]>("/assessments?limit=500", COMPLIANCE_API_BASE),
+  // Every assessment of the given AI systems (compliance backend).
+  assessmentsForSystems: async (
+    systemIds: string[],
+  ): Promise<AssessmentSummary[]> => {
+    const ids = [...new Set(systemIds)];
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += SYSTEM_IDS_PER_REQUEST) {
+      chunks.push(ids.slice(i, i + SYSTEM_IDS_PER_REQUEST));
+    }
+    const perChunk = await Promise.all(
+      chunks.map(async (chunk) => {
+        const rows: AssessmentSummary[] = [];
+        for (let offset = 0; ; offset += ASSESSMENTS_PAGE_SIZE) {
+          const params = new URLSearchParams({
+            limit: String(ASSESSMENTS_PAGE_SIZE),
+            offset: String(offset),
+          });
+          for (const id of chunk) params.append("ai_system_id", id);
+          const page = await request<AssessmentSummary[]>(
+            `/assessments?${params}`,
+            COMPLIANCE_API_BASE,
+          );
+          rows.push(...page);
+          if (page.length < ASSESSMENTS_PAGE_SIZE) break;
+        }
+        return rows;
+      }),
+    );
+    return perChunk.flat();
+  },
   allUsers: async (): Promise<UserSummary[]> => {
     const lists = await Promise.all(
       USER_ROLES.map((role) =>

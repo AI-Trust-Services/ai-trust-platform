@@ -31,6 +31,7 @@ from ai_trust_persistence.governance import (
     sync_system_compliance,
 )
 from app.ids import new_id
+from app.pagination import ASSESSMENTS_DEFAULT_LIMIT, ASSESSMENTS_MAX_LIMIT
 from app.schemas import (
     AssessmentCreate,
     AssessmentDetailResponse,
@@ -61,18 +62,30 @@ async def _load(session: AsyncSession, assessment_id: str) -> Assessment:
     dependencies=[Depends(require_permission(ASSESSMENTS_READ))],
 )
 async def list_assessments(
-    ai_system_id: str | None = Query(default=None),
+    ai_system_id: list[str] | None = Query(
+        default=None,
+        description=(
+            "Only assessments of these AI systems (repeatable, OR). Views fetch the "
+            "assessments for the systems they display instead of a fixed-size slice "
+            "of all assessments."
+        ),
+    ),
     updated_after: date | None = Query(
         default=None,
         description="Only assessments updated on or after this date (e.g. for time-scoped trend charts).",
     ),
-    limit: int = Query(default=100, ge=1, le=500),
+    limit: int = Query(
+        default=ASSESSMENTS_DEFAULT_LIMIT, ge=1, le=ASSESSMENTS_MAX_LIMIT
+    ),
     offset: int = Query(default=0, ge=0),
 ) -> list[AssessmentResponse]:
     async with SessionLocal() as session:
-        stmt = select(Assessment).order_by(Assessment.created_at.desc())
+        # id tiebreaker keeps offset paging stable when rows share created_at.
+        stmt = select(Assessment).order_by(
+            Assessment.created_at.desc(), Assessment.id.desc()
+        )
         if ai_system_id:
-            stmt = stmt.where(Assessment.ai_system_id == ai_system_id)
+            stmt = stmt.where(Assessment.ai_system_id.in_(ai_system_id))
         if updated_after is not None:
             stmt = stmt.where(Assessment.updated_at >= updated_after)
         stmt = stmt.limit(limit).offset(offset)

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import { Eye, Trash2, RefreshCw, MoreVertical, Play, ArrowRight, ChevronDown, Search } from "lucide-react";
 import { TierBadge, RoleBadge, FormattedDate } from "../components/Badges";
@@ -19,6 +19,14 @@ import {
   DialogDescription, DialogFooter, DialogClose,
 } from "@ai-trust/ui";
 import { cn } from "@/lib/utils";
+
+// Systems fetched per infinite-scroll chunk; the backend caps a request at 200.
+const PAGE_SIZE = 25;
+const MAX_LIMIT = 200;
+// Mirrors OWNER_MATCH_MAX in the registry backend (routers/systems.py).
+const OWNER_MATCH_MAX = 50;
+const NO_OWNER_MATCH: string[] = [];
+const SEARCH_DEBOUNCE_MS = 300;
 
 // Map the indexing worker's lifecycle to 5 even steps so a single document
 // animates 20→40→60→80→100%. System percentage = average across documents.
@@ -116,9 +124,13 @@ function effectiveOrgRole(role: OrgRole | null | undefined, workflowStatus?: str
 export default function Systems() {
   const navigate = useNavigate();
   const [systems, setSystems] = useState<AISystem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [owners, setOwners] = useState<string[]>([]);
   const [userMap, setUserMap] = useState<Record<string, { firstName: string; lastName: string }>>({});
   const [assessmentsBySystem, setAssessmentsBySystem] = useState<Record<string, AssessmentRow[]>>({});
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [riskSel, setRiskSel] = useState<Set<string>>(new Set());
   const [roleSel, setRoleSel] = useState<Set<string>>(new Set());
   const [ownerSel, setOwnerSel] = useState<Set<string>>(new Set());
@@ -127,55 +139,36 @@ export default function Systems() {
   const [deleteTarget, setDeleteTarget] = useState<AISystem | null>(null);
   const { mayWrite, mayApprove, username } = useModalControls();
   const showToast = useToast();
+  // Ignore responses of superseded requests (fast typing / filter changes).
+  const loadSeq = useRef(0);
+  const sentinelRef = useRef<HTMLDivElement>(null);
 
-  const loadAll = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const [sys, assessments, allUsers] = await Promise.all([
-        api.getSystems(),
-        api.getAllAssessments().catch(() => [] as AssessmentRow[]),
-        api.getAllUsers().catch(() => []),
-      ]);
-      setSystems(sys.slice().sort((a, b) => b.created_at.localeCompare(a.created_at)));
-      const map: Record<string, { firstName: string; lastName: string }> = {};
-      for (const u of allUsers) map[u.username] = { firstName: u.firstName, lastName: u.lastName };
-      setUserMap(map);
-      const byId: Record<string, AssessmentRow[]> = {};
-      for (const row of assessments) (byId[row.ai_system_id] ??= []).push(row);
-      setAssessmentsBySystem(byId);
-    } catch (e) {
-      showToast(`Failed to load systems: ${(e as Error).message}`, true);
-    } finally {
-      setRefreshing(false);
-    }
-  }, [showToast]);
+  // Debounce the search box.
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [search]);
 
-  useEffect(() => { loadAll(); }, [loadAll]);
-
-  const ownerLabel = useCallback((s: AISystem) => {
-    const key = ownerKey(s);
-    if (!key) return "—";
-    const u = userMap[key];
-    const full = [u?.firstName, u?.lastName].filter(Boolean).join(" ");
-    return full || key;
-  }, [userMap]);
-
-  const ownerOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const s of systems) {
-      const k = ownerKey(s);
-      if (k && !seen.has(k)) seen.set(k, ownerLabel(s));
-    }
-    return [...seen.entries()]
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [systems, ownerLabel]);
+  // Full names live in Keycloak, not Postgres: resolve the search term against
+  // the user names already loaded for display and let the server match those
+  // owners' usernames too. A very unspecific term is capped — name/username hits
+  // still come from the server-side ILIKE.
+  const ownerMatch = useMemo(() => {
+    const q = debouncedSearch.trim().toLowerCase();
+    if (!q) return NO_OWNER_MATCH;
+    return Object.entries(userMap)
+      .filter(([, u]) => `${u.firstName} ${u.lastName}`.toLowerCase().includes(q))
+      .map(([username]) => username)
+      .slice(0, OWNER_MATCH_MAX);
+  }, [debouncedSearch, userMap]);
 
   // Per-system indexing progress (indexed documents / total), read directly from the
   // document-indexing service. Polls every 3s while any system still has documents
   // being indexed. ponytail: one status call per listed system; a batch status
   // endpoint is the upgrade path if the list grows large.
-  const loadIndexing = useCallback(async (sys: AISystem[]) => {
+  // `merge` keeps existing entries (an infinite-scroll append queries only its new
+  // slice); `isStale` drops the result if a newer list load superseded this one.
+  const loadIndexing = useCallback(async (sys: AISystem[], merge = false, isStale?: () => boolean) => {
     const entries = await Promise.all(
       sys.map(async (s) => {
         try {
@@ -194,28 +187,131 @@ export default function Systems() {
         }
       }),
     );
-    setIndexing(Object.fromEntries(entries.filter((e): e is NonNullable<typeof e> => e !== null)));
+    if (isStale?.()) return;
+    const next = Object.fromEntries(entries.filter((e): e is NonNullable<typeof e> => e !== null));
+    setIndexing((prev) => (merge ? { ...prev, ...next } : next));
   }, []);
 
-  useEffect(() => { if (systems.length) loadIndexing(systems); }, [systems, loadIndexing]);
+  const hasFilters = debouncedSearch.trim() !== "" || riskSel.size > 0 || roleSel.size > 0 || ownerSel.size > 0;
 
+  // Fetch one slice of systems (filters applied server-side) plus the
+  // assessments of exactly those systems (issue #389 — no fixed-size "fetch
+  // all" slices). `append` adds the slice below the rows already shown
+  // (infinite scroll); otherwise it replaces the list (filter change/refresh).
+  const fetchSlice = useCallback(async (offset: number, limit: number, append: boolean) => {
+    const seq = append ? loadSeq.current : ++loadSeq.current;
+    if (append) setLoadingMore(true);
+    else {
+      setRefreshing(true);
+      // A reset supersedes any in-flight append, whose finally will be skipped.
+      setLoadingMore(false);
+    }
+    try {
+      const res = await api.getSystemsPage({
+        limit,
+        offset,
+        search: debouncedSearch,
+        ownerMatch,
+        tier: [...riskSel],
+        orgRole: [...roleSel],
+        owner: [...ownerSel],
+      });
+      if (seq !== loadSeq.current) return;
+      const assessments = await api
+        .getAssessmentsForSystems(res.items.map((s) => s.id))
+        .catch(() => [] as AssessmentRow[]);
+      if (seq !== loadSeq.current) return;
+      const byId: Record<string, AssessmentRow[]> = {};
+      for (const row of assessments) (byId[row.ai_system_id] ??= []).push(row);
+      if (append) {
+        // Skip rows already shown — a system created meanwhile shifts offsets.
+        setSystems((prev) => {
+          const seen = new Set(prev.map((s) => s.id));
+          return [...prev, ...res.items.filter((s) => !seen.has(s.id))];
+        });
+        setAssessmentsBySystem((prev) => ({ ...prev, ...byId }));
+      } else {
+        setSystems(res.items);
+        setAssessmentsBySystem(byId);
+      }
+      setTotal(res.total);
+      void loadIndexing(res.items, append, () => seq !== loadSeq.current);
+    } catch (e) {
+      if (seq === loadSeq.current) showToast(`Failed to load systems: ${(e as Error).message}`, true);
+    } finally {
+      if (seq === loadSeq.current) {
+        if (append) setLoadingMore(false);
+        else setRefreshing(false);
+      }
+    }
+  }, [debouncedSearch, ownerMatch, riskSel, roleSel, ownerSel, showToast, loadIndexing]);
+
+  // Filters changed → start over from the top.
+  useEffect(() => { fetchSlice(0, PAGE_SIZE, false); }, [fetchSlice]);
+
+  const hasMore = systems.length < total;
+  const loadMore = useCallback(() => {
+    if (refreshing || loadingMore || !hasMore) return;
+    fetchSlice(systems.length, PAGE_SIZE, true);
+  }, [refreshing, loadingMore, hasMore, systems.length, fetchSlice]);
+
+  // Load the next slice when the sentinel below the table scrolls into view.
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore) return;
+    const obs = new IntersectionObserver(
+      (entries) => { if (entries[0]?.isIntersecting) loadMore(); },
+      { rootMargin: "200px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [hasMore, loadMore]);
+
+  // Filter-independent data: owner options + user names for display.
+  const loadMeta = useCallback(async () => {
+    const [ownerList, allUsers] = await Promise.all([
+      api.getSystemOwners().catch(() => [] as string[]),
+      api.getAllUsers().catch(() => []),
+    ]);
+    const map: Record<string, { firstName: string; lastName: string }> = {};
+    for (const u of allUsers) map[u.username] = { firstName: u.firstName, lastName: u.lastName };
+    setOwners(ownerList);
+    setUserMap(map);
+  }, []);
+
+  useEffect(() => { loadMeta(); }, [loadMeta]);
+
+  // Reload everything currently loaded (keeps the scroll position).
+  const refresh = useCallback(() => {
+    fetchSlice(0, Math.min(MAX_LIMIT, Math.max(PAGE_SIZE, systems.length)), false);
+    loadMeta();
+  }, [fetchSlice, loadMeta, systems.length]);
+
+  const ownerLabel = useCallback((s: AISystem) => {
+    const key = ownerKey(s);
+    if (!key) return "—";
+    const u = userMap[key];
+    const full = [u?.firstName, u?.lastName].filter(Boolean).join(" ");
+    return full || key;
+  }, [userMap]);
+
+  const ownerOptions = useMemo(() => {
+    return owners
+      .map((value) => {
+        const u = userMap[value];
+        const label = [u?.firstName, u?.lastName].filter(Boolean).join(" ") || value;
+        return { value, label };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [owners, userMap]);
+
+  // Re-poll every loaded row while any document is still being indexed.
   useEffect(() => {
     const active = Object.values(indexing).some((v) => v.active);
     if (!active) return;
     const t = setInterval(() => loadIndexing(systems), 3000);
     return () => clearInterval(t);
   }, [indexing, systems, loadIndexing]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return systems.filter((s) => {
-      const matchSearch = !q || s.name.toLowerCase().includes(q) || ownerLabel(s).toLowerCase().includes(q);
-      const matchRisk = riskSel.size === 0 || (s.workflow_status === "approved" && riskSel.has(s.tier));
-      const matchRole = roleSel.size === 0 || roleSel.has(effectiveOrgRole(s.org_role, s.workflow_status));
-      const matchOwner = ownerSel.size === 0 || ownerSel.has(ownerKey(s));
-      return matchSearch && matchRisk && matchRole && matchOwner;
-    });
-  }, [systems, search, riskSel, roleSel, ownerSel, ownerLabel]);
 
   function assessmentAction(systemId: string): AssessmentAction {
     const rows = assessmentsBySystem[systemId] ?? [];
@@ -237,7 +333,7 @@ export default function Systems() {
       void api.deleteIndexedDocumentsForSystem(deleteTarget.id).catch(() => {});
       showToast("System deleted");
       setDeleteTarget(null);
-      loadAll();
+      refresh();
     } catch (e) {
       showToast(`Delete failed: ${(e as Error).message}`, true);
     }
@@ -278,7 +374,7 @@ export default function Systems() {
           onToggle={(v) => setOwnerSel((s) => toggle(s, v))}
         />
 
-        <Button variant="ghost" onClick={loadAll} disabled={refreshing}>
+        <Button variant="ghost" onClick={refresh} disabled={refreshing}>
           <RefreshCw className={cn(refreshing && "animate-spin")} /> Refresh
         </Button>
       </div>
@@ -299,13 +395,13 @@ export default function Systems() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.length === 0 ? (
+              {systems.length === 0 ? (
                 <TableRow className="hover:bg-transparent">
                   <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
-                    {systems.length === 0 ? 'No systems registered yet. Click "Register System" to add one.' : "No systems match the current filters."}
+                    {hasFilters ? "No systems match the current filters." : 'No systems registered yet. Click "Register System" to add one.'}
                   </TableCell>
                 </TableRow>
-              ) : filtered.map((s) => {
+              ) : systems.map((s) => {
                 const action = assessmentAction(s.id);
                 return (
                   <TableRow key={s.id} onClick={() => navigate(`/systems/${s.id}`)} className="cursor-pointer">
@@ -381,6 +477,10 @@ export default function Systems() {
             </TableBody>
           </Table>
         </Card>
+        {/* Infinite-scroll trigger: invisible until more systems are being fetched. */}
+        <div ref={sentinelRef} className="flex justify-center py-3">
+          {loadingMore && <RefreshCw className="size-4 animate-spin text-muted-foreground" />}
+        </div>
       </div>
 
 
