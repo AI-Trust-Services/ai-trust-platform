@@ -148,7 +148,6 @@ runs:
           RABBITMQ_PASSWORD
           USERS_BACKEND_CLIENT_SECRET
           DEV_USER_PASSWORD
-          THALAMUS_BEARER_TOKEN
         )
         missing=()
         for var in "${required_secrets[@]}"; do
