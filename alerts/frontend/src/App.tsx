@@ -5,7 +5,7 @@ import { useLuigiInit, navigateTo } from "./hooks/useLuigi";
 import { useTheme, useBranding } from "@ai-trust/react-hooks";
 import { usePermissions } from "./hooks/usePermissions";
 import { ToastProvider } from "./components/Toast";
-import { NoAccess } from "./components/NoAccess";
+import { NoAccess } from "@ai-trust/ui";
 import { ActiveAlerts } from "./views/ActiveAlerts";
 import { AlertHistory } from "./views/AlertHistory";
 import { AlertRules } from "./views/AlertRules";
