@@ -3,7 +3,7 @@ name: review-pr
 description: Full review of a teammate's PR — the verifier (ticket fit, gates, conventions) plus /code-review (bugs), merged into one report. Usage: /review-pr <PR number>. Posts nothing to GitHub without asking.
 ---
 
-Review PR #$ARGUMENTS. (For your own work use `/ship` — it already runs both reviews.)
+Review PR #$ARGUMENTS. (For your own branch, ask for the verifier directly, then run `/code-review`.)
 
 ## 1. Check out the PR
 - `gh pr view $ARGUMENTS --json headRefName,title,url` and `git branch --show-current`.

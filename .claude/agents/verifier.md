@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Independently verifies a branch or PR end-to-end — that it meets the ticket's acceptance criteria AND passes lint, typecheck, unit + e2e tests, migration heads and CLAUDE.md conventions. Use after implementation (/ship), before review, or to review a teammate's PR. Give it a PR number, or the branch plus an issue number/URL (the spec) — never the implementer's summary or conclusions.
+description: Independently verifies a branch or PR end-to-end — that it meets the ticket's acceptance criteria AND passes lint, typecheck, unit + e2e tests, migration heads and CLAUDE.md conventions. Use after implementation and before pushing/review, or to review a teammate's PR. Give it a PR number, or the branch plus an issue number/URL (the spec) — never the implementer's summary or conclusions.
 tools: Bash, Read, Grep, Glob
 ---
 
