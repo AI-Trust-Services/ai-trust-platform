@@ -203,21 +203,23 @@ function OwnerTaskView() {
     // /me/open-tasks + /me/systems are the page's success condition; a failed
     // assessments fetch only costs the stage column + quick-open id, so keep it
     // resilient but track the failure to warn the user honestly (see notice).
-    let assessmentsOk = true;
     Promise.all([
       api.myOpenTasks(),
       api.mySystems().catch(() => [] as MySystemRow[]),
-      api.allAssessments().catch(() => {
-        assessmentsOk = false;
-        return [] as AssessmentSummary[];
-      }),
       api.allUsers().catch(() => [] as UserSummary[]),
     ])
-      .then(([tasks, systems, allAssessments, allUsers]) => {
+      .then(async ([tasks, systems, allUsers]) => {
+        // Assessments only for the systems this page shows (owned + task systems).
+        let assessmentsOk = true;
+        const ids = [...systems.map((s) => s.id), ...tasks.map((t) => t.system_id)];
+        const scoped = await api.assessmentsForSystems(ids).catch(() => {
+          assessmentsOk = false;
+          return [] as AssessmentSummary[];
+        });
         // assigned only; review tasks belong to the CO queue.
         setOpenTasks(tasks.filter((t) => t.source === "assigned"));
         setMySystems(systems);
-        setAssessments(allAssessments);
+        setAssessments(scoped);
         setUsers(allUsers);
         setAssessmentsFailed(!assessmentsOk);
         setState("ready");
