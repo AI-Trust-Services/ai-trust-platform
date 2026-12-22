@@ -23,24 +23,6 @@ interface ModalControls {
 const ToastContext = createContext<ToastFn | null>(null);
 export const useToast = () => useContext(ToastContext)!;
 
-/**
- * True only when the shell's top window was reloaded (browser refresh), as
- * opposed to a Luigi side-nav click that merely swaps the iframe src. The
- * registry runs same-origin with the shell, so the top window's navigation
- * timing is readable; a cross-origin/unsupported read falls back to "not a
- * reload" → land on the systems list.
- */
-function isShellReload(): boolean {
-  try {
-    const nav = window.top?.performance?.getEntriesByType?.(
-      "navigation",
-    )?.[0] as PerformanceNavigationTiming | undefined;
-    return nav?.type === "reload";
-  } catch {
-    return false;
-  }
-}
-
 export const ModalContext = createContext<ModalControls | null>(null);
 export const useModalControls = () => useContext(ModalContext)!;
 
@@ -59,13 +41,14 @@ export default function App() {
 
   // Consume a cross-MFE/in-session handoff: restore a saved path, redirect into
   // the single-page assessment app when another MFE (e.g. compliance) asks us to
-  // open an assessment, or — on a genuine browser refresh — restore the last-open
-  // system detail. Idempotent: the flags are removed once read.
+  // open an assessment, or restore the deep page the user left (back-button or browser
+  // refresh). Idempotent: the flags are removed once read.
   //
-  // restoredPath: the mfePath captured from top-window history state by useLuigiInit
-  // before it clears the entry. Set when Luigi re-activates this iframe via a back-button
-  // navigation so we land on the specific registry page (e.g. an open assessment) rather
-  // than falling through to the systems list.
+  // restoredPath: the mfePath useLuigiInit read from the current top-window history
+  // entry on this iframe load. history.state is per history entry and survives a
+  // browser refresh, so this one source covers both a back-button return (Luigi
+  // re-activates this iframe on a registry entry) and a refresh on a registry entry —
+  // and, being per-entry, never leaks into a refresh taken on another MFE's page.
   const consumeHandoff = useCallback((restoredPath?: string) => {
     const savedPath = sessionStorage.getItem("lastSystemPath");
     if (savedPath) {
@@ -86,26 +69,18 @@ export default function App() {
       }
       return;
     }
-    // Back-button restore: the user was on a deep registry path (e.g. an open assessment),
-    // navigated to another MFE, then pressed back. Luigi re-activates this iframe and
-    // useLuigiInit captures the mfePath from the previous top-window history entry.
-    // Restore it so the user lands back on the same page they left, not the systems list.
+    // Back-button / refresh restore: the user was on a deep registry path (e.g. an open
+    // assessment or a detail tab) and either navigated to another MFE and pressed back, or
+    // refreshed the browser. useLuigiInit captures the mfePath of the current top-window
+    // history entry; restore it so the user lands on the page they left, not the list.
     // Guard: only restore paths deeper than the systems list (not '/' or '/systems')
     // so an ordinary Luigi sidebar click that happens to have stale history state still
-    // lands on /systems. The sidebar click sets mfePath: undefined in useLuigiInit, so
-    // restoredPath will only be set when genuine navigation state is present.
+    // lands on /systems. A click from another nav node gets a fresh Luigi history entry
+    // (no mfePath). Re-clicking the already-active registry node pushes no entry — Luigi
+    // posts `refreshRoute` and reloads this iframe — so the shell (luigi-config.js)
+    // clears mfePath on refreshRoute; otherwise we'd bounce back to the detail page (#552).
     if (restoredPath && restoredPath !== "/" && restoredPath !== "/systems") {
       navigate(restoredPath, { replace: true });
-      return;
-    }
-    // Browser-refresh restore. Luigi reloads the iframe to /registry/ on BOTH a
-    // real page refresh and a side-nav click, and both fire this init — but only
-    // a refresh reloads the shell top window. Restore the last-open detail page
-    // only on a genuine refresh, so a nav-menu click lands on the list, not the
-    // old detail.
-    const restorePath = sessionStorage.getItem("registryRestorePath");
-    if (restorePath && isShellReload()) {
-      navigate(restorePath, { replace: true });
     }
   }, [navigate]);
 
