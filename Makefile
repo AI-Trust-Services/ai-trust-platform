@@ -5,7 +5,7 @@ NAMESPACE := ai-trust
 RELEASE := ai-trust
 CHART := k8s/helm/ai-trust-platform
 
-.PHONY: up down cluster delete-cluster configure bootstrap build install upgrade rollout reload uninstall reset-jobs status forward-ports stop-forwards prereqs test test-e2e test-int lint
+.PHONY: up down cluster delete-cluster configure bootstrap build install upgrade rollout reload uninstall reset-jobs status forward-ports stop-forwards prereqs test test-e2e test-int lint verify
 
 # Install all local development prerequisites via Homebrew.
 # Safe to re-run — Homebrew skips already-installed packages.
@@ -157,3 +157,10 @@ test-int:
 lint:
 	python3 -m ruff format .
 	python3 -m ruff check .
+
+# Pre-PR gates scoped to what the branch changed vs origin/main (+ uncommitted files):
+# ruff, frontend typecheck, unit + e2e tests of touched/dependent services, migration heads.
+# e2e runs only when Postgres/ClickHouse are reachable (make up + make forward-ports), else SKIPPED.
+# Pass flags via ARGS, e.g. make verify ARGS="--plan" | ARGS="--no-e2e" | ARGS="--base origin/release".
+verify:
+	python3 scripts/verify_branch.py $(ARGS)

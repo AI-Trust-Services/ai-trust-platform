@@ -79,7 +79,9 @@ Three workflows test a **deployed** namespace through oauth2-proxy with a real K
 Full workflow semantics (status seeding, `workflow_run` triggers, enabled backends) → [docs/tests.md](docs/tests.md#ci-test-workflows).
 
 ### Pre-push checks
-Run these from the repo root before pushing to avoid CI failures:
+**`make verify`** runs the gates below **scoped to what the branch changed** vs `origin/main` (plus uncommitted files): ruff, typecheck of touched frontends, `make test-unit`/`make test-e2e` of touched services and of every service depending on a touched `libs/*`, and a migration single-head check. e2e is SKIPPED unless Postgres/ClickHouse are reachable (`make up` + `make forward-ports`). Flags via `ARGS` (`--plan`, `--no-e2e`, `--base <ref>`). Script: `scripts/verify_branch.py`; the `verifier` Claude agent (`.claude/agents/verifier.md`) builds on it.
+
+The individual checks, from the repo root:
 ```bash
 # Python lint + format (ruff is not on PATH — invoke via python3 -m)
 python3 -m ruff check .
