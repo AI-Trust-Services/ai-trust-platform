@@ -113,8 +113,11 @@ seaweedfs:
   s3:
     replicas: 1
     port: 8333
-    # kind only (values-kind.yaml): the operator exposes no nodePort field, so the chart
-    # renders a separate NodePort Service in front of the gateway pods when this is set.
+    # kind only (set in values-kind.yaml): the operator exposes no nodePort field, so the
+    # chart renders a separate NodePort Service in front of the gateway pods when this is set.
+    # Must stay null here and on Gardener (ingress.enabled: true) - templates/seaweedfs.yaml
+    # fails the render if both are set, since a NodePort exposes the port on every node's IP,
+    # bypassing the Ingress. Gardener reaches the S3 gateway via ingress.seaweedfsHost instead.
     nodePort: null
 
 keycloak:
