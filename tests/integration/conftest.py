@@ -64,6 +64,15 @@ CO_USER_EMAIL = "it-compliance-officer@integration-tests.example.com"
 ADMIN_HEADERS = {"x-forwarded-preferred-username": ADMIN_USER}
 TEST_USER_HEADERS = {"x-forwarded-preferred-username": TEST_USER}
 CO_USER_HEADERS = {"x-forwarded-preferred-username": CO_USER}
+# Assessment statuses only the compliance officer may delete (compliance
+# _assert_may_delete); everything else is deleted by the system owner.
+_CO_ONLY_DELETE_STATUSES = (
+    "submitted",
+    "pending_review",
+    "under_review",
+    "approved",
+    "inactive",
+)
 
 # Track systems created during the session for cleanup: (system_id, owner_username).
 # owner_username is used for the DELETE call — only the system owner can delete it.
@@ -199,6 +208,19 @@ async def _cleanup_test_data() -> None:
         ):
             for system_id, owner in all_systems:
                 # 1. Delete compliance assessments (409 guard on system delete).
+                # Draft/returned → the owner; submitted/approved/historicized →
+                # the CO (the system's assigned CO if set, else CO_USER).
+                sys_r = await reg.get(
+                    f"/v1/systems/{system_id}", headers=CO_USER_HEADERS
+                )
+                if sys_r.status_code == 404:
+                    continue
+                assigned_co = (
+                    sys_r.json().get("compliance_officer_username")
+                    if sys_r.status_code == 200
+                    else None
+                )
+                co_headers = {"x-forwarded-preferred-username": assigned_co or CO_USER}
                 asmt_r = await comp.get(
                     "/v1/assessments",
                     params={"ai_system_id": system_id},
@@ -206,10 +228,18 @@ async def _cleanup_test_data() -> None:
                 )
                 if asmt_r.status_code == 200:
                     for asmt in asmt_r.json():
-                        await comp.delete(
+                        co_only = asmt["status"] in _CO_ONLY_DELETE_STATUSES
+                        d = await comp.delete(
                             f"/v1/assessments/{asmt['id']}",
-                            headers=TEST_USER_HEADERS,
+                            headers=co_headers
+                            if co_only
+                            else {"x-forwarded-preferred-username": owner},
                         )
+                        if d.status_code not in (200, 404):
+                            print(
+                                f"Warning: cleanup of assessment {asmt['id']} "
+                                f"returned {d.status_code}: {d.text}"
+                            )
                 # 2. Delete the system as its owner.
                 r = await reg.delete(
                     f"/v1/systems/{system_id}",

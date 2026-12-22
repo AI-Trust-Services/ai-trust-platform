@@ -534,29 +534,20 @@ async def _ensure_assessment(session, row: AISystem, actor: str) -> Assessment:
     current = await _current_assessment(session, row.id)
     if current is not None:
         return current
-    # Title each cycle with its sequence number so obligations/requirements filters
-    # and the assessments list distinguish cycles ("… (#1)", "(#2)", …). Count all
-    # EU-AI-Act assessments for this system (incl. inactive/superseded) for the seq.
-    prior = (
-        await session.execute(
-            select(func.count())
-            .select_from(Assessment)
-            .where(
-                Assessment.ai_system_id == row.id,
-                Assessment.framework_id == _EU_AI_ACT_FRAMEWORK_ID,
-            )
-        )
-    ).scalar_one()
     assessment = Assessment(
         id=new_id("ASS"),
         ai_system_id=row.id,
         framework_id=_EU_AI_ACT_FRAMEWORK_ID,
-        title=f"EU AI Act Assessment — {row.name} (#{prior + 1})",
+        title="",
         status="questionnaire_pending",
     )
     session.add(assessment)
-    # Flush so the new id is usable as an FK by freshly-seeded question_states.
+    # Flush so the new id is usable as an FK by freshly-seeded question_states, and
+    # to get the trigger-assigned ``seq`` (stable, never reused after a delete).
     await session.flush()
+    # Title each cycle with its number so obligations/requirements filters and the
+    # assessments list distinguish cycles ("… (#1)", "(#2)", …).
+    assessment.title = f"EU AI Act Assessment — {row.name} (#{assessment.seq})"
     log_audit_event(
         session,
         actor=actor,
