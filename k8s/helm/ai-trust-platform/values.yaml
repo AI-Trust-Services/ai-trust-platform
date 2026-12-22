@@ -103,7 +103,7 @@ seaweedfs:
     volumeGrowthCopy1: null
   volume:
     replicas: 1
-    storageSize: 20Gi  # shared default for all clusters (dev + prod)
+    storageSize: 5Gi  # dev/kind default; override per cluster via SEAWEEDFS_VOLUME_STORAGE_SIZE (prod: 20Gi)
   filer:
     replicas: 1
   s3:

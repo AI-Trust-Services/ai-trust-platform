@@ -193,6 +193,11 @@ fi
 if [[ -n "${SEAWEEDFS_VOLUME_GROWTH_COPY1:-}" ]]; then
   flux_values_args+=(--from-literal=SEAWEEDFS_VOLUME_GROWTH_COPY1="${SEAWEEDFS_VOLUME_GROWTH_COPY1}")
 fi
+# SEAWEEDFS_VOLUME_STORAGE_SIZE — PVC size for the volume server. Chart default is 5Gi
+# (dev/kind). Override for prod (20Gi) via k8s/env/ai-trust-prod/.env.
+if [[ -n "${SEAWEEDFS_VOLUME_STORAGE_SIZE:-}" ]]; then
+  flux_values_args+=(--from-literal=SEAWEEDFS_VOLUME_STORAGE_SIZE="${SEAWEEDFS_VOLUME_STORAGE_SIZE}")
+fi
 
 kubectl create secret generic "ai-trust-flux-values-${NAMESPACE}" \
   "${flux_values_args[@]}" \

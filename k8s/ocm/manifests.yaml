@@ -108,6 +108,14 @@ spec:
         # cluster's k8s/env/<cluster>/.env. When absent, the chart leaves this unset and
         # the seaweedfs binary's own master.toml default (copy_1 = 7) applies.
         optional: true
+      - kind: Secret
+        name: ai-trust-flux-values-${NAMESPACE}
+        valuesKey: SEAWEEDFS_VOLUME_STORAGE_SIZE
+        targetPath: seaweedfs.volume.storageSize
+        # Only set by bootstrap.sh when SEAWEEDFS_VOLUME_STORAGE_SIZE is present in the
+        # cluster's k8s/env/<cluster>/.env. When absent, the chart default (5Gi) applies.
+        # Set to 20Gi on ai-trust-prod.
+        optional: true
     values:
       image:
         repository: ghcr.io/ai-trust-services/ai-trust-platform
