@@ -200,14 +200,14 @@ fi
 # namespace already deployed at the old size needs its StatefulSet (and usually its
 # PVC, since PVCs can't shrink) deleted before the new size takes effect on redeploy.
 # See k8s/ocm/manifests.yaml valuesFrom for the matching targetPath of each.
-if [[ -n "${SEAWEEDFS_VOLUME_STORAGE_SIZE:-}" ]]; then
-  flux_values_args+=(--from-literal=SEAWEEDFS_VOLUME_STORAGE_SIZE="${SEAWEEDFS_VOLUME_STORAGE_SIZE}")
+if [[ -n "${SEAWEEDFS_VOLUME_SIZE:-}" ]]; then
+  flux_values_args+=(--from-literal=SEAWEEDFS_VOLUME_SIZE="${SEAWEEDFS_VOLUME_SIZE}")
 fi
-if [[ -n "${EMBEDDING_STORAGE_SIZE:-}" ]]; then
-  flux_values_args+=(--from-literal=EMBEDDING_STORAGE_SIZE="${EMBEDDING_STORAGE_SIZE}")
+if [[ -n "${EMBEDDING_VOLUME_SIZE:-}" ]]; then
+  flux_values_args+=(--from-literal=EMBEDDING_VOLUME_SIZE="${EMBEDDING_VOLUME_SIZE}")
 fi
-if [[ -n "${CLICKHOUSE_STORAGE_SIZE:-}" ]]; then
-  flux_values_args+=(--from-literal=CLICKHOUSE_STORAGE_SIZE="${CLICKHOUSE_STORAGE_SIZE}")
+if [[ -n "${CLICKHOUSE_VOLUME_SIZE:-}" ]]; then
+  flux_values_args+=(--from-literal=CLICKHOUSE_VOLUME_SIZE="${CLICKHOUSE_VOLUME_SIZE}")
 fi
 
 kubectl create secret generic "ai-trust-flux-values-${NAMESPACE}" \
