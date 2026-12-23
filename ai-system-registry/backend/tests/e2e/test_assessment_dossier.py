@@ -7,8 +7,8 @@ There is no read endpoint (dossier display is out of scope for #366), so these
 tests assert against the DB directly via psycopg2 — the same driver the conftest
 uses for setup/teardown.
 
-Runs in stub LLM mode (THALAMUS_BASE_URL unset → stub); the pipeline's MinIO
-upload is patched so no live MinIO is required (mirrors test_assessment.py).
+Runs in stub LLM mode (THALAMUS_BASE_URL unset → stub); the pipeline's object store
+upload is patched so no live object store is required (mirrors test_assessment.py).
 """
 
 from __future__ import annotations
@@ -110,13 +110,13 @@ def _fetch_ai_output(system_id: str) -> dict | None:
 
 @pytest.fixture(autouse=True)
 def _stub_pipeline_minio():
-    """In-memory stand-in for MinIO, active for every test in this module.
+    """In-memory stand-in for object store, active for every test in this module.
 
     The questionnaire pipeline saves its result, the classification pipeline
     reads it back and saves its own, and the solver reads that — /open runs the
     whole chain. A write-only stub would leave the read-backs empty, so this
-    patches the ``minio_client`` JSON helpers with a round-trip dict store
-    (mirrors ``minio_store`` in test_assessment.py)."""
+    patches the ``object_store_client`` JSON helpers with a round-trip dict store
+    (mirrors ``object_store`` in test_assessment.py)."""
     store: dict[str, object] = {}
 
     async def _put(key: str, obj: object) -> None:
@@ -129,16 +129,16 @@ def _stub_pipeline_minio():
 
     with ExitStack() as stack:
         stack.enter_context(
-            patch("app.minio_client.put_json", new=AsyncMock(side_effect=_put))
+            patch("app.object_store_client.put_json", new=AsyncMock(side_effect=_put))
         )
         stack.enter_context(
-            patch("app.minio_client.get_json", new=AsyncMock(side_effect=_get))
+            patch("app.object_store_client.get_json", new=AsyncMock(side_effect=_get))
         )
         stack.enter_context(
             patch(
-                "app.minio_client.get_presigned_url",
+                "app.object_store_client.get_presigned_url",
                 new_callable=AsyncMock,
-                return_value="http://minio:9000/stub.json?sig=stub",
+                return_value="http://seaweedfs-s3:8333/stub.json?sig=stub",
             )
         )
         yield

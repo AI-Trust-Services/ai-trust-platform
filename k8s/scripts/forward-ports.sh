@@ -46,6 +46,22 @@ else
     echo "    cognee-eval-backend not found in ${NAMESPACE} — skipping port 8014"
 fi
 
+# SeaweedFS (operator-managed, per-namespace Seaweed CR): master UI/API 9333, filer UI 8888, S3 gateway 8333.
+# Browse http://localhost:9333 (cluster/volumes) and http://localhost:8888 (files under /buckets).
+# Skipped silently if the Seaweed CR isn't deployed (e.g. the operator isn't installed yet).
+SEAWEED_PORTS=()
+SEAWEED_SVCS=()
+for pair in seaweedfs-master:9333 seaweedfs-filer:8888 seaweedfs-s3:8333; do
+    svc="${pair%%:*}"; port="${pair##*:}"
+    if kubectl get svc "${svc}" -n "${NAMESPACE}" > /dev/null 2>&1; then
+        _forward "${svc}" "${port}"
+        SEAWEED_PORTS+=("${port}")
+        SEAWEED_SVCS+=("${svc}")
+    else
+        echo "    ${svc} not found in ${NAMESPACE} — skipping port ${port}"
+    fi
+done
+
 # Wait until every port is actually accepting TCP connections (up to 60s).
 # [MVP-off] 8003 (monitoring) + 8005 (alerts) omitted — disabled for the MVP.
 PORTS=(8001 8007 8008 8009 8010)
@@ -53,6 +69,10 @@ SVCS=(ai-system-registry-backend compliance-backend users-backend audit-backend 
 if [[ "$COGNEE_ENABLED" == "true" ]]; then
     PORTS+=(8014)
     SVCS+=(cognee-eval-backend)
+fi
+if [[ ${#SEAWEED_PORTS[@]} -gt 0 ]]; then
+    PORTS+=("${SEAWEED_PORTS[@]}")
+    SVCS+=("${SEAWEED_SVCS[@]}")
 fi
 DEADLINE=$((SECONDS + 60))
 for i in "${!PORTS[@]}"; do

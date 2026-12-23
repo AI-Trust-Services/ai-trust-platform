@@ -5,14 +5,14 @@ role labels, applying optional user overrides and computing confidence bands.
 
 The ``solve()`` function is pure.  ``resolve_latest_for_system()`` is the I/O
 wrapper used by both the /resolve router and the per-confirm re-solve in
-``confirm_question``; it owns the MinIO fetch so neither call-site duplicates it.
+``confirm_question``; it owns the object store fetch so neither call-site duplicates it.
 """
 
 from __future__ import annotations
 
 import logging
 
-from app import minio_client
+from app import object_store_client
 from app.classification_config import DEFAULT_CLASSIFICATION_CONFIG_ID
 from app.classification_constants import (
     INDETERMINATE_ANSWERS,
@@ -297,9 +297,9 @@ async def resolve_latest_for_system(
     system_id: str,
     overrides: LabelOverrides | None,
 ) -> ResolveResponse:
-    """Load the latest pipeline-2 result from MinIO and solve.
+    """Load the latest pipeline-2 result from object store and solve.
 
-    Loads the questionnaire result from MinIO only when ``overrides.answers`` is
+    Loads the questionnaire result from object store only when ``overrides.answers`` is
     non-empty (the base answer map is required for correct re-evaluation; without
     it, answered labels outside the manual overrides would evaluate False and the
     risk winner could silently fall through to MINIMAL).
@@ -309,7 +309,7 @@ async def resolve_latest_for_system(
         ValueError:  unknown label/question id or invalid riskWinner in overrides
                      (caller should map to HTTP 422).
     """
-    pipeline_result = await minio_client.list_latest_classification(
+    pipeline_result = await object_store_client.list_latest_classification(
         system_id, DEFAULT_CLASSIFICATION_CONFIG_ID
     )
     if pipeline_result is None:
@@ -323,7 +323,7 @@ async def resolve_latest_for_system(
                 f"Classification run for system '{system_id}' has no "
                 "questionnaire_run_key — cannot re-evaluate answers"
             )
-        questionnaire_result = await minio_client.get_json(questionnaire_run_key)
+        questionnaire_result = await object_store_client.get_json(questionnaire_run_key)
 
     return solve(pipeline_result, overrides, questionnaire_result)
 

@@ -4,9 +4,9 @@ All LLM work for the assessment runs in **this backend** (`app/llm/` → Thalamu
 
 | # | Pipeline | Function (file) | Does | Trigger |
 |---|---|---|---|---|
-| 1 | **Questionnaire** | `run_questionnaire_pipeline` (`questionnaire_pipeline.py`) | evidence → batched LLM calls → validate/retry → save result to MinIO | `POST /questionnaire-llm-run` (Swagger, questionnaire only) and pipeline 3 |
-| 2 | **Classification** | `run_classification` (`classification_pipeline.py`) | read the saved questionnaire result → one LLM call per active label → validate/retry → save result to MinIO | `POST /classification-llm-run` (Swagger) and pipeline 3 |
-| 3 | **AI-assessment prefill (orchestration)** | `run_assessment_prefill_pipeline` (`assessment_prefill_pipeline.py`) | runs pipeline 1, then pipeline 2 — **no LLM, validation or MinIO logic of its own** | **internal only**: started by `POST /assessment/open` (and `/start-new`, which calls `open_assessment`) as a background task, with hooks. No Swagger endpoint. |
+| 1 | **Questionnaire** | `run_questionnaire_pipeline` (`questionnaire_pipeline.py`) | evidence → batched LLM calls → validate/retry → save result to SeaweedFS | `POST /questionnaire-llm-run` (Swagger, questionnaire only) and pipeline 3 |
+| 2 | **Classification** | `run_classification` (`classification_pipeline.py`) | read the saved questionnaire result → one LLM call per active label → validate/retry → save result to SeaweedFS | `POST /classification-llm-run` (Swagger) and pipeline 3 |
+| 3 | **AI-assessment prefill (orchestration)** | `run_assessment_prefill_pipeline` (`assessment_prefill_pipeline.py`) | runs pipeline 1, then pipeline 2 — **no LLM, validation or SeaweedFS logic of its own** | **internal only**: started by `POST /assessment/open` (and `/start-new`, which calls `open_assessment`) as a background task, with hooks. No Swagger endpoint. |
 
 **Diagram A — pipelines and their triggers**
 
@@ -40,7 +40,7 @@ sequenceDiagram
   participant P2 as Pipeline 2 (classification)
   participant LLM as Thalamus LLM
   participant IDX as document-indexing (RAG)
-  participant S3 as MinIO
+  participant S3 as SeaweedFS
   participant DB as Postgres
   FE->>API: POST /assessment/open
   API->>DB: seed blank question_states, llm_status = pending
@@ -69,9 +69,9 @@ sequenceDiagram
   end
 ```
 
-**Parity (endpoint ↔ assessment).** Pipelines 1 and 2 are the *same functions* whoever triggers them; pipeline 3 only composes them. So a Swagger run and the frontend flow share the evidence, batching, parallel LLM calls, validation + retry rules, `NOT_ENOUGH_INFORMATION`/failure handling, the "no batch succeeded → error" rule, label scoping/skip rules and the MinIO keys. Default ids are shared constants (`DEFAULT_QUESTIONNAIRE_ID/PROMPT_ID`, `DEFAULT_CLASSIFICATION_CONFIG_ID/PROMPT_ID`), so an empty-body `POST` runs exactly the parameters the assessment runs. The only difference is pipeline 3's two **hooks**, passed by `/open` only: `batch_callback` (`_on_batch`: write each batch into `question_states`, auto-confirm high/medium) and `on_questionnaire_done` (`_finalize_tier`: `classify_ai_questionnaire` → tier/basis/`org_role`/`assessment_sources`, clear `llm_status`, one transaction). The Swagger endpoints never touch assessment/system rows, so a developer test cannot alter a live cycle. Pinned by `tests/e2e/test_assessment.py::test_swagger_pipelines_match_what_the_assessment_start_ran`.
+**Parity (endpoint ↔ assessment).** Pipelines 1 and 2 are the *same functions* whoever triggers them; pipeline 3 only composes them. So a Swagger run and the frontend flow share the evidence, batching, parallel LLM calls, validation + retry rules, `NOT_ENOUGH_INFORMATION`/failure handling, the "no batch succeeded → error" rule, label scoping/skip rules and the SeaweedFS keys. Default ids are shared constants (`DEFAULT_QUESTIONNAIRE_ID/PROMPT_ID`, `DEFAULT_CLASSIFICATION_CONFIG_ID/PROMPT_ID`), so an empty-body `POST` runs exactly the parameters the assessment runs. The only difference is pipeline 3's two **hooks**, passed by `/open` only: `batch_callback` (`_on_batch`: write each batch into `question_states`, auto-confirm high/medium) and `on_questionnaire_done` (`_finalize_tier`: `classify_ai_questionnaire` → tier/basis/`org_role`/`assessment_sources`, clear `llm_status`, one transaction). The Swagger endpoints never touch assessment/system rows, so a developer test cannot alter a live cycle. Pinned by `tests/e2e/test_assessment.py::test_swagger_pipelines_match_what_the_assessment_start_ran`.
 
-**Failure policy (pipeline 3).** Questionnaire run fails (or *no* batch produced a valid result) → exception → `llm_status="failed"` → the frontend's "AI pre-fill failed, retry" banner. `_finalize_tier` raises → same. The **classification run failing as a whole** (config/prompt missing, MinIO read error…) does **not** fail the prefill: pipeline 3 returns it as `PrefillOutput.classification_error` and logs `assessment_prefill.classification_failed` — its output is not shown in the UI yet (#371), so the owner's answers and tier are unaffected. Individual label failures are skipped inside pipeline 2.
+**Failure policy (pipeline 3).** Questionnaire run fails (or *no* batch produced a valid result) → exception → `llm_status="failed"` → the frontend's "AI pre-fill failed, retry" banner. `_finalize_tier` raises → same. The **classification run failing as a whole** (config/prompt missing, SeaweedFS read error…) does **not** fail the prefill: pipeline 3 returns it as `PrefillOutput.classification_error` and logs `assessment_prefill.classification_failed` — its output is not shown in the UI yet (#371), so the owner's answers and tier are unaffected. Individual label failures are skipped inside pipeline 2.
 
 **LLM output validation** (`app/llm/validators.py` + `app/llm/parsing.py`; runs inside pipelines 1 and 2, so every trigger gets it). `parse_with_retry` makes up to **3 LLM attempts**; a retry keeps the original output-token cap (`max_tokens`) and a `finish_reason=length` retry counts as failed.
 - *Syntax failure* (not a JSON **object** — a top-level array/string is rejected too) → retry with the JSON-repair prompt (`json_repair_*`).

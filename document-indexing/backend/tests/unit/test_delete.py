@@ -1,7 +1,7 @@
 """Unit tests for hard-delete orchestration (`_purge_document`), no real DB.
 
 The document row is deleted (its ON DELETE CASCADE FKs drop versions + chunks); the
-helper returns every version's MinIO key so the caller can purge the originals.
+helper returns every version's object store key so the caller can purge the originals.
 """
 
 import asyncio

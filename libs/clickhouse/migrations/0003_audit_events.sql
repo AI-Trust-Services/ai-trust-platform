@@ -13,5 +13,5 @@ CREATE TABLE IF NOT EXISTS otel.audit_events
 ) ENGINE = ReplacingMergeTree()
 PARTITION BY toYYYYMM(created_at)
 ORDER BY (created_at, id)
-TTL created_at + INTERVAL 7 DAY TO DISK 'minio'
+TTL created_at + INTERVAL 7 DAY TO DISK 'seaweedfs'
 SETTINGS storage_policy = 'tiered';

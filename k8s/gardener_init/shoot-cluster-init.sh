@@ -14,7 +14,7 @@
 # --namespace (default: ai-trust-platform):
 #   "ai-trust-platform" is the platform's existing, long-running namespace (currently
 #   deployed on ai-trust-prod) — the default when no --namespace flag is given.
-#   All 5 steps run identically for every namespace, ai-trust-platform included — nothing
+#   All 6 steps run identically for every namespace, ai-trust-platform included — nothing
 #   is special-cased. Pass --namespace=<name> to additionally provision a
 #   developer/PR namespace on a shared cluster (e.g. ai-trust-dev), derived
 #   from the PR author, so it can coexist with others:
@@ -22,9 +22,9 @@
 #   Steps are idempotent — safe to re-run for a namespace that's already set up.
 #
 # Hostnames are read from k8s/gardener_init/env/<cluster-name>/.env. For any
-# namespace other than ai-trust-platform, the app/keycloak/minio hostnames are instead
+# namespace other than ai-trust-platform, the app/keycloak/seaweedfs hostnames are instead
 # derived as subdomains of the shoot domain: <namespace>.<shoot-domain>,
-# keycloak.<namespace>.<shoot-domain>, minio.<namespace>.<shoot-domain>.
+# keycloak.<namespace>.<shoot-domain>, seaweedfs.<namespace>.<shoot-domain>.
 # Copy k8s/gardener_init/env/example/.env to env/<cluster-name>/.env and fill in before running.
 #
 # What it does (all runs, same for every namespace):
@@ -34,7 +34,10 @@
 #   3. Annotates the Traefik LB Service for Gardener-managed DNS, merging this
 #      namespace's hostnames into any already registered by other namespaces.
 #   4. Installs OCM controller + Flux (skipped if already at pinned versions).
-#   5. Applies rbac.yaml — grants the GitHub Actions OIDC identity the permissions
+#   5. Installs the cluster-wide SeaweedFS operator (CRDs + controller, skipped if already
+#      at the pinned chart version). Each namespace's Helm release then only creates its
+#      own namespaced `Seaweed` CR - full per-namespace object-store isolation.
+#   6. Applies rbac.yaml — grants the GitHub Actions OIDC identity the permissions
 #      needed by bootstrap-gardener.yml (target namespace + ocm-system namespace).
 #
 # Prerequisite: StructuredAuthentication must already be applied to the garden cluster
@@ -71,7 +74,7 @@ source "$ENV_FILE"
 
 APP_HOST="${APP_HOST:-}"
 KEYCLOAK_HOST="${KEYCLOAK_HOST:-}"
-MINIO_HOST="${MINIO_HOST:-}"
+SEAWEEDFS_HOST="${SEAWEEDFS_HOST:-}"
 
 if [[ -z "$APP_HOST" || -z "$KEYCLOAK_HOST" ]]; then
   echo "error: APP_HOST and KEYCLOAK_HOST must be set in $ENV_FILE" >&2
@@ -89,7 +92,7 @@ if [[ "$NAMESPACE" != "ai-trust-platform" ]]; then
   BASE_HOST="$APP_HOST"
   APP_HOST="${NAMESPACE}.${BASE_HOST}"
   KEYCLOAK_HOST="keycloak.${NAMESPACE}.${BASE_HOST}"
-  MINIO_HOST="minio.${NAMESPACE}.${BASE_HOST}"
+  SEAWEEDFS_HOST="seaweedfs.${NAMESPACE}.${BASE_HOST}"
 fi
 
 echo "KUBECONFIG: ${KUBECONFIG:-<not set>}"
@@ -98,7 +101,7 @@ echo "Namespace:  $NAMESPACE"
 echo "Domain:     $SHOOT_DOMAIN"
 echo ""
 
-echo "==> [1/5] Installing Traefik ingress controller (default namespace)"
+echo "==> [1/6] Installing Traefik ingress controller (default namespace)"
 if kubectl get deployment traefik -n default &>/dev/null; then
   echo "    Traefik deployment already exists — skipping install."
 else
@@ -115,7 +118,7 @@ else
 fi
 echo ""
 
-echo "==> [2/5] Requesting TLS certificate via Gardener cert-service (DNS-01, no port 80 needed)"
+echo "==> [2/6] Requesting TLS certificate via Gardener cert-service (DNS-01, no port 80 needed)"
 # Ensure the target namespace exists.
 kubectl create namespace "${NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
 # cert.gardener.cloud Certificate CRD — Gardener cert-service issues a Let's Encrypt cert
@@ -132,7 +135,7 @@ spec:
   dnsNames:
     - "${APP_HOST}"
     - "${KEYCLOAK_HOST}"
-$([ -n "${MINIO_HOST}" ] && echo "    - \"${MINIO_HOST}\"")
+$([ -n "${SEAWEEDFS_HOST}" ] && echo "    - \"${SEAWEEDFS_HOST}\"")
   secretRef:
     name: ai-trust-tls
     namespace: ${NAMESPACE}
@@ -161,13 +164,13 @@ EOF
 echo "    Created ServersTransport/${NAMESPACE}-llm-timeout (300s forwarding timeout for LLM routes)"
 echo ""
 
-echo "==> [3/5] Annotating Traefik LB Service for Gardener-managed DNS"
+echo "==> [3/6] Annotating Traefik LB Service for Gardener-managed DNS"
 echo "    Waiting for Traefik deployment to be available..."
 kubectl wait --for=condition=available deployment/traefik -n default --timeout=120s || true
 
 NEW_DNSNAMES="${APP_HOST},${KEYCLOAK_HOST}"
-if [[ -n "$MINIO_HOST" ]]; then
-  NEW_DNSNAMES="${NEW_DNSNAMES},${MINIO_HOST}"
+if [[ -n "$SEAWEEDFS_HOST" ]]; then
+  NEW_DNSNAMES="${NEW_DNSNAMES},${SEAWEEDFS_HOST}"
 fi
 
 # Merge this namespace's hostnames into whatever is already annotated instead of
@@ -186,7 +189,7 @@ kubectl annotate svc traefik -n default --overwrite \
 echo "    Annotated Traefik LB Service: ${ALL_DNSNAMES}"
 
 echo ""
-echo "==> [4/5] Installing OCM controller and Flux"
+echo "==> [4/6] Installing OCM controller and Flux"
 # Pinned versions — update together after testing on a non-prod cluster.
 # OCM controller (github.com/open-component-model/ocm-controller) and
 # OCM CLI (github.com/open-component-model/ocm) are versioned independently.
@@ -245,7 +248,32 @@ else
 fi
 
 echo ""
-echo "==> [5/5] Applying RBAC (creates ${NAMESPACE} and ocm-system roles for CI)"
+echo "==> [5/6] Installing SeaweedFS operator (cluster-wide, once per cluster)"
+# Pinned chart version - bump after testing on a non-prod cluster. rbac.clusterWide=true
+# because ai-trust-dev hosts dynamically-created per-PR namespaces, each with its own
+# Seaweed CR (a static watchNamespaces list isn't workable).
+SEAWEEDFS_OPERATOR_VERSION="0.2.4"
+SEAWEEDFS_OPERATOR_NAMESPACE="seaweedfs-system"
+if ! command -v helm &>/dev/null; then
+  echo "error: helm is required to install the SeaweedFS operator" >&2
+  exit 1
+fi
+INSTALLED_CHART=$(helm status seaweedfs-operator -n "${SEAWEEDFS_OPERATOR_NAMESPACE}" -o json 2>/dev/null \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["chart"]["metadata"]["version"])' 2>/dev/null || true)
+if [[ "$INSTALLED_CHART" == "$SEAWEEDFS_OPERATOR_VERSION" ]]; then
+  echo "    SeaweedFS operator ${SEAWEEDFS_OPERATOR_VERSION} already installed - skipping."
+else
+  echo "    SeaweedFS operator ${INSTALLED_CHART:-not installed}, want ${SEAWEEDFS_OPERATOR_VERSION} - installing/upgrading."
+  helm upgrade --install seaweedfs-operator oci://ghcr.io/seaweedfs/charts/seaweedfs-operator \
+    --version "${SEAWEEDFS_OPERATOR_VERSION}" \
+    --namespace "${SEAWEEDFS_OPERATOR_NAMESPACE}" --create-namespace \
+    --set rbac.clusterWide=true \
+    --wait
+  echo "    SeaweedFS operator ${SEAWEEDFS_OPERATOR_VERSION} installed."
+fi
+
+echo ""
+echo "==> [6/6] Applying RBAC (creates ${NAMESPACE} and ocm-system roles for CI)"
 sed "s/\${NAMESPACE}/${NAMESPACE}/g" "$SCRIPT_DIR/rbac.yaml" | kubectl apply -f -
 
 # The `garden-reinstall` PR label force-deletes StatefulSets/ReplicaSets/Pods in the PR author's

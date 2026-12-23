@@ -1,6 +1,6 @@
 """E2E tests for branding API endpoints.
 
-Tests the full HTTP contract against real Postgres. MinIO operations are patched.
+Tests the full HTTP contract against real Postgres. object store operations are patched.
 Covers:
   - GET/PUT branding (draft/published modes)
   - Upload validation (asset_type, content_type, size)
@@ -170,7 +170,7 @@ class TestUploadLogo:
 
     @pytest.mark.asyncio
     async def test_upload_logo_success(self, client):
-        # MinIO is mocked — this tests the route wiring and validation
+        # object store is mocked — this tests the route wiring and validation
         resp = await client.post(
             "/v1/branding/upload/logo_icon",
             files={"file": ("icon.svg", b"<svg></svg>", "image/svg+xml")},
@@ -509,7 +509,7 @@ class TestPublicAsset:
 
     @pytest.mark.asyncio
     async def test_returns_asset(self, client):
-        # MinIO get_file is mocked to return (b"<svg></svg>", "image/svg+xml")
+        # object store get_file is mocked to return (b"<svg></svg>", "image/svg+xml")
         resp = await client.get("/v1/branding/public/asset/branding/logo_icon/icon.svg")
         assert resp.status_code == 200
         assert resp.headers["content-type"] == "image/svg+xml"

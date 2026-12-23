@@ -2,7 +2,7 @@
 
 Reads AI system registration data and optional RAG documents, calls the LLM
 using the configured system prompt and questionnaire, and persists the result
-as a versioned JSON file in MinIO.
+as a versioned JSON file in object store.
 
 This is the **only** implementation of the questionnaire run. It is called by
 ``POST /questionnaire-llm-run`` (no callback) and by the AI-assessment prefill
@@ -31,7 +31,7 @@ import httpx
 from ai_trust_logging import correlation_id_var, get_logger
 from ai_trust_persistence import SessionLocal
 from ai_trust_persistence.models.ai_system import AISystem
-from app import minio_client
+from app import object_store_client
 from app.llm.client import RuntimeConfig, chat, resolve_runtime_config
 from app.llm.parsing import LLMParseError, parse_with_retry
 from app.llm.templates import load_questionnaire, load_template
@@ -401,7 +401,7 @@ async def run_questionnaire_pipeline(
     (allowlisted registration data + best-effort RAG chunks), split the
     questionnaire into independent dependency groups, run one LLM call per group
     **in parallel** (each validated against its group's question config, with
-    retries), merge, and store the result in MinIO.
+    retries), merge, and store the result in object store.
 
     ``batch_callback`` (optional) is awaited with each batch's validated
     ``results`` as soon as that batch completes, so callers can persist partial
@@ -515,11 +515,13 @@ async def run_questionnaire_pipeline(
 
     result = {"results": merged}
 
-    # 5. Persist to MinIO.
+    # 5. Persist to object store.
     timestamp = datetime.now(UTC)
     run_key = _result_key(system_id, questionnaire_id, timestamp)
-    await minio_client.put_json(run_key, result)
-    presigned_url = await minio_client.get_presigned_url(run_key, expires_hours=24)
+    await object_store_client.put_json(run_key, result)
+    presigned_url = await object_store_client.get_presigned_url(
+        run_key, expires_hours=24
+    )
 
     logger.info(
         "questionnaire_pipeline.completed",

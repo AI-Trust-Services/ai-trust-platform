@@ -1,0 +1,118 @@
+# Object storage - a namespaced `Seaweed` CR reconciled by the cluster-wide seaweedfs-operator
+# (installed once per cluster, NOT by this chart: `make operators` on kind, shoot-cluster-init.sh
+# on Gardener). The operator creates the master/volume/filer/s3 workloads in this namespace, so
+# every namespace gets its own isolated object store + PVC.
+#
+# Services the operator creates for CR name "seaweedfs": seaweedfs-master:9333,
+# seaweedfs-filer:8888, seaweedfs-s3:{{ .Values.seaweedfs.s3.port }}. Volume server PVC: mount0-seaweedfs-volume-0.
+#
+# Secrets referenced here are built by k8s/scripts/bootstrap.sh (they carry credentials):
+#   seaweedfs-filer-config / filer.toml - filer metadata store -> this namespace's Postgres
+#   seaweedfs-s3-config    / s3.json    - the single shared S3 root identity
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Seaweed
+metadata:
+  name: seaweedfs
+spec:
+  image: {{ .Values.image.repository }}/seaweedfs:{{ .Values.image.tag }}
+  imagePullPolicy: {{ .Values.image.pullPolicy }}
+  {{- if .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml .Values.imagePullSecrets | nindent 4 }}
+  {{- end }}
+  master:
+    replicas: {{ .Values.seaweedfs.master.replicas }}
+    {{- if .Values.seaweedfs.master.volumeSizeLimitMB }}
+    # Caps how large a single SeaweedFS "volume" (its unit of pre-allocation) can grow —
+    # this is a MASTER flag (-volumeSizeLimitMB), not a volume-server one, even though it
+    # governs the volume servers' behavior. The seaweedfs binary defaults this to 30720
+    # (30GB) regardless of the volume server's PVC size below, so a small storageSize
+    # (e.g. 5Gi) only ever fits ONE volume total on the node — the first collection to
+    # request a volume gets it, and every other collection/bucket is permanently stuck
+    # with zero writable volumes (uploads 500 with "No writable volumes and no free
+    # volumes left"). Set this well under volume.storageSize so multiple volumes fit.
+    volumeSizeLimitMB: {{ .Values.seaweedfs.master.volumeSizeLimitMB }}
+    {{- end }}
+    {{- if .Values.seaweedfs.master.volumeGrowthCopy1 }}
+    # master.toml [master.volume_growth] copy_1 override — SeaweedFS's default (7)
+    # pre-allocates 7 un-replicated volumes per grow request. With a small per-namespace
+    # disk (volumeSizeLimitMB above), the first collection to request growth can claim
+    # most/all available volume slots at once, leaving every other collection/bucket
+    # permanently stuck with zero writable volumes even though free capacity exists on
+    # disk. Setting this to 1 makes each grow request claim only what it needs so
+    # capacity is shared fairly across collections. The operator mounts this as
+    # master.toml via a ConfigMap it manages (not configSecret below, which is filer/s3
+    # credentials only).
+    config: |
+      [master.volume_growth]
+      copy_1 = {{ .Values.seaweedfs.master.volumeGrowthCopy1 }}
+      copy_other = {{ .Values.seaweedfs.master.volumeGrowthCopy1 }}
+    {{- end }}
+  volume:
+    replicas: {{ .Values.seaweedfs.volume.replicas }}
+    requests:
+      storage: {{ .Values.seaweedfs.volume.storageSize }}
+  filer:
+    replicas: {{ .Values.seaweedfs.filer.replicas }}
+    configSecret:
+      name: seaweedfs-filer-config
+      key: filer.toml
+  s3:
+    replicas: {{ .Values.seaweedfs.s3.replicas }}
+    port: {{ .Values.seaweedfs.s3.port }}
+    configSecret:
+      name: seaweedfs-s3-config
+      key: s3.json
+---
+# Unlike the S3 gateway (credential-checked via configSecret above), the master, volume
+# and filer servers have no authentication of their own - e.g. the filer's raw HTTP API
+# happily serves GET/POST on /buckets/<bucket>/... to anyone who can reach port 8888.
+# Relying on the ClusterIP Services + namespace naming alone isn't an access-control
+# boundary: on this shared cluster, any pod in ANY other namespace can resolve
+# seaweedfs-filer.<this-namespace>.svc and read/write this namespace's object store
+# directly, bypassing OBJECT_STORE_ROOT_USER/PASSWORD entirely. Restrict ingress to these
+# three components to pods already running in this namespace (the S3 gateway, the
+# components themselves, and the bucket-init Job) - cross-namespace traffic is dropped.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seaweedfs-internal-restrict
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["seaweedfs"]
+      - key: app.kubernetes.io/component
+        operator: In
+        values: ["master", "volume", "filer"]
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+{{- include "ai-trust.assertNoNodePortInCloud" (dict "ctx" $ "name" "seaweedfs.s3.serviceType" "serviceType" .Values.seaweedfs.s3.serviceType) }}
+{{- if eq (.Values.seaweedfs.s3.serviceType | default "ClusterIP") "NodePort" }}
+---
+# kind-only Service, gated above: never renders when ingress.enabled is true (Gardener/cloud
+# uses the Ingress + ingress.seaweedfsHost instead - see templates/ingress.yaml). On kind the
+# operator's ServiceSpec has no nodePort field, so expose the S3 gateway to the host
+# (kind-config.yaml maps hostPort 19000 -> 30900) through a separate NodePort Service that
+# selects the operator-managed gateway pods by their standard labels.
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs-s3-nodeport
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/managed-by: seaweedfs-operator
+    app.kubernetes.io/name: seaweedfs
+    app.kubernetes.io/component: s3
+    app.kubernetes.io/instance: seaweedfs
+  ports:
+    - name: s3-http
+      port: {{ .Values.seaweedfs.s3.port }}
+      targetPort: {{ .Values.seaweedfs.s3.port }}
+      nodePort: {{ .Values.seaweedfs.s3.nodePort }}
+{{- end }}

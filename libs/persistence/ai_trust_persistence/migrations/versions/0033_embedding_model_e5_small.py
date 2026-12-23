@@ -29,7 +29,7 @@ NEW_DIM = 384
 
 def _reindex(dim: int) -> None:
     # Chunks hold vectors of the old dimension — invalid under the new model. Drop them
-    # and reset their versions so the worker re-indexes from the originals in MinIO.
+    # and reset their versions so the worker re-indexes from the originals in object store.
     op.execute("DELETE FROM document_chunks")
     op.execute(
         "UPDATE document_versions "

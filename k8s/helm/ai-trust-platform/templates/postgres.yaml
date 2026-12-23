@@ -58,6 +58,7 @@ spec:
           requests:
             storage: {{ .Values.postgres.storageSize }}
 ---
+{{- include "ai-trust.assertNoNodePortInCloud" (dict "ctx" $ "name" "postgres.serviceType" "serviceType" .Values.postgres.serviceType) }}
 apiVersion: v1
 kind: Service
 metadata:

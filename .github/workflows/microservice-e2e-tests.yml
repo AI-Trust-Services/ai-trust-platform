@@ -6,12 +6,12 @@ name: "Pre-merge check: microservice E2E tests"
 #   - Postgres  — for services whose e2e suite exercises real DB persistence
 #   - ClickHouse — for alerts, audit, and monitoring (event storage)
 #
-# MinIO is NOT needed: admin, compliance, and document-indexing mock all MinIO
+# the object store is NOT needed: admin, compliance, and document-indexing mock all the object store
 # calls in their e2e conftests. ClickHouse tables are created by each conftest
-# with plain MergeTree() — no tiered storage policy, no MinIO dependency.
+# with plain MergeTree() — no tiered storage policy, no the object store dependency.
 #
 # cognee-eval uses in-memory SQLite and mocks all cognee calls — no infra required.
-# document-indexing mocks MinIO — only Postgres is required.
+# document-indexing mocks the object store — only Postgres is required.
 
 on:
   pull_request:

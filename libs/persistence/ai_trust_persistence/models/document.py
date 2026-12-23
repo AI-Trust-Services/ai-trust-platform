@@ -1,7 +1,7 @@
 """Document indexing models: documents, versions, and indexed chunks.
 
 An uploaded document is linked to an AI system (``Document``). Each upload of its
-content is a ``DocumentVersion`` carrying the MinIO object key and the async
+content is a ``DocumentVersion`` carrying the object store object key and the async
 indexing ``status`` (pending → processing → indexed / failed) — that status column
 is the single source of truth exposed by the API (acceptance criterion 1).
 
@@ -55,7 +55,7 @@ class Document(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     # Vestigial: delete is now a hard delete (the document row is removed and its
-    # versions/chunks/MinIO originals purged), so nothing ever sets this. Retained so
+    # versions/chunks/object store originals purged), so nothing ever sets this. Retained so
     # the `deleted_at IS NULL` retrieval filters stay valid no-ops; drop in a future
     # cleanup migration if soft delete is not reintroduced.
     deleted_at: Mapped[datetime | None] = mapped_column(

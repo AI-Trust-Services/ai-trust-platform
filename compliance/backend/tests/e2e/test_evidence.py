@@ -265,7 +265,7 @@ async def test_download_url_404_for_evidence_without_file(client: httpx.AsyncCli
 async def test_evidence_response_does_not_expose_internal_file_path(
     client: httpx.AsyncClient,
 ):
-    """file_path is an internal MinIO key and must not appear in list/get responses."""
+    """file_path is an internal object store key and must not appear in list/get responses."""
     # create_evidence() sets no file — use direct POST so file_path is populated in DB
     req = await create_requirement(client)
     r = await client.post(

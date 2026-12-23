@@ -6,7 +6,7 @@ operational reference. For **how to install/deploy** MT (and why single-tenant i
 [mt_install.md](mt_install.md).
 
 Isolation is **physical, per store** — each tenant gets its own Postgres schema (reached through
-a per-tenant Postgres role), its own ClickHouse database, and its own MinIO bucket prefix. There
+a per-tenant Postgres role), its own ClickHouse database, and its own SeaweedFS bucket prefix. There
 is no in-row tenant discriminator: a request is *routed* to the tenant's own store and Postgres
 denies cross-tenant access at the privilege level.
 
@@ -28,7 +28,7 @@ The tenant id = the Platform Mesh **account** (kcp logical-cluster id). See ADR-
 one tenant. The org's Keycloak realm mints the tenant into the token (in the `tenant_id` claim);
 realm name == org account. The tenant string is used to derive the tenant's store names:
 `tenant_<org>` Postgres schema, `t_<org>` Postgres role, `tenant_<org>` ClickHouse database, and
-the `t/<tenant>/…` MinIO object-key prefix (`-`→`_` where an identifier is required).
+the `t/<tenant>/…` SeaweedFS object-key prefix (`-`→`_` where an identifier is required).
 
 ## Request → store flow (jwt mode)
 
@@ -52,7 +52,7 @@ the `t/<tenant>/…` MinIO object-key prefix (`-`→`_` where an identifier is r
    filter. The instrumented app emits its tenant as the OTLP resource attribute
    `ai_trust.tenant_id`; the consumer routes each span to that tenant's database (SEC-C3).
    Fail-closed: no tenant → the legacy `otel` database, which holds no real tenant rows.
-6. **MinIO:** new evidence object keys are prefixed `t/<tenant>/evidence/...`; downloads use the
+6. **SeaweedFS:** new evidence object keys are prefixed `t/<tenant>/evidence/...`; downloads use the
    key stored on the tenant-scoped evidence row, so cross-tenant download is blocked at the DB
    (that row is only reachable inside the tenant's own schema). SEC-C3.
 
@@ -61,7 +61,7 @@ the `t/<tenant>/…` MinIO object-key prefix (`-`→`_` where an identifier is r
 - Unresolved tenant in jwt mode → HTTP 401 (middleware).
 - Forged / unsigned / wrong-issuer token → tenant unresolved (verification fails).
 - A tenant can never reach another tenant's rows: the per-tenant Postgres role has no privilege
-  on any other schema, and ClickHouse/MinIO are physically separate databases/buckets.
+  on any other schema, and ClickHouse/SeaweedFS are physically separate databases/buckets.
 - `TENANCY_MODE=single` → all of the above is a no-op.
 
 ## Non-request contexts

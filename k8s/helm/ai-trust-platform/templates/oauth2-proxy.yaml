@@ -65,6 +65,7 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
 ---
+{{- include "ai-trust.assertNoNodePortInCloud" (dict "ctx" $ "name" "oauthProxy.serviceType" "serviceType" .Values.oauthProxy.serviceType) }}
 apiVersion: v1
 kind: Service
 metadata:

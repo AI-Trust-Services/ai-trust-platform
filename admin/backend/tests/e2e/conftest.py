@@ -30,12 +30,12 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 # Must be set before app.main is imported — branding_storage reads these at import time.
-os.environ.setdefault("MINIO_ENDPOINT", "localhost:9000")
-os.environ.setdefault("MINIO_PUBLIC_ENDPOINT", "localhost:9000")
-os.environ.setdefault("MINIO_ROOT_USER", "minioadmin")
-os.environ.setdefault("MINIO_ROOT_PASSWORD", "minioadmin")
-os.environ.setdefault("MINIO_SECURE", "false")
-os.environ.setdefault("MINIO_REGION", "us-east-1")
+os.environ.setdefault("OBJECT_STORE_ENDPOINT", "localhost:9000")
+os.environ.setdefault("OBJECT_STORE_PUBLIC_ENDPOINT", "localhost:9000")
+os.environ.setdefault("OBJECT_STORE_ROOT_USER", "seaweedadmin")
+os.environ.setdefault("OBJECT_STORE_ROOT_PASSWORD", "seaweedadmin")
+os.environ.setdefault("OBJECT_STORE_SECURE", "false")
+os.environ.setdefault("OBJECT_STORE_REGION", "us-east-1")
 
 # Set a placeholder DATABASE_URL at collection time so ai_trust_persistence can
 # be imported during test collection. The real test DB URL is set in e2e_setup
@@ -167,7 +167,7 @@ def _reset_platform_settings() -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def e2e_setup():
-    """Auto-skip if Postgres unreachable; patch MinIO and OpenFGA for all tests."""
+    """Auto-skip if Postgres unreachable; patch object store and OpenFGA for all tests."""
     if not _pg_reachable():
         pytest.skip(
             f"Postgres not reachable at {_PG_HOST}:{_PG_PORT} — start Docker Compose first"

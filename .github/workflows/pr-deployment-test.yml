@@ -207,7 +207,7 @@ jobs:
           clickhouse_password: ${{ secrets.CLICKHOUSE_PASSWORD }}
           keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
           keycloak_client_secret: ${{ secrets.KEYCLOAK_CLIENT_SECRET }}
-          minio_root_password: ${{ secrets.MINIO_ROOT_PASSWORD }}
+          object_store_root_password: ${{ secrets.OBJECT_STORE_ROOT_PASSWORD }}
           oauth2_proxy_cookie_secret: ${{ secrets.OAUTH2_PROXY_COOKIE_SECRET }}
           postgres_password: ${{ secrets.POSTGRES_PASSWORD }}
           rabbitmq_password: ${{ secrets.RABBITMQ_PASSWORD }}

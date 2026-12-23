@@ -10,7 +10,7 @@ label the resolved risk winner.
 
 These are pure-function tests: ``hierarchy_solver.solve()`` takes a plain dict
 plus ``LabelOverrides`` and returns a ``ResolveResponse`` with no I/O, so no
-Postgres/MinIO is needed. The solver still loads the real
+Postgres/object store is needed. The solver still loads the real
 ``risk_classification/risk_role_classification_config.json`` at call time, so
 these cases exercise the production rule trees and operators exactly.
 

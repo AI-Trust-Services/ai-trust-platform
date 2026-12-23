@@ -1367,7 +1367,7 @@ async def confirm_question(
 
     # Re-solve with manual overrides so tier reflects the latest confirmed answers.
     # Runs outside the confirm session to keep the confirm txn minimal.
-    # Uses MinIO (same path as /resolve router) so the pipeline-result format is
+    # Uses object store (same path as /resolve router) so the pipeline-result format is
     # guaranteed — classification_rationale on the row can be an Intake-era shape.
     async with SessionLocal() as resession:
         all_states = await _states_by_key(resession, assessment.id)

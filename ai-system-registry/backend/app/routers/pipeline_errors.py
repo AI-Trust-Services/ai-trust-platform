@@ -12,7 +12,7 @@ from app.llm.templates import PromptTemplateError
 def map_pipeline_error(exc: Exception) -> HTTPException:
     """Translate a pipeline exception into the HTTP error the endpoints return.
 
-    * 404 — system, MinIO result, questionnaire/config or prompt file not found
+    * 404 — system, object store result, questionnaire/config or prompt file not found
     * 422 — the questionnaire run key does not belong to the system
     * 502 — the LLM produced no valid output after the retries
 

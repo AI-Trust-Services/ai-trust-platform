@@ -1,6 +1,6 @@
-"""MinIO access for the indexing worker (download originals to parse).
+"""object store access for the indexing worker (download originals to parse).
 
-Standalone copy of the backend's MinIO helper without the FastAPI dependency — the
+Standalone copy of the backend's object store helper without the FastAPI dependency — the
 worker is a plain asyncio process. Single-tenant resolves to the shared bucket; the
 per-tenant path mirrors the backend for when the worker runs a multi-tenant pass.
 """
@@ -50,10 +50,10 @@ def _get_client() -> Minio:
     global _client
     if _client is None:
         _client = Minio(
-            os.environ["MINIO_ENDPOINT"],
-            access_key=os.environ["MINIO_ROOT_USER"],
-            secret_key=os.environ["MINIO_ROOT_PASSWORD"],
-            secure=os.environ["MINIO_SECURE"].lower() == "true",
+            os.environ["OBJECT_STORE_ENDPOINT"],
+            access_key=os.environ["OBJECT_STORE_ROOT_USER"],
+            secret_key=os.environ["OBJECT_STORE_ROOT_PASSWORD"],
+            secure=os.environ["OBJECT_STORE_SECURE"].lower() == "true",
         )
     return _client
 

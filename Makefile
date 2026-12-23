@@ -5,7 +5,7 @@ NAMESPACE := ai-trust
 RELEASE := ai-trust
 CHART := k8s/helm/ai-trust-platform
 
-.PHONY: up down cluster delete-cluster configure bootstrap build install upgrade rollout reload uninstall reset-jobs status forward-ports stop-forwards prereqs test test-e2e test-int lint
+.PHONY: up down cluster delete-cluster configure operators bootstrap build install upgrade rollout reload uninstall reset-jobs status forward-ports stop-forwards prereqs test test-e2e test-int lint
 
 # Install all local development prerequisites via Homebrew.
 # Safe to re-run — Homebrew skips already-installed packages.
@@ -20,7 +20,7 @@ prereqs:
 # `configure` runs first: it PROMPTS for the tenancy mode (single vs multi-tenant) and
 # writes TENANCY_MODE into .env before bootstrap reads it. Skip the prompt in CI by
 # passing it explicitly, e.g. `TENANCY_MODE=single make up`.
-up: configure cluster bootstrap build install
+up: configure cluster operators bootstrap build install
 	@echo "==> open http://localhost:8080"
 
 # Tear the whole thing down.
@@ -42,6 +42,15 @@ delete-cluster:
 # Override: `make configure MODE=multi` or `TENANCY_MODE=jwt make up`.
 configure:
 	bash k8s/scripts/configure-tenancy.sh $(MODE)
+
+# Cluster-wide operators (installed once per cluster, like Traefik/OCM on Gardener). Must run
+# after `cluster` (needs a live cluster) and before `install` (the chart's Seaweed CR needs
+# the CRD). Idempotent. Keep the version in sync with k8s/gardener_init/shoot-cluster-init.sh.
+SEAWEEDFS_OPERATOR_VERSION := 0.2.4
+operators:
+	helm upgrade --install seaweedfs-operator oci://ghcr.io/seaweedfs/charts/seaweedfs-operator \
+		--version $(SEAWEEDFS_OPERATOR_VERSION) -n seaweedfs-system --create-namespace \
+		--set rbac.clusterWide=true --wait
 
 bootstrap:
 	bash k8s/scripts/bootstrap.sh

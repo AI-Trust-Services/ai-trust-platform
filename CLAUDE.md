@@ -23,7 +23,7 @@ make lint                                    # format Python in-place + ruff lin
 
 > **Why `make rollout`?** All local images share `:local` tag + `imagePullPolicy: IfNotPresent`. `helm upgrade` only restarts pods whose template changed; `make rollout` force-restarts every Deployment so the new image is picked up.
 
-**Stateful workloads** (`postgres`, `clickhouse`, `minio`) use `StatefulSet` + `volumeClaimTemplates` for stable PVC identity and safe RWO volume reattach on node reschedule. **OpenFGA store ID** is a Kubernetes `Secret` (`openfga-store-id`) written by the `openfga-provision` Job; backends mount it read-only at `/config/store_id`.
+**Stateful workloads** (`postgres`, `clickhouse`) use `StatefulSet` + `volumeClaimTemplates` for stable PVC identity and safe RWO volume reattach on node reschedule. **Object storage** is SeaweedFS, run as a per-namespace `Seaweed` CR (`templates/seaweedfs.yaml`) reconciled by the cluster-wide `seaweedfs-operator` (installed once per cluster: `make operators` on kind — part of `make up` — and step 5 of `shoot-cluster-init.sh` on Gardener; `rbac.clusterWide=true`). It creates `seaweedfs-master:9333`, `seaweedfs-filer:8888` and the S3 gateway `seaweedfs-s3:8333`; the filer's metadata store is this namespace's Postgres (db `seaweedfs_filer`, via the `seaweedfs-filer-config` Secret), S3 auth is one shared root identity (`seaweedfs-s3-config` Secret) — both Secrets are built by `bootstrap.sh`. Single replica, no SeaweedFS-level replication. The upstream image is mirrored (pinned) via `infra/seaweedfs/Dockerfile`. Only the `clickhouse` bucket is created by a Job (`seaweedfs-bucket-init`); every app bucket self-provisions via its backend's `ensure_bucket()`. The Job also runs `volume.growth.resume` on every deploy — SeaweedFS freezes volume growth after every master restart (no persistent state), so this is required after any fresh deploy or `garden-reinstall`. **OpenFGA store ID** is a Kubernetes `Secret` (`openfga-store-id`) written by the `openfga-provision` Job; backends mount it read-only at `/config/store_id`.
 
 ### Deploy to Gardener (OCM + Flux + GitHub Actions)
 The platform is packaged as an OCM component and deployed to Gardener shoot clusters via Flux HelmRelease. Deployments are **namespace-scoped** — a cluster can host several concurrent namespaces: `ai-trust-platform` (long-running, default on `ai-trust-prod`) plus per-developer/PR namespaces derived from the GitHub username (used on `ai-trust-dev`). See [k8s/README.md](k8s/README.md) for the full guide.
@@ -40,7 +40,7 @@ kubectl get helmrelease ai-trust-<namespace> -n ocm-system -o wide
 kubectl get pods -n <namespace>
 ```
 - Files: `.ocm/component-constructor.yaml` (descriptor), `k8s/ocm/manifests.yaml` (CRs, named per `${NAMESPACE}`), `k8s/env/<cluster>/.env` (`K8S_NAMESPACE` = cluster default namespace).
-- One-time setup: `k8s/gardener_init/shoot-cluster-init.sh <cluster> [--namespace=<namespace>]` — `--namespace` additionally provisions a developer/PR namespace on a shared cluster.
+- One-time setup: `k8s/gardener_init/shoot-cluster-init.sh <cluster> [--namespace=<namespace>]` — `--namespace` additionally provisions a developer/PR namespace on a shared cluster. The run also installs the cluster-wide SeaweedFS operator on first use (no-op afterwards); what init vs. each deploy does → [k8s/README.md](k8s/README.md#initializing-a-fresh-namespace).
 - **PR deployment test** — the `garden-deploy` label deploys the PR to a namespace derived from the PR author on `ai-trust-dev` (namespace must be initialized once via `shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>`). Details → [docs/ci-cd.md](docs/ci-cd.md).
 
 ### Run tests (any backend)
@@ -52,9 +52,9 @@ make test-e2e            # requires Postgres: make up or docker run postgres
 make test                # all tests
 ```
 - `tests/unit/` — pure unit tests, no DB.
-- `tests/e2e/` — full stack via ASGITransport; auto-creates `ai_trust_test` DB and runs Postgres migrations. Alerts, audit, and monitoring also require ClickHouse (plain `MergeTree()`, no storage policy). All other external services (MinIO, OpenFGA, etc.) are mocked.
+- `tests/e2e/` — full stack via ASGITransport; auto-creates `ai_trust_test` DB and runs Postgres migrations. Alerts, audit, and monitoring also require ClickHouse (plain `MergeTree()`, no storage policy). All other external services (SeaweedFS, OpenFGA, etc.) are mocked.
 
-**Every backend must have a `tests/e2e/` suite** — runs automatically as a PR gate via `.github/workflows/microservice-e2e-tests.yml`. Exceptions: `cognee-eval` uses in-memory SQLite; `decision-trace-analyzer` mocks ClickHouse. When adding a backend, copy the `conftest.py` from a service of similar type (Postgres-only → `overview`; Postgres + MinIO mocked → `compliance`; ClickHouse-only → `audit`; SQLite + stubs → `cognee-eval`).
+**Every backend must have a `tests/e2e/` suite** — runs automatically as a PR gate via `.github/workflows/microservice-e2e-tests.yml`. Exceptions: `cognee-eval` uses in-memory SQLite; `decision-trace-analyzer` mocks ClickHouse. When adding a backend, copy the `conftest.py` from a service of similar type (Postgres-only → `overview`; Postgres + SeaweedFS mocked → `compliance`; ClickHouse-only → `audit`; SQLite + stubs → `cognee-eval`).
 
 Workers (`audit-flush-worker`, `policy-checker-worker`, `consumers/clickhouse-consumer`) follow the same pattern — `cd <worker-dir>` instead of `cd <component>/backend`.
 
@@ -141,7 +141,7 @@ All traffic enters through port 8080 (oauth2-proxy). Frontend and backend ports 
 | OTel RMQ Bridge | http://localhost:8002 (health `/health`) |
 | RabbitMQ management | http://localhost:15672 (creds from `.env`) |
 | ClickHouse HTTP | http://localhost:8123 / db `otel` |
-| MinIO | API http://localhost:9000 · console http://localhost:9001 (creds from `.env`) |
+| SeaweedFS S3 gateway | http://localhost:19000 (kind NodePort 30900; creds `OBJECT_STORE_ROOT_*` from `.env`; no console) |
 
 ## Authentication and Authorization
 
@@ -152,7 +152,7 @@ All traffic enters through port 8080 (oauth2-proxy). Frontend and backend ports 
 The platform runs in one of two tenancy modes, selected by `TENANCY_MODE` env var (default `single`). The tenancy layer (`libs/tenancy`) is a no-op in `single` mode.
 
 - **`single`** (default) — one organization. Tenant middleware not registered, plain `public` Postgres schema, one Keycloak realm. Mode for the local kind install and any standalone single-org deploy.
-- **`jwt`** — multi-tenant. Tenant resolved from a `tenant_id` OIDC claim (`TENANT_CLAIM`), verified against `TENANCY_JWKS_ISSUER_BASE`. Schema-per-tenant Postgres, per-tenant Keycloak realm, per-tenant ClickHouse DB / MinIO bucket. Normally provisioned by the MSP operator bundle — selecting `jwt` alone is not enough.
+- **`jwt`** — multi-tenant. Tenant resolved from a `tenant_id` OIDC claim (`TENANT_CLAIM`), verified against `TENANCY_JWKS_ISSUER_BASE`. Schema-per-tenant Postgres, per-tenant Keycloak realm, per-tenant ClickHouse DB / SeaweedFS bucket. Normally provisioned by the MSP operator bundle — selecting `jwt` alone is not enough.
 
 `make up` prompts for the mode and writes `TENANCY_MODE` into `.env`. Set non-interactively: `TENANCY_MODE=<single|jwt> make up`.
 
@@ -215,8 +215,8 @@ All backends are **FastAPI 0.115 + Python 3.12** on port 8001+:
 The 9 frontends plus `libs/ui` / `libs/react-hooks` are one **npm workspace** — root `package.json` (`workspaces`) + a single root `package-lock.json`; there are no per-frontend lockfiles. Install once at the root (`npm ci`), which hoists deps to `/node_modules` (a single React instance; each `vite.config.ts` also sets `resolve.dedupe: ["react","react-dom"]`). Build/typecheck a frontend with `npm -w <component>/frontend run <script>`. Frontend Dockerfiles do a root-first install (preserving the repo tree under `/app` so the `@ai-trust/*` aliases resolve) and copy **every** workspace manifest before `npm ci`.
 - **Native-binary caveat (npm optional-deps bug [#4828]).** `npm install` on macOS writes only the host platform's native optional deps into the lock, so the Linux Docker/CI builds can't find them (`rollup`, `lightningcss`, `@tailwindcss/oxide`, `esbuild`). The root `package.json` pins the Linux x64+arm64 (gnu+musl) variants explicitly under `optionalDependencies` so the lock is cross-platform. **When a `vite`/`tailwindcss` bump changes the resolved `rollup`/`lightningcss`/`@tailwindcss/oxide`/`esbuild` version, bump these pins to match** (exact version, or `npm ci` fails with a binary/version mismatch).
 
-### ClickHouse cold storage (tiered MergeTree → MinIO)
-`gen_ai_spans` and `alert_events` use two tiers: **hot** (local disk, default) and **cold** (MinIO S3, triggered by age > 7 days or hot disk > 90% full). Cold data stays queryable; no delete TTL. Swap to AWS S3 via three env vars, no code change. Storage policy in `otel-pipeline/clickhouse-config/config.d/storage.xml`.
+### ClickHouse cold storage (tiered MergeTree → SeaweedFS)
+`gen_ai_spans` and `alert_events` use two tiers: **hot** (local disk, default) and **cold** (SeaweedFS S3, triggered by age > 7 days or hot disk > 90% full). Cold data stays queryable; no delete TTL. Swap to AWS S3 via three env vars, no code change. Storage policy in `otel-pipeline/clickhouse-config/config.d/storage.xml`.
 
 ## Shell (`shell/`)
 
@@ -229,7 +229,7 @@ Static HTML + `luigi-config.js` served by nginx (Luigi core from CDN). The shell
 
 ## MVP scope — disabling services without removing code
 
-**Enabled:** core governance (registry, compliance, overview, users/IAM, admin, shell + Postgres/Keycloak/OpenFGA/MinIO), RAG indexing (document-indexing, embedding-service), Audit (backend/frontend, audit-flush-worker, ClickHouse). **Disabled:** GenAI-Observability (monitoring, alerts, decision-trace-analyzer), OTLP pipeline (otel-collector, otel-rmq-bridge, otel-clickhouse-consumer) and with them RabbitMQ. ClickHouse stays — Audit always needs it.
+**Enabled:** core governance (registry, compliance, overview, users/IAM, admin, shell + Postgres/Keycloak/OpenFGA/SeaweedFS), RAG indexing (document-indexing, embedding-service), Audit (backend/frontend, audit-flush-worker, ClickHouse). **Disabled:** GenAI-Observability (monitoring, alerts, decision-trace-analyzer), OTLP pipeline (otel-collector, otel-rmq-bridge, otel-clickhouse-consumer) and with them RabbitMQ. ClickHouse stays — Audit always needs it.
 
 **Nothing is deleted** — a service is switched off by config across build, OCM, Helm, nginx and nav layers; grep `[MVP-off]` to find every toggle.
 
@@ -315,12 +315,12 @@ Reusable document indexing + retrieval service (chunk → embed → hybrid dense
 All credentials load from `.env` (gitignored; copy from `.env.example`, never commit). All services use `os.environ["KEY"]` (fail-fast). **Exception:** SMTP settings are optional — `SMTP_HOST` unset → registry skips email.
 
 See `.env.example` for the full list. Notable groups:
-- **Infra creds** — `POSTGRES_*`, `RABBITMQ_*`, `CLICKHOUSE_*`, `MINIO_ROOT_*`, `DATABASE_URL`.
+- **Infra creds** — `POSTGRES_*`, `RABBITMQ_*`, `CLICKHOUSE_*`, `OBJECT_STORE_ROOT_*`, `DATABASE_URL`.
 - **Tenancy** — `TENANCY_MODE` (`single` / `jwt`), `TENANCY_JWKS_ISSUER_BASE` (required if `jwt`), `TENANT_CLAIM` (`tenant_id`).
 - **`ALLOWED_ORIGINS`** — comma-separated CORS origins; app refuses to start if unset.
 - **`VITE_*`** — API base URLs and cross-MFE deep-link URLs baked into frontend bundles at build time.
 - **Auth** — `KEYCLOAK_*`, `USERS_BACKEND_CLIENT_SECRET`, `APP_PUBLIC_URL`, `APP_ADMIN_*`, `OAUTH2_PROXY_COOKIE_SECRET` (exactly 16/24/32 chars).
-- **compliance MinIO** — `MINIO_ENDPOINT` (in-cluster uploads), `MINIO_PUBLIC_ENDPOINT` (presigned URLs), `MINIO_SECURE`, `MINIO_REGION`.
+- **Object store (SeaweedFS S3)** — `OBJECT_STORE_ENDPOINT` (in-cluster uploads), `OBJECT_STORE_PUBLIC_ENDPOINT` (presigned URLs), `OBJECT_STORE_SECURE` (in-cluster TLS, normally `false`), `OBJECT_STORE_PUBLIC_SECURE` (presigned URL scheme — set `true` on Gardener where Traefik terminates TLS; falls back to `OBJECT_STORE_SECURE`), `OBJECT_STORE_REGION`.
 - **alerts** — `ALERT_POLL_INTERVAL` (10 dev, 60+ prod).
 - **external read API** — `EXTERNAL_API_TOKEN` (static bearer for `/api/registry/v1/external/*`; unset → 503), `EXTERNAL_API_SERVICE_PRINCIPAL` (default `svc-external-api`). Single-tenant only. Details → [ai-system-registry/CLAUDE.md](ai-system-registry/CLAUDE.md).
 - **admin SMTP** — `SMTP_*` seed `platform_settings` on first startup; DB value wins afterwards. The registry reads these vars **directly from env** for notifications — it does not read `platform_settings`, so Admin UI SMTP changes do not affect registry emails.

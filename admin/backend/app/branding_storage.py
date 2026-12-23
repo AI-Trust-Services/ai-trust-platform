@@ -1,4 +1,4 @@
-"""MinIO client for branding asset storage (tenant-aware, async-wrapped)."""
+"""object store client for branding asset storage (tenant-aware, async-wrapped)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from minio.error import S3Error
 
 from ai_trust_logging import get_logger
 
-# Tenant-aware bucket routing (same pattern as compliance/minio_client.py)
+# Tenant-aware bucket routing (same pattern as compliance/object_store_client.py)
 try:
     from ai_trust_tenancy import tenant_id_var
     from ai_trust_tenancy.config import MODE as _TENANCY_MODE
@@ -89,7 +89,7 @@ def _current_tenant() -> str | None:
 
 
 def bucket_name() -> str:
-    """The MinIO bucket for the current request's tenant.
+    """The object store bucket for the current request's tenant.
 
     single mode: shared `branding-assets` bucket.
     jwt mode: `tenant-<org>` bucket (same bucket as evidence, different key prefix).
@@ -114,10 +114,10 @@ def _get_client() -> Minio:
     global _client
     if _client is None:
         _client = Minio(
-            os.environ["MINIO_ENDPOINT"],
-            access_key=os.environ["MINIO_ROOT_USER"],
-            secret_key=os.environ["MINIO_ROOT_PASSWORD"],
-            secure=os.environ.get("MINIO_SECURE", "false").lower() == "true",
+            os.environ["OBJECT_STORE_ENDPOINT"],
+            access_key=os.environ["OBJECT_STORE_ROOT_USER"],
+            secret_key=os.environ["OBJECT_STORE_ROOT_PASSWORD"],
+            secure=os.environ.get("OBJECT_STORE_SECURE", "false").lower() == "true",
         )
     return _client
 
@@ -126,11 +126,11 @@ def _get_presign_client() -> Minio:
     global _presign_client
     if _presign_client is None:
         _presign_client = Minio(
-            os.environ["MINIO_PUBLIC_ENDPOINT"],
-            access_key=os.environ["MINIO_ROOT_USER"],
-            secret_key=os.environ["MINIO_ROOT_PASSWORD"],
-            secure=os.environ.get("MINIO_SECURE", "false").lower() == "true",
-            region=os.environ.get("MINIO_REGION", "us-east-1"),
+            os.environ["OBJECT_STORE_PUBLIC_ENDPOINT"],
+            access_key=os.environ["OBJECT_STORE_ROOT_USER"],
+            secret_key=os.environ["OBJECT_STORE_ROOT_PASSWORD"],
+            secure=os.environ.get("OBJECT_STORE_SECURE", "false").lower() == "true",
+            region=os.environ.get("OBJECT_STORE_REGION", "us-east-1"),
         )
     return _presign_client
 
@@ -139,7 +139,7 @@ def _ensure_bucket_sync(bucket: str) -> None:
     client = _get_client()
     if not client.bucket_exists(bucket):
         client.make_bucket(bucket)
-        logger.info("minio.bucket_created", extra={"bucket": bucket})
+        logger.info("object_store.bucket_created", extra={"bucket": bucket})
 
 
 async def ensure_bucket() -> None:
@@ -314,7 +314,7 @@ async def upload_file(
 
 
 def _get_file_sync(bucket: str, key: str) -> tuple[bytes, str]:
-    """Fetch file bytes and content type from MinIO."""
+    """Fetch file bytes and content type from object store."""
     client = _get_client()
     response = client.get_object(bucket, key)
     try:

@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 _OWNER = "owner1"
-_STUB_PRESIGNED = "http://minio:9000/stub.json?sig=stub"
+_STUB_PRESIGNED = "http://seaweedfs-s3:8333/stub.json?sig=stub"
 
 
 def _hdr(user: str = _OWNER) -> dict:
@@ -24,8 +24,8 @@ def _hdr(user: str = _OWNER) -> dict:
 
 
 @pytest.fixture(autouse=True)
-def minio_store():
-    """In-memory MinIO stand-in — same pattern as test_assessment.py."""
+def object_store():
+    """In-memory object store stand-in — same pattern as test_assessment.py."""
     store: dict[str, object] = {}
 
     async def _put(key: str, obj: object) -> None:
@@ -48,21 +48,21 @@ def minio_store():
 
     with ExitStack() as stack:
         stack.enter_context(
-            patch("app.minio_client.put_json", new=AsyncMock(side_effect=_put))
+            patch("app.object_store_client.put_json", new=AsyncMock(side_effect=_put))
         )
         stack.enter_context(
-            patch("app.minio_client.get_json", new=AsyncMock(side_effect=_get))
+            patch("app.object_store_client.get_json", new=AsyncMock(side_effect=_get))
         )
         stack.enter_context(
             patch(
-                "app.minio_client.get_presigned_url",
+                "app.object_store_client.get_presigned_url",
                 new_callable=AsyncMock,
                 return_value=_STUB_PRESIGNED,
             )
         )
         stack.enter_context(
             patch(
-                "app.minio_client.list_latest_classification",
+                "app.object_store_client.list_latest_classification",
                 new=AsyncMock(side_effect=_list_latest_classification),
             )
         )

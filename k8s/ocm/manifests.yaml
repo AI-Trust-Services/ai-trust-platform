@@ -73,20 +73,15 @@ spec:
         targetPath: ingress.keycloakHost
       - kind: Secret
         name: ai-trust-flux-values-${NAMESPACE}
-        valuesKey: INGRESS_MINIO_HOST
-        targetPath: ingress.minioHost
+        valuesKey: INGRESS_SEAWEEDFS_HOST
+        targetPath: ingress.seaweedfsHost
       - kind: Secret
         name: ai-trust-flux-values-${NAMESPACE}
         valuesKey: IMAGE_TAG
         targetPath: image.tag
-      - kind: Secret
-        name: ai-trust-flux-values-${NAMESPACE}
-        valuesKey: MINIO_IMAGE
-        targetPath: minio.image
-      - kind: Secret
-        name: ai-trust-flux-values-${NAMESPACE}
-        valuesKey: MC_IMAGE
-        targetPath: minio.mcImage
+        # Same tag every other component's image uses (image.repository/image.tag) - the
+        # chart's seaweedfs.image template resolves from these two, so there is no separate
+        # SEAWEEDFS_IMAGE/seaweedfs.image override: one variable controls every image's version.
       - kind: Secret
         name: ai-trust-flux-values-${NAMESPACE}
         valuesKey: COGNEE_GRAPH_IMAGE
@@ -95,6 +90,47 @@ spec:
         # cluster (see mirror-cognee-graph action + bootstrap.sh). When absent, Flux
         # reconciles without setting cogneeEval.graphImage — the template skips
         # rendering cognee-eval entirely (no fallback, no default image).
+        optional: true
+      - kind: Secret
+        name: ai-trust-flux-values-${NAMESPACE}
+        valuesKey: SEAWEEDFS_VOLUME_SIZE_LIMIT_MB
+        targetPath: seaweedfs.master.volumeSizeLimitMB
+        # Only set by bootstrap.sh when SEAWEEDFS_VOLUME_SIZE_LIMIT_MB is present in the
+        # cluster's k8s/env/<cluster>/.env. When absent, the chart leaves volumeSizeLimitMB
+        # unset and the seaweedfs binary's own 30720MB/volume default applies. This is a
+        # MASTER-side flag (-volumeSizeLimitMB), not a volume-server one.
+        optional: true
+      - kind: Secret
+        name: ai-trust-flux-values-${NAMESPACE}
+        valuesKey: SEAWEEDFS_VOLUME_GROWTH_COPY1
+        targetPath: seaweedfs.master.volumeGrowthCopy1
+        # Only set by bootstrap.sh when SEAWEEDFS_VOLUME_GROWTH_COPY1 is present in the
+        # cluster's k8s/env/<cluster>/.env. When absent, the chart leaves this unset and
+        # the seaweedfs binary's own master.toml default (copy_1 = 7) applies.
+        optional: true
+      - kind: Secret
+        name: ai-trust-flux-values-${NAMESPACE}
+        valuesKey: SEAWEEDFS_VOLUME_SIZE
+        targetPath: seaweedfs.volume.storageSize
+        # Only set by bootstrap.sh when SEAWEEDFS_VOLUME_SIZE is present in the
+        # cluster's k8s/env/<cluster>/.env. When absent, the chart default (5Gi) applies.
+        # Set to 20Gi on ai-trust-prod.
+        optional: true
+      - kind: Secret
+        name: ai-trust-flux-values-${NAMESPACE}
+        valuesKey: EMBEDDING_VOLUME_SIZE
+        targetPath: indexing.embedding.storageSize
+        # Only set by bootstrap.sh when EMBEDDING_VOLUME_SIZE is present in the
+        # cluster's k8s/env/<cluster>/.env. When absent, the chart default (2Gi) applies.
+        # Set to 5Gi on ai-trust-prod.
+        optional: true
+      - kind: Secret
+        name: ai-trust-flux-values-${NAMESPACE}
+        valuesKey: CLICKHOUSE_VOLUME_SIZE
+        targetPath: clickhouse.storageSize
+        # Only set by bootstrap.sh when CLICKHOUSE_VOLUME_SIZE is present in the
+        # cluster's k8s/env/<cluster>/.env. When absent, the chart default (2Gi) applies.
+        # Set to 5Gi on ai-trust-prod.
         optional: true
     values:
       image:

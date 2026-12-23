@@ -2,7 +2,7 @@
 
 Polls Postgres for ``document_versions`` in status ``pending`` (the queue is the DB —
 no broker), claims one with ``FOR UPDATE SKIP LOCKED``, then:
-  1. download the original from MinIO
+  1. download the original from object store
   2. Docling → structure-aware chunks with provenance
   3. embed passages via the shared embedding service (dense vectors)
   4. insert chunks (embedding + generated FTS column) and mark the version ``indexed``
@@ -27,7 +27,7 @@ from ai_trust_persistence.models import Document, DocumentChunk, DocumentVersion
 
 import embedding_client
 import ingest
-import minio_client
+import object_store_client
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = get_logger(__name__)
@@ -36,7 +36,7 @@ DATABASE_URL = os.environ["DATABASE_URL"]
 POLL_INTERVAL = int(os.environ.get("INDEXING_POLL_INTERVAL", "10"))
 # Multi-tenancy: isolation is schema-per-tenant, so each poll runs once per tenant with the
 # tenant ContextVar set — install_tenant_scoping then routes every query into that tenant's
-# schema (and per-tenant role), and minio_client resolves that tenant's bucket from the same
+# schema (and per-tenant role), and object_store_client resolves that tenant's bucket from the same
 # ContextVar. OWNER_DATABASE_URL (a role that can see the tenant schemas in the catalog) is
 # used ONLY to enumerate the tenants; when unset the worker does a single unscoped pass
 # (single-tenant / local dev).
@@ -202,7 +202,7 @@ async def _process(work: dict) -> None:
     ai_system_id = work["ai_system_id"]
 
     await _set_stage(version_id, "parsing")
-    data = await minio_client.download_file(work["minio_key"])
+    data = await object_store_client.download_file(work["minio_key"])
     chunks = await asyncio.to_thread(_parse_bytes, data, work["file_name"])
     if not chunks:
         raise ValueError("Document produced no chunks")

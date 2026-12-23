@@ -41,10 +41,11 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/clickhouse
-        # Wait for MinIO to be healthy — ClickHouse only needs MinIO reachable for cold
-        # storage, not for minio-init to have completed. Using waitForHttp avoids a
-        # fragility where waitForJob targeted a pruned per-revision Job on pod restarts.
-        {{- include "ai-trust.waitForHttp" (dict "name" "minio" "port" 9000 "path" "/minio/health/live" "image" .Values.waitImages.busybox) | nindent 8 }}
+        # Wait for the SeaweedFS S3 gateway to accept connections - ClickHouse only needs it
+        # reachable for cold storage, not for seaweedfs-bucket-init to have completed. A TCP
+        # wait (not HTTP) because the gateway answers anonymous requests with a non-2xx, and
+        # it avoids waitForJob targeting a pruned per-revision Job on pod restarts.
+        {{- include "ai-trust.waitForTcp" (dict "name" "seaweedfs-s3" "port" .Values.seaweedfs.s3.port "image" .Values.waitImages.busybox) | nindent 8 }}
       containers:
         - name: clickhouse
           image: {{ .Values.clickhouse.image }}
@@ -52,7 +53,7 @@ spec:
             runAsUser: 101
             runAsGroup: 101
           envFrom:
-            - secretRef: { name: {{ .Values.secretName }} } # CLICKHOUSE_USER/PASSWORD + MINIO_ROOT_USER/PASSWORD (for the S3 disk)
+            - secretRef: { name: {{ .Values.secretName }} } # CLICKHOUSE_USER/PASSWORD + OBJECT_STORE_ROOT_USER/PASSWORD (for the S3 disk)
           ports:
             - containerPort: 8123
             - containerPort: 9000
@@ -89,6 +90,7 @@ spec:
           requests:
             storage: {{ .Values.clickhouse.storageSize }}
 ---
+{{- include "ai-trust.assertNoNodePortInCloud" (dict "ctx" $ "name" "clickhouse.serviceType" "serviceType" .Values.clickhouse.serviceType) }}
 apiVersion: v1
 kind: Service
 metadata:

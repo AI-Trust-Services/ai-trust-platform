@@ -1,4 +1,4 @@
-"""MinIO client for full-manual registration supporting documents.
+"""object store client for full-manual registration supporting documents.
 
 The `minio` SDK is synchronous; all blocking calls are wrapped in
 ``asyncio.to_thread`` so they can be awaited from async request handlers without
@@ -36,10 +36,10 @@ def _get_client() -> Minio:
     global _client
     if _client is None:
         _client = Minio(
-            os.environ["MINIO_ENDPOINT"],
-            access_key=os.environ["MINIO_ROOT_USER"],
-            secret_key=os.environ["MINIO_ROOT_PASSWORD"],
-            secure=os.environ["MINIO_SECURE"].lower() == "true",
+            os.environ["OBJECT_STORE_ENDPOINT"],
+            access_key=os.environ["OBJECT_STORE_ROOT_USER"],
+            secret_key=os.environ["OBJECT_STORE_ROOT_PASSWORD"],
+            secure=os.environ["OBJECT_STORE_SECURE"].lower() == "true",
         )
     return _client
 
@@ -50,12 +50,23 @@ def _get_presign_client() -> Minio:
         # Explicit region avoids a GetBucketLocation network call at presign time —
         # the public endpoint is not reachable from inside the container, and
         # presigning must stay a purely local signing operation.
+        # OBJECT_STORE_PUBLIC_SECURE controls the presigned-URL scheme (http vs https).
+        # It must be True on Gardener (Traefik terminates TLS; an http:// presigned URL
+        # gets redirected and the HMAC signature breaks). Falls back to OBJECT_STORE_SECURE
+        # so local dev (.env: both false) needs no change.
+        public_secure = (
+            os.environ.get(
+                "OBJECT_STORE_PUBLIC_SECURE",
+                os.environ["OBJECT_STORE_SECURE"],
+            ).lower()
+            == "true"
+        )
         _presign_client = Minio(
-            os.environ["MINIO_PUBLIC_ENDPOINT"],
-            access_key=os.environ["MINIO_ROOT_USER"],
-            secret_key=os.environ["MINIO_ROOT_PASSWORD"],
-            secure=os.environ["MINIO_SECURE"].lower() == "true",
-            region=os.environ["MINIO_REGION"],
+            os.environ["OBJECT_STORE_PUBLIC_ENDPOINT"],
+            access_key=os.environ["OBJECT_STORE_ROOT_USER"],
+            secret_key=os.environ["OBJECT_STORE_ROOT_PASSWORD"],
+            secure=public_secure,
+            region=os.environ["OBJECT_STORE_REGION"],
         )
     return _presign_client
 
@@ -64,7 +75,7 @@ def _ensure_bucket_sync() -> None:
     client = _get_client()
     if not client.bucket_exists(BUCKET):
         client.make_bucket(BUCKET)
-        logger.info("minio.bucket_created", extra={"bucket": BUCKET})
+        logger.info("object_store.bucket_created", extra={"bucket": BUCKET})
 
 
 async def ensure_bucket() -> None:
@@ -75,7 +86,7 @@ async def ensure_bucket() -> None:
 def object_key(system_id: str, filename: str) -> str:
     """Deterministic, path-traversal-safe object key: ``{system_id}/{filename}``."""
     base = os.path.basename(filename.replace("\\", "/"))
-    # Cap the sanitized name: S3/MinIO enforce a 1024-byte key limit, and an arbitrarily
+    # Cap the sanitized name: S3/object store enforce a 1024-byte key limit, and an arbitrarily
     # long name passes the [\w.\-] filter untouched (would 500 on put_object).
     safe_name = re.sub(r"[^\w.\-]", "_", base).strip(".")[:200] or "file"
     return f"{system_id}/{safe_name}"
@@ -98,7 +109,8 @@ async def upload_file(
     key = object_key(system_id, filename)
     await asyncio.to_thread(_upload_sync, key, data, content_type)
     logger.info(
-        "minio.file_uploaded", extra={"bucket": BUCKET, "key": key, "size": len(data)}
+        "object_store.file_uploaded",
+        extra={"bucket": BUCKET, "key": key, "size": len(data)},
     )
     return key
 
@@ -122,7 +134,7 @@ async def put_json(key: str, obj: Any) -> None:
     data = json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
     await ensure_bucket()
     await asyncio.to_thread(_put_json_sync, key, data)
-    logger.info("minio.json_stored", extra={"key": key, "size": len(data)})
+    logger.info("object_store.json_stored", extra={"key": key, "size": len(data)})
 
 
 def _get_json_sync(key: str) -> bytes:
@@ -138,7 +150,7 @@ async def get_json(key: str) -> Any:
     """Read and parse the JSON object stored under ``key``.
 
     Raises ``KeyError`` when the object does not exist (callers map that to 404),
-    instead of leaking the MinIO SDK's ``S3Error``.
+    instead of leaking the object store SDK's ``S3Error``.
     """
     try:
         raw = await asyncio.to_thread(_get_json_sync, key)
@@ -166,9 +178,11 @@ async def delete_file(key: str) -> None:
     """Delete an object from the registration-docs bucket. Best-effort — errors logged, not raised."""
     try:
         await asyncio.to_thread(_delete_sync, key)
-        logger.info("minio.file_deleted", extra={"key": key})
+        logger.info("object_store.file_deleted", extra={"key": key})
     except Exception as e:  # noqa: BLE001 — deletion is best-effort
-        logger.warning("minio.file_delete_failed", extra={"key": key, "error": str(e)})
+        logger.warning(
+            "object_store.file_delete_failed", extra={"key": key, "error": str(e)}
+        )
 
 
 def _list_latest_classification_sync(system_id: str, config_id: str) -> Any:

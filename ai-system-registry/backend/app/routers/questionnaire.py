@@ -72,11 +72,11 @@ async def trigger_questionnaire_llm_run(
     body: QuestionnaireRunRequest,
     request: Request,
 ) -> PipelineStepOutput:
-    """Run pipeline 1 for an AI system and store the result in MinIO.
+    """Run pipeline 1 for an AI system and store the result in object store.
 
     Builds the evidence (registration data + RAG documents), answers the
     questionnaire with one validated LLM call per dependency group, and returns the
-    MinIO key, a 24-hour presigned URL, and the full ``{"results": [...]}``.
+    object store key, a 24-hour presigned URL, and the full ``{"results": [...]}``.
 
     This is exactly the questionnaire step the assessment prefill runs, minus its
     persistence hooks: it does **not** write assessment answers and does **not**

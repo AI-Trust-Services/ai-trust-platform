@@ -5,7 +5,7 @@ to a real **Gardener shoot** cluster as a **single-tenant** application, reachab
 through the cluster's shared gateway — the way the reference deployment
 `ai-trust-platform-main.ai-trust-1.ai-trust.shoot.gardener.cc-one.showroom.apeirora.eu` is run.
 
-It is a **complete** app: it brings its own PostgreSQL, ClickHouse, MinIO, RabbitMQ, **Keycloak**,
+It is a **complete** app: it brings its own PostgreSQL, ClickHouse, SeaweedFS, RabbitMQ, **Keycloak**,
 **OpenFGA**, the users/IAM service, all MFEs, and oauth2-proxy. `TENANCY_MODE=single` (see the
 "Tenancy mode" section in `CLAUDE.md`) — one organization, one Keycloak realm, no per-tenant isolation.
 
@@ -36,6 +36,13 @@ The transform applies six deltas that a values file cannot:
 ## Prerequisites
 
 - `kubectl`, `helm`, `docker`, `python3` on the workstation.
+- **SeaweedFS operator** (object storage) installed once on the cluster before the chart — the chart only
+  renders a namespaced `Seaweed` CR (`seaweed.seaweedfs.com/v1`):
+  `helm upgrade --install seaweedfs-operator oci://ghcr.io/seaweedfs/charts/seaweedfs-operator --version 0.2.4 -n seaweedfs-system --create-namespace --set rbac.clusterWide=true --wait`.
+  You must also create the `seaweedfs-filer-config` (key `filer.toml`, Postgres store `seaweedfs_filer`) and
+  `seaweedfs-s3-config` (key `s3.json`, root identity) Secrets in the target namespace — see
+  `k8s/scripts/bootstrap.sh` for the exact content — and make the `seaweedfs` image (`infra/seaweedfs/Dockerfile`)
+  pullable; the image-name transform below does not rewrite it.
 - Access to the shoot (an admin kubeconfig). On Gardener, mint a short-lived one, e.g.:
   ```bash
   kubectl --kubeconfig garden-kubeconfig.yaml create -f - --raw \
@@ -69,8 +76,8 @@ USERS_BACKEND_CLIENT_SECRET=<token_hex(16)>
 OAUTH2_PROXY_COOKIE_SECRET=<token_hex(16)>   # exactly 32 chars
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=<strong>
-MINIO_ROOT_USER=minioadmin
-MINIO_ROOT_PASSWORD=<strong>
+OBJECT_STORE_ROOT_USER=seaweedadmin
+OBJECT_STORE_ROOT_PASSWORD=<strong>
 SMTP_HOST=                                     # blank → email disabled (optional; no crash)
 THALAMUS_BASE_URL=stub                         # unset/"stub" → offline; else gateway URL incl. /v1
 SMTP_FROM_NAME="AI Trust Platform"             # MUST be quoted — bootstrap.sh sources .env
@@ -132,8 +139,8 @@ Then in a browser: open `https://<host>/`, log in as `admin` — you should see 
 ## Notes
 - **Email is optional** — leave `SMTP_HOST` blank to disable notifications (the registry backend starts
   normally). Set it (+ `SMTP_PORT`/`SMTP_FROM`/`SMTP_SSL`/`SMTP_STARTTLS`) to enable outgoing mail.
-- **Compliance evidence download** uses a MinIO presigned URL at `MINIO_PUBLIC_ENDPOINT`; in a single-host
-  setup without a `/minio` route the download link won't resolve from the browser (upload still works). Add
-  a `/minio` HTTPRoute if you need downloads.
+- **Compliance evidence download** uses a SeaweedFS presigned URL at `OBJECT_STORE_PUBLIC_ENDPOINT`; in a single-host
+  setup without a `/seaweedfs` route the download link won't resolve from the browser (upload still works). Add
+  a `/seaweedfs` HTTPRoute if you need downloads.
 - The chart Services stay `NodePort` on the shoot — harmless, since traffic enters via the gateway →
   oauth2-proxy ClusterIP. Switch to `ClusterIP` only if a NodePort collides.
