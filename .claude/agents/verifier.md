@@ -81,6 +81,15 @@ from the working tree.)
   shows the code changed, not that the old behavior was wrong.
 - **Passes on base** → finding: "this test does not catch the bug".
 - e2e tests need Postgres reachable; frontend has no test runner → "fail-before not possible" + why.
+- **Shared test DB.** Every service's e2e conftest uses one persistent DB, `ai_trust_test`, creates it
+  only if missing and runs `alembic upgrade head` — it never drops it. If the change adds a migration
+  (`git diff --name-only $BASE` touches `migrations/versions/`), the head run leaves the DB at a revision
+  the base code does not know, so the base run fails with "Can't locate revision". Before the base run,
+  reset it: from the service dir run `.venv/bin/python` with psycopg2 (host localhost, port 5432,
+  `POSTGRES_USER`/`POSTGRES_PASSWORD` or `postgres`/`postgres`, `dbname="postgres"`, autocommit) and
+  execute `DROP DATABASE IF EXISTS "ai_trust_test" WITH (FORCE)` — only that exact DB, never `ai_trust`;
+  the conftest recreates it. Run base and head **sequentially**, resetting between them. If an alembic
+  revision error still appears, report "fail-before not possible" — never count it as a reproduced bug.
 
 **b. Root cause.** Start from the symptom in the ticket (screen text, endpoint, error) and trace the
 code path to the change (grep the UI string / route). Is the change on that path and does it remove
@@ -112,7 +121,9 @@ Also: **missing tests** for criteria that are testable, and **scope creep** (cha
 ```
 VERDICT: PASS | FAIL | PARTIAL
 (PASS = CI green + every criterion MET. FAIL = a CI/test failure, a NOT MET criterion, or root
- cause not fixed. PARTIAL = otherwise — CI pending, criteria UNVERIFIED, fail-before not possible.)
+ cause not fixed. PARTIAL = otherwise — CI pending, criteria UNVERIFIED, fail-before not possible.
+ Branch mode has no CI: clean local lint, typecheck and the relevant unit/e2e tests stand in for
+ "CI green", and any SKIPPED or missing gate (e.g. e2e without Postgres) forces PARTIAL.)
 
 PR #<n> / branch <b> vs <base> · Ticket #<n> (bug | feature) | none
 CI: lint ✅ · typecheck ✅ · unit ✅ · e2e ⏳   (or local runs for a branch)

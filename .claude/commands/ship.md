@@ -12,8 +12,11 @@ Stops (🛑) are real stops: do not continue past one until the user answers.
 
 ## 0. Preflight
 - `git status --short -uno` must be empty (tracked changes). Otherwise 🛑 and tell the user to commit or stash.
-- `nc -z localhost 5432` must succeed. Otherwise 🛑 and suggest `make up` or a local Postgres.
-  (ClickHouse, `:8123`, is checked after triage if the component is alerts, audit or monitoring.)
+- `nc -z localhost 5432` must succeed. A plain `make up` does **not** expose Postgres on localhost
+  (only `make test-e2e` forwards it, and closes it afterwards), so otherwise 🛑 and tell the user to run
+  `kubectl port-forward svc/postgres 5432:5432 -n ai-trust` in another terminal (or start a local Postgres).
+  (ClickHouse, `:8123`, is checked after triage if the component is alerts, audit or monitoring — same
+  hint with `svc/clickhouse 8123:8123`.)
 - `git fetch -q origin main`. If the fetch fails, continue with the local `origin/main` and say which SHA.
 
 ## 1. Triage
@@ -40,7 +43,8 @@ approaches. For a feature whose criteria look thin, offer `/grill-me` before ask
 Stop until the user approves.
 
 ## 3. Implement
-- `git switch -c <issue>-<short-slug> origin/main`.
+- `git switch --no-track -c <issue>-<short-slug> origin/main` (`--no-track` so the new branch does not
+  inherit `origin/main` as its upstream — a later `git push` must not target `main`).
 - **Bugs:** copy the triager's test to its repo-relative path. It is the red test and its **assertions
   are locked** — never weaken or rewrite them to get green. If it genuinely must change, 🛑 and ask.
 - Follow the `/tdd` workflow: one behavior at a time, test first, minimal code to pass.
