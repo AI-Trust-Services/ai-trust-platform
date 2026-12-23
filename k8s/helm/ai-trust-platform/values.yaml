@@ -94,7 +94,7 @@ seaweedfs:
     # Null = seaweedfs binary default (30720 MB/30 GB per volume). With the 20 Gi PVC
     # below that leaves room for only ~1 writable volume total — the first collection
     # created claims it and every subsequent bucket is starved. Override per cluster
-    # via SEAWEEDFS_VOLUME_SIZE_LIMIT_MB in k8s/env/<cluster>/.env (dev: 512, prod: 2048).
+    # via SEAWEEDFS_VOLUME_SIZE_LIMIT_MB in k8s/env/<cluster>/.env (dev: 512, prod: 512).
     volumeSizeLimitMB: 512
     # Null = seaweedfs binary default (copy_1 = 7, i.e. 7 volumes per grow request).
     # With a low volumeSizeLimitMB, the first collection to request growth grabs most
@@ -103,7 +103,7 @@ seaweedfs:
     volumeGrowthCopy1: 1
   volume:
     replicas: 1
-    storageSize: 5Gi  # dev/kind default; override per cluster via SEAWEEDFS_VOLUME_STORAGE_SIZE (prod: 20Gi)
+    storageSize: 5Gi  # dev/kind default; override per cluster via SEAWEEDFS_VOLUME_STORAGE_SIZE (prod: 10Gi)
   filer:
     replicas: 1
   s3:
