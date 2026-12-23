@@ -1,7 +1,7 @@
 """Add assessments.llm_status_changed_at
 
-Revision ID: 0060
-Revises: 0059
+Revision ID: 0061
+Revises: 0060
 Create Date: 2026-12-17
 
 Adds a nullable TIMESTAMPTZ column tracking the last llm_status write.
@@ -13,8 +13,8 @@ replica's live work during rolling updates.
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0060"
-down_revision = "0059"
+revision = "0061"
+down_revision = "0060"
 branch_labels = None
 depends_on = None
 
