@@ -29,7 +29,12 @@ gh pr view <n> --json number,title,author,headRefOid,baseRefName,body,closingIss
 
 **Branch + issue (your own, possibly unpushed, work):** read the current checkout in place (read-only).
 `BASE=$(git merge-base origin/main HEAD)`; the change = `git diff $BASE` plus untracked files
-(`git status --short`).
+(`git status --short`). Bug verification (§4) still needs a scratch directory for the base worktree, so
+create one for this path too: `W=$(mktemp -d /tmp/verify-branch-XXXX)`.
+
+**Each Bash call is a fresh shell** — `W` and `BASE` do not survive to the next call. Run `mktemp` once,
+note the literal path it prints, and use the literal paths and SHAs in later commands (or chain the
+related commands in one call). Never run `git worktree add "$W/…"` with `W` unset: it expands to `/…`.
 
 **Always clean up** before reporting: `git worktree remove --force` each worktree you added, then
 `rm -rf "$W"`. Never create branches or refs, never check anything out in the user's tree.

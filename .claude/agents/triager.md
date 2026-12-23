@@ -41,6 +41,8 @@ git worktree add -q --detach "$W/main" origin/main
 cd "$W/main/<service>" && make setup >/dev/null    # only if no .venv
 ```
 If the fetch failed, say so in the report and give the `origin/main` short SHA you used.
+Each Bash call is a fresh shell — `W` does not survive to the next call. Note the literal path `mktemp`
+printed and use it in later commands (or chain related commands in one call).
 
 **d. Write the smallest test** in that service's `tests/e2e/` (or `tests/unit/` if no DB is needed),
 named for the behavior, asserting the **expected** behavior from step 1. One behavior, one test.

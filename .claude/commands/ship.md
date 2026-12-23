@@ -45,11 +45,15 @@ Stop until the user approves.
   are locked** — never weaken or rewrite them to get green. If it genuinely must change, 🛑 and ask.
 - Follow the `/tdd` workflow: one behavior at a time, test first, minimal code to pass.
 - Only for tasks with no shared files or interfaces: parallel agents with `isolation: "worktree"`.
-- Do not commit or push.
+- Do not commit or push. The change therefore lives in the working tree (HEAD still equals
+  `origin/main`), so every review below must diff the **working tree** against `origin/main`
+  (`git diff origin/main` plus untracked files from `git ls-files --others --exclude-standard`) —
+  never a commit-only range like `origin/main...HEAD`, which is empty here.
 
 ## 4. Challenge the approach (🛑 only on SWITCH)
-Launch the `Plan` agent with only the issue number and: "Review `git diff origin/main...HEAD` against
-issue #<n>. You did not write it. (1) State in one sentence what it does. (2) Search the repo for
+Launch the `Plan` agent with only the issue number and: "Review `git diff origin/main` plus the contents
+of the untracked files listed by `git ls-files --others --exclude-standard` against issue #<n>. The
+change is uncommitted, so do not use a `...HEAD` range. You did not write it. (1) State in one sentence what it does. (2) Search the repo for
 existing helpers/patterns it should have reused. (3) Propose at most one materially better approach —
 simpler, smaller blast radius, closer to existing code, or fixing the root cause where this patches the
 symptom. (4) Compare both on diff size, risk, CLAUDE.md conventions and testability, citing file:line,
@@ -69,7 +73,9 @@ or your belief that it works. On FAIL, fix the cause and re-run it. At most 3 ro
 remaining failures. Report SKIPPED / UNVERIFIED items honestly; UI-only criteria become a manual-check list.
 
 ## 7. Pre-PR review
-Run `/prepr` and fix its findings. If the change touches registry LLM prompts or flows, remind the user
+Run `/prepr` and fix its findings. `/prepr` starts from `git diff main...HEAD`, which is empty for
+uncommitted work — tell it the change is uncommitted and that its diff is `git diff origin/main` plus the
+untracked files (`git ls-files --others --exclude-standard`). If the change touches registry LLM prompts or flows, remind the user
 the real eval is the `langfuse-test` PR label (tests/langfuse_benchmark), not an LLM judging the code.
 
 ## 8. Hand off (🛑)
