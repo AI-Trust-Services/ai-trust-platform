@@ -72,7 +72,7 @@ rabbitmq:
 
 clickhouse:
   image: clickhouse/clickhouse-server:24.5-alpine
-  storageSize: 2Gi  # dev/kind default; override per cluster via CLICKHOUSE_STORAGE_SIZE (prod: 5Gi)
+  storageSize: 2Gi  # kind default; dev: 2Gi, prod: 5Gi — set via CLICKHOUSE_STORAGE_SIZE in k8s/env/<cluster>/.env
   serviceType: ClusterIP
 
 # Object storage: a per-namespace `Seaweed` CR (seaweed.seaweedfs.com/v1) reconciled by the
@@ -103,7 +103,7 @@ seaweedfs:
     volumeGrowthCopy1: 1
   volume:
     replicas: 1
-    storageSize: 5Gi  # dev/kind default; override per cluster via SEAWEEDFS_VOLUME_STORAGE_SIZE (prod: 10Gi)
+    storageSize: 5Gi  # kind default; dev: 5Gi, prod: 10Gi — set via SEAWEEDFS_VOLUME_STORAGE_SIZE in k8s/env/<cluster>/.env
   filer:
     replicas: 1
   s3:
@@ -154,7 +154,7 @@ indexing:
   embedModel: intfloat/multilingual-e5-small # 384-dim; see libs/persistence …/models/document.py EMBEDDING_DIM
   embedding:
     port: 8012
-    storageSize: 2Gi  # dev/kind default; override per cluster via EMBEDDING_STORAGE_SIZE (prod: 5Gi)
+    storageSize: 2Gi  # kind default; dev: 2Gi, prod: 5Gi — set via EMBEDDING_STORAGE_SIZE in k8s/env/<cluster>/.env
     serviceType: ClusterIP
 
 # Cognee eval — graph-based grounded Q&A over the EU AI Act.
