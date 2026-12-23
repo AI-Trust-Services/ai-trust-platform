@@ -132,6 +132,8 @@ export interface QuestionState {
   // consistent with the issued classification. UI labels it "Adjusted by Compliance
   // Officer". Optional — only present on an approved cycle.
   co_overridden?: boolean;
+  // True when the answer was changed after a prior confirmation (#554).
+  needs_fresh_comment?: boolean;
 }
 
 export interface ConfidenceCounts {
@@ -510,6 +512,7 @@ export interface ComplianceAssessment {
   ai_system_id: string;
   framework_id: string;
   title: string;
+  seq: number;
   type: string;
   status: string;
   score: number | null;
@@ -550,9 +553,9 @@ export interface ResolvedLabel {
 }
 
 export interface ResolveResponse {
-  risk: ResolvedLabel;
+  risk: ResolvedLabel | null;
   transparency: ResolvedLabel | null;
-  roles: ResolvedLabel[];
+  roles: ResolvedLabel[] | null;
 }
 
 export interface LabelOverrides {

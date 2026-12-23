@@ -2,7 +2,7 @@
 
 Triggers the risk & role classification pipeline
 (``app/classification_pipeline.py``) against a questionnaire result already stored
-in MinIO. It is the same function the assessment prefill runs right after the
+in object store. It is the same function the assessment prefill runs right after the
 questionnaire step; here it is called on its own with the ``run_key`` returned by
 ``POST /questionnaire-llm-run``.
 """
@@ -45,7 +45,7 @@ class ClassificationRunRequest(BaseModel):
     questionnaire_run_key: str = Field(
         min_length=1,
         max_length=512,
-        description="MinIO key of this system's questionnaire result "
+        description="object store key of this system's questionnaire result "
         "(the run_key returned by /questionnaire-llm-run).",
     )
     classification_config_id: str = Field(
@@ -87,7 +87,7 @@ async def trigger_classification_llm_run(
     Pass the ``run_key`` returned by ``POST /questionnaire-llm-run`` as
     ``questionnaire_run_key``. One validated LLM call runs per active label; a label
     is skipped when the answers it depends on are missing, and a label whose call
-    fails is omitted. Returns the MinIO key, a 24-hour presigned URL, and the full
+    fails is omitted. Returns the object store key, a 24-hour presigned URL, and the full
     classification result.
 
     This is exactly the classification step the assessment prefill runs after its

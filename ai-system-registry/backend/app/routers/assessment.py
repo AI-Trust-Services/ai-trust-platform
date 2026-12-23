@@ -49,8 +49,8 @@ from app.dossier import (
     write_output_layer_in_session,
 )
 from app.hierarchy_solver import (
-    label_to_tier,
-    org_role_from_roles,
+    risk_label_to_db_tier,
+    role_label_to_db_role,
     resolve_latest_for_system,
     solve,
 )
@@ -534,29 +534,20 @@ async def _ensure_assessment(session, row: AISystem, actor: str) -> Assessment:
     current = await _current_assessment(session, row.id)
     if current is not None:
         return current
-    # Title each cycle with its sequence number so obligations/requirements filters
-    # and the assessments list distinguish cycles ("… (#1)", "(#2)", …). Count all
-    # EU-AI-Act assessments for this system (incl. inactive/superseded) for the seq.
-    prior = (
-        await session.execute(
-            select(func.count())
-            .select_from(Assessment)
-            .where(
-                Assessment.ai_system_id == row.id,
-                Assessment.framework_id == _EU_AI_ACT_FRAMEWORK_ID,
-            )
-        )
-    ).scalar_one()
     assessment = Assessment(
         id=new_id("ASS"),
         ai_system_id=row.id,
         framework_id=_EU_AI_ACT_FRAMEWORK_ID,
-        title=f"EU AI Act Assessment — {row.name} (#{prior + 1})",
+        title="",
         status="questionnaire_pending",
     )
     session.add(assessment)
-    # Flush so the new id is usable as an FK by freshly-seeded question_states.
+    # Flush so the new id is usable as an FK by freshly-seeded question_states, and
+    # to get the trigger-assigned ``seq`` (stable, never reused after a delete).
     await session.flush()
+    # Title each cycle with its number so obligations/requirements filters and the
+    # assessments list distinguish cycles ("… (#1)", "(#2)", …).
+    assessment.title = f"EU AI Act Assessment — {row.name} (#{assessment.seq})"
     log_audit_event(
         session,
         actor=actor,
@@ -664,9 +655,9 @@ async def _run_prefill_background(
     async def _on_classification_done(classification_output: dict) -> None:
         """Tier step: solve the classification result, persist tier/org_role."""
         result = solve(classification_output["result"], overrides=None)
-        tier = label_to_tier(result.risk.label_id)
-        org_role = org_role_from_roles(result.roles)
-        basis = result.risk.explanation or tier
+        tier = risk_label_to_db_tier(result.risk)
+        org_role = role_label_to_db_role(result.roles)
+        basis = (result.risk and result.risk.explanation) or tier
         async with SessionLocal() as session:
             row = await _get_system(session, system_id)
             row.tier = tier
@@ -1033,6 +1024,7 @@ async def _build_state(
                 ai_original_answer=st.ai_original_answer if st else None,
                 llm_pending=llm_pending,
                 co_overridden=co_overridden,
+                needs_fresh_comment=bool(st and st.needs_fresh_comment),
             )
         )
 
@@ -1322,15 +1314,12 @@ async def confirm_question(
         if not _has_confirmable_answer(current):
             raise HTTPException(422, "A valid answer is required before confirming")
         changed = _changed_from_ai(state, current)
-        # NOTE (binary vs multi-option): the gate only fires when the answer differs
-        # from the AI original (`_changed_from_ai`). On a binary YES/NO question the
-        # only way to "change again" after confirming is to revert to the AI original,
-        # which is NOT a change (changed=False) and correctly needs no comment — so the
-        # needs_fresh_comment clause has no visible effect there. It bites only on the
-        # multi-option (MULTISELECT) questions, where you can switch between two
-        # distinct non-AI option sets: the second switch is still `changed` AND carries
-        # needs_fresh_comment, so a fresh comment is required.
-        if changed:
+        # Rule C covers two cases: (a) the answer currently differs from the AI
+        # original (changed=True), and (b) the answer was changed after a prior
+        # confirmation and then reverted to the AI original — needs_fresh_comment
+        # is sticky and flags that a fresh comment is still required even though
+        # `changed` would be False for a revert-to-AI-original on a binary question.
+        if changed or state.needs_fresh_comment:
             # Rule C: a changed answer needs a comment to confirm. Any non-deleted
             # comment on the question counts (one made before the change is fine) —
             # UNLESS the answer was changed again after a prior confirmation
@@ -1361,7 +1350,7 @@ async def confirm_question(
 
     # Re-solve with manual overrides so tier reflects the latest confirmed answers.
     # Runs outside the confirm session to keep the confirm txn minimal.
-    # Uses MinIO (same path as /resolve router) so the pipeline-result format is
+    # Uses object store (same path as /resolve router) so the pipeline-result format is
     # guaranteed — classification_rationale on the row can be an Intake-era shape.
     async with SessionLocal() as resession:
         all_states = await _states_by_key(resession, assessment.id)
@@ -1383,14 +1372,14 @@ async def confirm_question(
         except LookupError:
             pass  # no pipeline run yet — skip re-solve, tier stays as-is
         else:
-            tier = label_to_tier(result.risk.label_id)
-            org_role = org_role_from_roles(result.roles)
+            tier = risk_label_to_db_tier(result.risk)
+            org_role = role_label_to_db_role(result.roles)
             async with SessionLocal() as session:
                 row = await _get_system(session, system_id)
                 row.tier = tier
                 if org_role is not None:
                     row.org_role = org_role
-                row.basis = result.risk.explanation or tier
+                row.basis = (result.risk and result.risk.explanation) or tier
                 await session.commit()
 
     return ConfirmResponse(question_key=question_key, confirmed=True)
@@ -1837,8 +1826,10 @@ async def save_co_draft_answers(
         # of the previously-persisted state — i.e. a post-confirmation change, whose prior
         # comment is now void. Derived from the persisted draft + confirmations (the
         # incoming body only asserts the new maps), so a client cannot clear the gate by
-        # lying. Owner answers are the overlay base so "restore the owner's answer" is not
-        # a change. The stamp is never auto-cleared; /issue requires a comment at/after it.
+        # lying. Owner answers are the overlay base, so restoring the owner's answer on an
+        # UNCONFIRMED key is not a change — but once a key was confirmed, any change
+        # (including a revert to the owner's answer, #554) stamps it. The stamp is never
+        # auto-cleared; /issue requires a comment at/after it.
         _known = set(ASSESSMENT_QUESTION_KEYS)
         prev_draft = assessment.co_draft_answers or {}
         prev_confirmed = set(assessment.co_confirmed_keys or [])
@@ -1968,13 +1959,17 @@ async def issue_classification(
         # be at/after that stamp (a pre-change comment, or one whose fresh successor was
         # deleted, no longer qualifies). Derived server-side, so the client cannot bypass
         # it by withholding the stamp.
+        # #554 — a stamped key is comment-required even when its effective answer equals
+        # the owner baseline again: reverting a confirmed CO change back to the owner's
+        # answer is itself a post-confirmation change and needs a fresh comment.
+        stamps = assessment.co_answer_changed_at or {}
         changed_keys = [
             k
             for k in (assessment.co_draft_answers or {})
             if _norm_answer(effective.get(k)) != _norm_answer(owner_baseline.get(k))
         ]
+        changed_keys += [k for k in stamps if k not in changed_keys]
         if changed_keys:
-            stamps = assessment.co_answer_changed_at or {}
             rows = await session.execute(
                 select(
                     QuestionComment.question_key,

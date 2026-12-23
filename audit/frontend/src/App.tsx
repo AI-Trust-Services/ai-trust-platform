@@ -4,7 +4,7 @@ import { api, HEALTH_URL } from "./api/client";
 import { useLuigiInit } from "./hooks/useLuigi";
 import { useTheme, useBranding } from "@ai-trust/react-hooks";
 import { usePermissions } from "./hooks/usePermissions";
-import { NoAccess } from "./components/NoAccess";
+import { NoAccess } from "@ai-trust/ui";
 import { AuditLogs } from "./views/AuditLogs";
 
 export default function App() {

@@ -1,6 +1,6 @@
 """Unit tests for run_questionnaire_pipeline (pipeline 1).
 
-No DB, no network: the system row is faked, RAG retrieval and MinIO are mocked, and
+No DB, no network: the system row is faked, RAG retrieval and object store are mocked, and
 the LLM is the offline stub unless a test replaces ``chat``. These run the *real*
 questionnaire (71 questions, many dependency batches) through the strict validator,
 so they also pin that the stub output satisfies the answer contract.
@@ -81,7 +81,7 @@ def _row():
 
 @contextmanager
 def _env(row=True):
-    """Fake DB row + no RAG + mocked MinIO; yields the ``put_json`` mock."""
+    """Fake DB row + no RAG + mocked object store; yields the ``put_json`` mock."""
     system_row = _row() if row else None
     from app.llm.client import RuntimeConfig
 
@@ -103,12 +103,13 @@ def _env(row=True):
             return_value=[],
         ),
         patch(
-            "app.questionnaire_pipeline.minio_client.put_json", new_callable=AsyncMock
+            "app.questionnaire_pipeline.object_store_client.put_json",
+            new_callable=AsyncMock,
         ) as put_json,
         patch(
-            "app.questionnaire_pipeline.minio_client.get_presigned_url",
+            "app.questionnaire_pipeline.object_store_client.get_presigned_url",
             new_callable=AsyncMock,
-            return_value="http://minio/presigned",
+            return_value="http://seaweedfs-s3:8333/presigned",
         ),
     ):
         yield put_json
@@ -138,7 +139,7 @@ async def test_stub_output_satisfies_the_validator_for_every_real_batch():
     assert key == out["run_key"]
     assert key.startswith(f"questionnaire-results/{_SYSTEM}/ai-questionnaire/")
     assert stored == out["result"]
-    assert out["presigned_url"] == "http://minio/presigned"
+    assert out["presigned_url"] == "http://seaweedfs-s3:8333/presigned"
 
 
 async def test_batch_callback_receives_each_validated_batch():

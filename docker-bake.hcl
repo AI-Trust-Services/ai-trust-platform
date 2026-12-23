@@ -47,8 +47,7 @@ group "default" {
     "db-migrate",
     "clickhouse-migrate",
     "keycloak-provision",
-    "minio",
-    "mc",
+    "seaweedfs",
     "shell",
     # "otel-rmq-bridge",                  # [MVP-off] OTLP pipeline (needs RabbitMQ)
     "ai-system-registry-frontend",
@@ -248,22 +247,13 @@ target "keycloak-provision" {
   cache-to   = ["type=gha,mode=max,scope=keycloak-provision"]
 }
 
-target "minio" {
-  context    = "./infra/minio"
+target "seaweedfs" {
+  context    = "./infra/seaweedfs"
   dockerfile = "Dockerfile"
   platforms  = ["linux/amd64"]
-  tags       = [tag("minio")]
-  cache-from = ["type=gha,scope=minio"]
-  cache-to   = ["type=gha,mode=max,scope=minio"]
-}
-
-target "mc" {
-  context    = "./infra/mc"
-  dockerfile = "Dockerfile"
-  platforms  = ["linux/amd64"]
-  tags       = [tag("mc")]
-  cache-from = ["type=gha,scope=mc"]
-  cache-to   = ["type=gha,mode=max,scope=mc"]
+  tags       = [tag("seaweedfs")]
+  cache-from = ["type=gha,scope=seaweedfs"]
+  cache-to   = ["type=gha,mode=max,scope=seaweedfs"]
 }
 
 target "shell" {

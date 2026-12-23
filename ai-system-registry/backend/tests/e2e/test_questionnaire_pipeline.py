@@ -1,8 +1,8 @@
 """E2E tests for POST /v1/systems/{system_id}/questionnaire-llm-run (pipeline 1).
 
 Uses the stub LLM provider (default — no network call to Thalamus).
-MinIO is patched at the ``minio_client`` helper level (``put_json`` /
-``get_presigned_url``) to avoid needing a live MinIO instance.
+object store is patched at the ``object_store_client`` helper level (``put_json`` /
+``get_presigned_url``) to avoid needing a live object store instance.
 RAG retrieval is mocked via respx.
 """
 
@@ -18,7 +18,7 @@ _USER = "ai-engineer"
 _HDR = {"x-forwarded-preferred-username": _USER}
 _RETRIEVE_URL = "http://document-indexing-backend:8011/v1/retrieve"
 
-_STUB_PRESIGNED = "http://minio:9000/registration-docs/questionnaire-results/fake-key.json?X-Amz-Signature=stub"
+_STUB_PRESIGNED = "http://seaweedfs-s3:8333/registration-docs/questionnaire-results/fake-key.json?X-Amz-Signature=stub"
 
 
 async def _create_system(client: httpx.AsyncClient) -> str:
@@ -32,15 +32,15 @@ async def _create_system(client: httpx.AsyncClient) -> str:
 
 
 @contextmanager
-def _mock_minio():
-    """Patch MinIO writes and the presigned URL; yields the ``put_json`` mock."""
+def _mock_object_store():
+    """Patch object store writes and the presigned URL; yields the ``put_json`` mock."""
     with (
         patch(
-            "app.questionnaire_pipeline.minio_client.put_json",
+            "app.questionnaire_pipeline.object_store_client.put_json",
             new_callable=AsyncMock,
         ) as put_json,
         patch(
-            "app.questionnaire_pipeline.minio_client.get_presigned_url",
+            "app.questionnaire_pipeline.object_store_client.get_presigned_url",
             new_callable=AsyncMock,
             return_value=_STUB_PRESIGNED,
         ),
@@ -52,7 +52,7 @@ async def test_happy_path_no_rag_documents(client: httpx.AsyncClient):
     """Pipeline succeeds with only registration data when RAG is unavailable."""
     sid = await _create_system(client)
 
-    with _mock_minio() as put_json:
+    with _mock_object_store() as put_json:
         with respx.mock(assert_all_mocked=False) as mock:
             mock.post(_RETRIEVE_URL).mock(
                 return_value=httpx.Response(503, json={"detail": "unavailable"})
@@ -84,7 +84,7 @@ async def test_every_questionnaire_question_is_answered(client: httpx.AsyncClien
 
     sid = await _create_system(client)
 
-    with _mock_minio():
+    with _mock_object_store():
         with respx.mock(assert_all_mocked=False) as mock:
             mock.post(_RETRIEVE_URL).mock(return_value=httpx.Response(503))
             r = await client.post(
@@ -102,7 +102,7 @@ async def test_happy_path_rag_failure_is_best_effort(client: httpx.AsyncClient):
     """Pipeline succeeds even when RAG retrieval raises a connection error."""
     sid = await _create_system(client)
 
-    with _mock_minio():
+    with _mock_object_store():
         with respx.mock(assert_all_mocked=False) as mock:
             mock.post(_RETRIEVE_URL).mock(side_effect=httpx.ConnectError("refused"))
             r = await client.post(
@@ -120,7 +120,7 @@ async def test_explicit_questionnaire_and_prompt_ids(client: httpx.AsyncClient):
     """Explicit questionnaire_id and prompt_id matching the default files succeed."""
     sid = await _create_system(client)
 
-    with _mock_minio():
+    with _mock_object_store():
         with respx.mock(assert_all_mocked=False) as mock:
             mock.post(_RETRIEVE_URL).mock(
                 return_value=httpx.Response(200, json={"results": []})
@@ -208,7 +208,7 @@ async def test_batch_failure_other_batches_still_succeed(client: httpx.AsyncClie
     """When one batch exhausts all retries, other batches still complete."""
     sid = await _create_system(client)
 
-    with _mock_minio():
+    with _mock_object_store():
         with patch(
             "app.questionnaire_pipeline.parse_with_retry",
             side_effect=_patched_parse_with_retry_factory(fail_first_n=1),
@@ -232,7 +232,7 @@ async def test_all_batches_failing_returns_502(client: httpx.AsyncClient):
     """If no batch produced a valid result the run is an error, not an empty success."""
     sid = await _create_system(client)
 
-    with _mock_minio() as put_json:
+    with _mock_object_store() as put_json:
         with patch(
             "app.questionnaire_pipeline.parse_with_retry",
             side_effect=_patched_parse_with_retry_factory(fail_first_n=10_000),

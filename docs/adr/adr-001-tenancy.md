@@ -23,7 +23,7 @@ The same value appears as:
   realm, one realm per org account — the realm name equals the org account);
 - the **Postgres schema `tenant_<org>`** and its **per-tenant role `t_<org>`**;
 - the **ClickHouse database `tenant_<org>`**;
-- the tenant **prefix** on MinIO evidence object keys (`t/<tenant>/...`).
+- the tenant **prefix** on SeaweedFS evidence object keys (`t/<tenant>/...`).
 
 Equivalence: **one subscribing account ⇄ one cluster id ⇄ one tenant.** We do NOT invent a
 separate tenant registry — the Platform Mesh account IS the tenant, so the model aligns 1:1
@@ -43,7 +43,7 @@ Isolation is **physical and per store**; there is no in-row tenant discriminator
 - **ClickHouse — database-per-tenant.** Each tenant's spans/alerts live in that tenant's own
   database `tenant_<org>`; reads and writes go through a per-tenant client so unqualified table
   names resolve against the tenant's database. No in-row filter.
-- **MinIO — bucket/prefix-per-tenant.** Evidence object keys are prefixed `t/<tenant>/...`; the key
+- **SeaweedFS — bucket/prefix-per-tenant.** Evidence object keys are prefixed `t/<tenant>/...`; the key
   is stored on the tenant-scoped evidence row (only reachable inside the tenant's own schema), so
   cross-tenant download is blocked at the DB.
 
@@ -57,7 +57,7 @@ per-org Keycloak realm (mesh)                → OIDC token with tenant_id claim
       → tenant_id_var (ContextVar)             → propagates through every await in the request
         → Postgres: session `begin` hook       → search_path=tenant_<org>, SET LOCAL ROLE t_<org>
         → ClickHouse: get_client_for_tenant()  → per-tenant database tenant_<org> (routing)
-        → MinIO: object_key()                  → t/<tenant>/evidence/... on new uploads
+        → SeaweedFS: object_key()                  → t/<tenant>/evidence/... on new uploads
 ```
 
 Isolation is **fail-closed**: in `jwt` mode an unresolved/forged/unverified token → 401 (HTTP);
@@ -71,7 +71,7 @@ back to the empty legacy `otel` database — never cross-tenant data.
 - (+) `TENANCY_MODE=single` (default) makes all of this a no-op, so the single-tenant deploy is
   unchanged (backward compatible).
 - (+) Isolation is a hard, DB-enforced privilege wall (Postgres) + physically separate databases /
-  buckets (ClickHouse / MinIO) — no reliance on every query remembering a filter.
+  buckets (ClickHouse / SeaweedFS) — no reliance on every query remembering a filter.
 - (−) The model is **flat** (account = tenant); sub-account hierarchy levels are not modeled as
   nested tenants. Acceptable for the current provider-consumer shape; revisit if hierarchical
   sub-tenant isolation is required.
@@ -107,7 +107,7 @@ isolation.** For multi-tenant deployments:
 
 These are **Platform-Mesh / deployment** concerns, tracked separately (not in the app repo):
 - **Kubernetes-resource-level isolation** (issue #16 AC3): today isolation is data-level
-  (schema/role-per-tenant Postgres + database-per-tenant ClickHouse + bucket-per-tenant MinIO)
+  (schema/role-per-tenant Postgres + database-per-tenant ClickHouse + bucket-per-tenant SeaweedFS)
   inside one shared namespace. Per-namespace / NetworkPolicy / ResourceQuota isolation is a
   deploy-bundle decision, not an app-repo change.
 - **Platform Mesh CRD adoption** (APIExport/APIBinding/api-syncagent/ProviderMetadata): handled
@@ -123,7 +123,7 @@ These are **Platform-Mesh / deployment** concerns, tracked separately (not in th
   `postgres` in the current deploy. It is the DB owner cred, internal-only (Postgres is not exposed
   outside the cluster). Rotating it is high-risk (baked into the running DB + every
   DATABASE_URL/APP_DATABASE_URL + the worker's OWNER_DATABASE_URL) and should be a planned
-  maintenance step in the deploy bundle, not an app-repo change. The MinIO root password WAS rotated
+  maintenance step in the deploy bundle, not an app-repo change. The SeaweedFS root password WAS rotated
   (2026-08-13). Tracked as a deploy follow-up.
 - **Worker owner connection (SEC-M2 follow-up):** `policy-checker-worker` uses `OWNER_DATABASE_URL`
   SOLELY to enumerate the tenant schemas for its per-tenant evaluation loop; all actual rule

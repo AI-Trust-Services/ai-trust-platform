@@ -6,7 +6,7 @@ Every FLUSH_INTERVAL seconds:
   3. DELETE those rows from Postgres
 
 Postgres is the write-ahead log (atomic with business actions).
-ClickHouse is the queryable archive with TTL → MinIO cold storage.
+ClickHouse is the queryable archive with TTL → object store cold storage.
 """
 
 import asyncio

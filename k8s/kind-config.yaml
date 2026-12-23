@@ -16,9 +16,7 @@ nodes:
       - containerPort: 30123
         hostPort: 8123 # clickhouse HTTP API
       - containerPort: 30900
-        hostPort: 19000 # minio API (9000 avoided - commonly held by corporate VPN/proxy agents e.g. Zscaler on managed laptops)
-      - containerPort: 30901
-        hostPort: 9001 # minio console
+        hostPort: 19000 # SeaweedFS S3 gateway (9000 avoided - commonly held by corporate VPN/proxy agents e.g. Zscaler on managed laptops)
       - containerPort: 30317
         hostPort: 4317 # otel collector gRPC
       - containerPort: 30318

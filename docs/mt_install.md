@@ -34,7 +34,7 @@ Choosing `TENANCY_MODE=jwt` is **necessary but not sufficient**:
 - The app **fail-fasts at startup** in `jwt` mode if `TENANCY_JWKS_ISSUER_BASE` is unset
   (`libs/tenancy/config.py::validate()`). A misconfigured MT backend refuses to start.
 - Real MT also needs **per-tenant provisioning** (a Keycloak realm, a Postgres schema + role, a
-  ClickHouse database, a MinIO bucket prefix per tenant) and per-tenant edge auth. The plain
+  ClickHouse database, a SeaweedFS bucket prefix per tenant) and per-tenant edge auth. The plain
   `k8s` Helm install with `jwt` alone gives you the jwt *code path* but no tenant provisioning —
   it is intended for single-tenant. **A real MT deployment uses the MSP operator bundle** (below).
 
@@ -48,7 +48,7 @@ Choosing `TENANCY_MODE=jwt` is **necessary but not sufficient**:
 | `jwt` | the **verified** OIDC token (`tenant_id` claim, else org from `iss` `/realms/<org>`) | the shared MT deploy |
 | `header` | upstream-injected `X-Tenant-Id` | ONLY behind a trusted proxy that sets it and strips inbound values |
 
-Isolation is **physical per store** (per-tenant Postgres schema + role, ClickHouse database, MinIO
+Isolation is **physical per store** (per-tenant Postgres schema + role, ClickHouse database, SeaweedFS
 bucket prefix) — see [tenancy-model.md](tenancy-model.md) for the full request→store flow and the
 fail-closed guarantees.
 
@@ -75,7 +75,7 @@ Portal "Enable"  →  Subscription CR (kcp)  →  api-syncagent mirrors it to th
       →  MT operator reconciles:
            • tenantId = the consumer's kcp cluster id;  realm = <org>
            • provisions the tenant's Postgres schema tenant_<org> (+ role t_<org>),
-             ClickHouse database tenant_<org>, MinIO bucket, and a per-tenant Keycloak realm
+             ClickHouse database tenant_<org>, SeaweedFS bucket, and a per-tenant Keycloak realm
            • stamps a per-tenant oauth2-proxy bound to that realm; host ai-trust-<org>.<suffix>
            • seeds the Subscription's adminEmail as platform_administrator in the shared OpenFGA store
       →  status.url / realm / tenantId flow back; the tenant logs in at its own URL

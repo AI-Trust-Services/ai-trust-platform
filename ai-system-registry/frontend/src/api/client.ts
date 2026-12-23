@@ -16,24 +16,103 @@ const COMPLIANCE_API_BASE = import.meta.env.VITE_COMPLIANCE_API_BASE;
 const AUDIT_API_BASE = import.meta.env.VITE_AUDIT_API_BASE;
 export const HEALTH_URL = API_BASE.replace("/v1", "") + "/health";
 
-async function request<T>(path: string, options: RequestInit = {}, base: string = API_BASE): Promise<T> {
+// The Systems table pages through systems server-side; filters travel as
+// query params so search/filters cover every system, not just the loaded page.
+export interface SystemListQuery {
+  limit: number;
+  offset: number;
+  search?: string;
+  /** Owner usernames whose full name matches `search` (resolved client-side). */
+  ownerMatch?: string[];
+  tier?: string[];
+  orgRole?: string[];
+  owner?: string[];
+}
+
+export interface SystemPage {
+  items: AISystem[];
+  /** Matching systems across all pages (X-Total-Count header). */
+  total: number;
+}
+
+// Assessments are fetched only for the systems a view displays. Ids are sent in
+// chunks so the query string stays far below proxy URL-length limits, and each
+// chunk is paged with limit/offset so no assessment is ever cut off.
+const SYSTEM_IDS_PER_REQUEST = 25;
+const ASSESSMENTS_PAGE_SIZE = 100;
+
+async function fetchAssessmentsForSystems<T>(
+  systemIds: string[],
+  get: (path: string) => Promise<T[]>,
+): Promise<T[]> {
+  const ids = [...new Set(systemIds)];
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += SYSTEM_IDS_PER_REQUEST) {
+    chunks.push(ids.slice(i, i + SYSTEM_IDS_PER_REQUEST));
+  }
+  const perChunk = await Promise.all(
+    chunks.map(async (chunk) => {
+      const rows: T[] = [];
+      for (let offset = 0; ; offset += ASSESSMENTS_PAGE_SIZE) {
+        const params = new URLSearchParams({
+          limit: String(ASSESSMENTS_PAGE_SIZE),
+          offset: String(offset),
+        });
+        for (const id of chunk) params.append("ai_system_id", id);
+        const page = await get(`/assessments?${params}`);
+        rows.push(...page);
+        if (page.length < ASSESSMENTS_PAGE_SIZE) break;
+      }
+      return rows;
+    }),
+  );
+  return perChunk.flat();
+}
+
+// Like request<T>(), but also returns the response headers (e.g. X-Total-Count).
+async function requestWithHeaders<T>(
+  path: string,
+  options: RequestInit = {},
+  base: string = API_BASE,
+): Promise<{ data: T; headers: Headers }> {
   const res = await fetch(`${base}${path}`, options);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || `HTTP ${res.status}`);
   }
-  return res.status === 204 ? (null as T) : res.json();
+  const data = res.status === 204 ? (null as T) : ((await res.json()) as T);
+  return { data, headers: res.headers };
+}
+
+async function request<T>(path: string, options: RequestInit = {}, base: string = API_BASE): Promise<T> {
+  return (await requestWithHeaders<T>(path, options, base)).data;
 }
 
 export const api = {
-  getSystems: () => request<AISystem[]>("/systems?limit=200"),
+  getSystemsPage: async (q: SystemListQuery): Promise<SystemPage> => {
+    const params = new URLSearchParams({ limit: String(q.limit), offset: String(q.offset) });
+    if (q.search?.trim()) {
+      params.set("search", q.search.trim());
+      for (const v of q.ownerMatch ?? []) params.append("owner_match", v);
+    }
+    for (const v of q.tier ?? []) params.append("tier", v);
+    for (const v of q.orgRole ?? []) params.append("org_role", v);
+    for (const v of q.owner ?? []) params.append("owner", v);
+    const { data: items, headers } = await requestWithHeaders<AISystem[]>(`/systems?${params}`);
+    const total = Number(headers.get("X-Total-Count") ?? items.length);
+    return { items, total };
+  },
+  // Distinct owner usernames across all visible systems (Owner filter options).
+  getSystemOwners: () => request<string[]>("/systems/owners"),
   getSystem: (id: string) => request<AISystem>(`/systems/${id}`),
   deleteSystem: (id: string) => request<null>(`/systems/${id}`, { method: "DELETE" }),
-  // Cross-service read into the compliance backend: one broad fetch of all
-  // assessments (max backend limit), grouped client-side by ai_system_id to
-  // derive the Systems-table assessment state. Uses VITE_COMPLIANCE_API_BASE.
-  getAllAssessments: () =>
-    request<AssessmentRow[]>("/assessments?limit=500", {}, COMPLIANCE_API_BASE),
+  // Cross-service read into the compliance backend (VITE_COMPLIANCE_API_BASE):
+  // every assessment of the given systems, grouped client-side by ai_system_id
+  // to derive the Systems-table assessment state.
+  getAssessmentsForSystems: (systemIds: string[]) =>
+    fetchAssessmentsForSystems(systemIds, (path) =>
+      request<AssessmentRow[]>(path, {}, COMPLIANCE_API_BASE),
+    ),
   updateSystem: (id: string, data: Partial<RegisterSystemInput>) =>
     request<AISystem>(`/systems/${id}`, {
       method: "PUT",

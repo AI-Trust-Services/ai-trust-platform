@@ -66,7 +66,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "ai-trust.jobName" (dict "base" "minio-init" "rev" .Release.Revision) }}
+  name: {{ include "ai-trust.jobName" (dict "base" "seaweedfs-bucket-init" "rev" .Release.Revision) }}
 spec:
   backoffLimit: 6
   template:
@@ -74,20 +74,29 @@ spec:
       restartPolicy: OnFailure
       {{- include "ai-trust.imagePullSecrets" . | nindent 6 }}
       initContainers:
-        {{- include "ai-trust.waitForHttp" (dict "name" "minio" "port" 9000 "path" "/minio/health/live" "image" .Values.waitImages.busybox) | nindent 8 }}
+        # TCP (not HTTP): the S3 gateway answers anonymous requests with a non-2xx.
+        {{- include "ai-trust.waitForTcp" (dict "name" "seaweedfs-s3" "port" .Values.seaweedfs.s3.port "image" .Values.waitImages.busybox) | nindent 8 }}
       containers:
-        - name: minio-init
-          image: {{ .Values.minio.mcImage }}
-          envFrom:
-            - secretRef: { name: {{ .Values.secretName }} } # MINIO_ROOT_USER/MINIO_ROOT_PASSWORD
+        # Creates the one bucket no application owns (ClickHouse's cold tier). Every other
+        # bucket self-provisions via each backend's ensure_bucket(). Uses `weed shell` from
+        # the mirrored SeaweedFS image - idempotent: lists first, creates only if absent.
+        - name: seaweedfs-bucket-init
+          image: {{ .Values.image.repository }}/seaweedfs:{{ .Values.image.tag }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
           command:
             - /bin/sh
             - -c
             - |
-              mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" &&
-              mc mb --ignore-existing local/clickhouse &&
-              mc mb --ignore-existing local/evidence-files &&
-              mc mb --ignore-existing local/branding-assets
+              set -e
+              WEED_SHELL="weed shell -master=seaweedfs-master:9333 -filer=seaweedfs-filer:8888"
+              # SeaweedFS freezes volume growth after every master restart (no persistent state).
+              # Resume it unconditionally - idempotent when already running.
+              echo "volume.growth.resume" | $WEED_SHELL
+              if echo "s3.bucket.list" | $WEED_SHELL 2>&1 | grep -qw clickhouse; then
+                echo "bucket clickhouse already exists"
+              else
+                echo "s3.bucket.create -name clickhouse" | $WEED_SHELL
+              fi
 ---
 apiVersion: batch/v1
 kind: Job

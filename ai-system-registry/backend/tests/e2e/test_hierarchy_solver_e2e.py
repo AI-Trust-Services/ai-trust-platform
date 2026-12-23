@@ -1,7 +1,7 @@
 """E2E tests for POST /v1/systems/{id}/classification/resolve.
 
 Uses ASGITransport — no running server needed.
-MinIO is patched at app.hierarchy_solver.minio_client (the I/O wrapper module that
+object store is patched at app.hierarchy_solver.object_store_client (the I/O wrapper module that
 both the /resolve router and confirm_question share via resolve_latest_for_system).
 """
 
@@ -79,7 +79,7 @@ async def _create_system(client: httpx.AsyncClient) -> str:
     return r.json()["system"]["id"]
 
 
-def _mock_minio(pipeline_result=None, questionnaire_result=None):
+def _mock_object_store(pipeline_result=None, questionnaire_result=None):
     """Context manager patching list_latest_classification and get_json."""
     pr = pipeline_result if pipeline_result is not None else _PIPELINE_RESULT
     qr = (
@@ -88,11 +88,11 @@ def _mock_minio(pipeline_result=None, questionnaire_result=None):
         else _QUESTIONNAIRE_RESULT
     )
     return patch(
-        "app.hierarchy_solver.minio_client.list_latest_classification",
+        "app.hierarchy_solver.object_store_client.list_latest_classification",
         new_callable=AsyncMock,
         return_value=pr,
     ), patch(
-        "app.hierarchy_solver.minio_client.get_json",
+        "app.hierarchy_solver.object_store_client.get_json",
         new_callable=AsyncMock,
         return_value=qr,
     )
@@ -115,7 +115,7 @@ async def test_resolve_unknown_system(client):
 async def test_resolve_no_classification_run(client):
     system_id = await _create_system(client)
     with patch(
-        "app.hierarchy_solver.minio_client.list_latest_classification",
+        "app.hierarchy_solver.object_store_client.list_latest_classification",
         new_callable=AsyncMock,
         return_value=None,
     ):
@@ -133,7 +133,7 @@ async def test_resolve_no_classification_run(client):
 @pytest.mark.asyncio
 async def test_resolve_no_overrides_returns_risk_and_roles(client):
     system_id = await _create_system(client)
-    p1, p2 = _mock_minio()
+    p1, p2 = _mock_object_store()
     with p1, p2:
         r = await client.post(
             f"/v1/systems/{system_id}/classification/resolve", headers=_HDR
@@ -191,7 +191,7 @@ async def test_resolve_minimal_fallback(client):
             },
         ],
     }
-    p1, p2 = _mock_minio(pipeline_result=no_risk)
+    p1, p2 = _mock_object_store(pipeline_result=no_risk)
     with p1, p2:
         r = await client.post(
             f"/v1/systems/{system_id}/classification/resolve", headers=_HDR
@@ -220,6 +220,12 @@ async def test_resolve_confidence_band_boundaries(client):
             **_PIPELINE_RESULT,
             "classifications": [
                 {
+                    "labelId": "PROHIBITED",
+                    "result": False,
+                    "confidence": 30.0,
+                    "explanation": "",
+                },
+                {
                     "labelId": "HIGH_RISK",
                     "result": True,
                     "confidence": confidence,
@@ -227,7 +233,7 @@ async def test_resolve_confidence_band_boundaries(client):
                 },
             ],
         }
-        p1, p2 = _mock_minio(pipeline_result=result)
+        p1, p2 = _mock_object_store(pipeline_result=result)
         with p1, p2:
             r = await client.post(
                 f"/v1/systems/{system_id}/classification/resolve", headers=_HDR
@@ -247,7 +253,7 @@ async def test_resolve_confidence_band_boundaries(client):
 async def test_resolve_risk_winner_override(client):
     """riskWinner forces the winner regardless of pipeline result."""
     system_id = await _create_system(client)
-    p1, p2 = _mock_minio()
+    p1, p2 = _mock_object_store()
     with p1, p2:
         r = await client.post(
             f"/v1/systems/{system_id}/classification/resolve",
@@ -265,7 +271,7 @@ async def test_resolve_risk_winner_override(client):
 @pytest.mark.asyncio
 async def test_resolve_risk_winner_not_a_risk_label_returns_422(client):
     system_id = await _create_system(client)
-    p1, p2 = _mock_minio()
+    p1, p2 = _mock_object_store()
     with p1, p2:
         r = await client.post(
             f"/v1/systems/{system_id}/classification/resolve",
@@ -283,7 +289,7 @@ async def test_resolve_risk_winner_not_a_risk_label_returns_422(client):
 @pytest.mark.asyncio
 async def test_resolve_labels_override_sets_source_user(client):
     system_id = await _create_system(client)
-    p1, p2 = _mock_minio()
+    p1, p2 = _mock_object_store()
     with p1, p2:
         r = await client.post(
             f"/v1/systems/{system_id}/classification/resolve",
@@ -306,7 +312,7 @@ async def test_resolve_labels_override_sets_source_user(client):
 @pytest.mark.asyncio
 async def test_resolve_labels_unknown_label_returns_422(client):
     system_id = await _create_system(client)
-    p1, p2 = _mock_minio()
+    p1, p2 = _mock_object_store()
     with p1, p2:
         r = await client.post(
             f"/v1/systems/{system_id}/classification/resolve",
@@ -325,7 +331,7 @@ async def test_resolve_labels_unknown_label_returns_422(client):
 async def test_resolve_risk_winner_beats_labels(client):
     """riskWinner=PROHIBITED wins even when labels:{PROHIBITED: false}."""
     system_id = await _create_system(client)
-    p1, p2 = _mock_minio()
+    p1, p2 = _mock_object_store()
     with p1, p2:
         r = await client.post(
             f"/v1/systems/{system_id}/classification/resolve",
@@ -344,7 +350,7 @@ async def test_resolve_risk_winner_beats_labels(client):
 @pytest.mark.asyncio
 async def test_resolve_false_role_label_included_with_band(client):
     system_id = await _create_system(client)
-    p1, p2 = _mock_minio()
+    p1, p2 = _mock_object_store()
     with p1, p2:
         r = await client.post(
             f"/v1/systems/{system_id}/classification/resolve", headers=_HDR
@@ -366,7 +372,7 @@ async def test_resolve_false_role_label_included_with_band(client):
 async def test_resolve_answers_override_reeval(client):
     """answers override re-evaluates rules; a label that was false can flip true."""
     system_id = await _create_system(client)
-    p1, p2 = _mock_minio()
+    p1, p2 = _mock_object_store()
     with p1, p2:
         r = await client.post(
             f"/v1/systems/{system_id}/classification/resolve",
@@ -382,7 +388,7 @@ async def test_resolve_answers_override_reeval(client):
 @pytest.mark.asyncio
 async def test_resolve_answers_unknown_question_id_returns_422(client):
     system_id = await _create_system(client)
-    p1, p2 = _mock_minio()
+    p1, p2 = _mock_object_store()
     with p1, p2:
         r = await client.post(
             f"/v1/systems/{system_id}/classification/resolve",

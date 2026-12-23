@@ -36,7 +36,7 @@ ingress:
   className: nginx
   host: "" # e.g. ai-trust.example.com -> oauth2-proxy (the same single entry point as :8080 locally)
   keycloakHost: "" # e.g. auth.example.com -> keycloak (browser login, same as :8180 locally)
-  minioHost: "" # e.g. minio.example.com -> minio API (presigned URL downloads from the browser)
+  seaweedfsHost: "" # e.g. seaweedfs.example.com -> SeaweedFS S3 gateway (presigned URL downloads from the browser)
   tls:
     enabled: false
     selfSigned: false  # true = cert-manager self-signed issuer; false = external/pre-provisioned cert
@@ -72,14 +72,51 @@ rabbitmq:
 
 clickhouse:
   image: clickhouse/clickhouse-server:24.5-alpine
-  storageSize: 5Gi
+  storageSize: 2Gi  # kind default; dev: 2Gi, prod: 5Gi — set via CLICKHOUSE_VOLUME_SIZE in k8s/env/<cluster>/.env
   serviceType: ClusterIP
 
-minio:
-  image: ghcr.io/ai-trust-services/ai-trust-platform/minio:latest
-  mcImage: ghcr.io/ai-trust-services/ai-trust-platform/mc:latest
-  storageSize: 5Gi
-  serviceType: ClusterIP
+# Object storage: a per-namespace `Seaweed` CR (seaweed.seaweedfs.com/v1) reconciled by the
+# cluster-wide seaweedfs-operator (installed once per cluster - `make operators` on kind,
+# shoot-cluster-init.sh on Gardener). Resulting Services: seaweedfs-master:9333,
+# seaweedfs-filer:8888, seaweedfs-s3:8333. Filer metadata lives in this namespace's
+# Postgres (db `seaweedfs_filer`) via the `seaweedfs-filer-config` Secret; the shared S3
+# root identity is the `seaweedfs-s3-config` Secret - both created by bootstrap.sh.
+# Single replica everywhere, no SeaweedFS-level replication (parity with the old single-PVC MinIO).
+#
+# Image: `{{ .Values.image.repository }}/seaweedfs:{{ .Values.image.tag }}` (see templates/seaweedfs.yaml
+# and templates/jobs.yaml) - the SAME repository/tag variables every other platform image uses, so the
+# mirrored image built from infra/seaweedfs/Dockerfile is versioned identically to the rest of the
+# platform and upgraded by the same IMAGE_TAG (see root CLAUDE.md "Deploy to Gardener"). There is no
+# separate seaweedfs version/tag variable and no ":latest" default to fall back to.
+seaweedfs:
+  master:
+    replicas: 1
+    # Null = seaweedfs binary default (30720 MB/30 GB per volume). With the 20 Gi PVC
+    # below that leaves room for only ~1 writable volume total — the first collection
+    # created claims it and every subsequent bucket is starved. Override per cluster
+    # via SEAWEEDFS_VOLUME_SIZE_LIMIT_MB in k8s/env/<cluster>/.env (dev: 512, prod: 512).
+    volumeSizeLimitMB: 512
+    # Null = seaweedfs binary default (copy_1 = 7, i.e. 7 volumes per grow request).
+    # With a low volumeSizeLimitMB, the first collection to request growth grabs most
+    # slots at once. Override per cluster via SEAWEEDFS_VOLUME_GROWTH_COPY1 (both
+    # clusters set it to 1 — one volume per grow request).
+    volumeGrowthCopy1: 1
+  volume:
+    replicas: 1
+    storageSize: 5Gi  # kind default; dev: 5Gi, prod: 10Gi — set via SEAWEEDFS_VOLUME_SIZE in k8s/env/<cluster>/.env
+  filer:
+    replicas: 1
+  s3:
+    replicas: 1
+    port: 8333
+    # Same ClusterIP/NodePort convention as postgres/rabbitmq/clickhouse/keycloak above:
+    # ClusterIP here, NodePort on kind (values-kind.yaml). The operator's own seaweedfs-s3
+    # Service has no nodePort field, so serviceType: NodePort makes the chart render a
+    # second Service in front of the same gateway pods (templates/seaweedfs.yaml) - it fails
+    # the render if serviceType is NodePort while ingress.enabled is true (Gardener/cloud),
+    # since a NodePort exposes the port on every node's IP, bypassing the Ingress. Gardener
+    # reaches the S3 gateway via ingress.seaweedfsHost instead.
+    serviceType: ClusterIP
 
 keycloak:
   image: quay.io/keycloak/keycloak:25.0
@@ -120,7 +157,7 @@ indexing:
   embedModel: intfloat/multilingual-e5-small # 384-dim; see libs/persistence …/models/document.py EMBEDDING_DIM
   embedding:
     port: 8012
-    storageSize: 10Gi # embedding model + Docling models cached on the HF-cache PVC
+    storageSize: 2Gi  # kind default; dev: 2Gi, prod: 5Gi — set via EMBEDDING_VOLUME_SIZE in k8s/env/<cluster>/.env
     serviceType: ClusterIP
 
 # Cognee eval — graph-based grounded Q&A over the EU AI Act.
@@ -158,9 +195,9 @@ components:
       COGNEE_BACKEND_URL: http://cognee-eval-backend:8014
     dependsOnJobs: [db-migrate, openfga-provision]
     dependsOnServices:
-      - name: minio
-        port: 9000
-        httpPath: /minio/health/live
+      - name: seaweedfs-master
+        port: 9333
+        httpPath: /cluster/healthz
     openfgaConfig: true
 
   - name: monitoring
@@ -205,9 +242,9 @@ components:
       OPENFGA_URL: http://openfga:8080
     dependsOnJobs: [db-migrate, openfga-provision]
     dependsOnServices:
-      - name: minio
-        port: 9000
-        httpPath: /minio/health/live
+      - name: seaweedfs-master
+        port: 9333
+        httpPath: /cluster/healthz
     openfgaConfig: true
 
   - name: decision-trace-analyzer
@@ -249,8 +286,8 @@ components:
     rootPath: /api/admin
     extraEnv:
       OPENFGA_URL: http://openfga:8080
-      MINIO_ENDPOINT: minio:9000
-    dependsOnJobs: [db-migrate, minio-init, openfga-provision]
+      OBJECT_STORE_ENDPOINT: seaweedfs-s3:8333
+    dependsOnJobs: [db-migrate, openfga-provision]
     dependsOnServices: []
     openfgaConfig: true
 

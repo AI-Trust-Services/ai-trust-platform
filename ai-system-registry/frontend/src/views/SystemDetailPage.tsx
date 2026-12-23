@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { useParams, useNavigate } from "react-router";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useParams, useNavigate, useSearchParams } from "react-router";
 import {
   ChevronLeft, ChevronDown, MoreVertical, Trash2, Download, Upload,
   CheckCircle2, FileText, RefreshCw, AlertTriangle,
@@ -787,16 +787,10 @@ function AssessmentsTab({
     navigate(`/systems/${system.id}/assessment/view/${a.id}`);
   }
 
-  // Sequential cycle number ("Assessment N") — MUST match the backend's title
-  // suffix "(#N)" (set in _ensure_assessment, chronological, counts all cycles
-  // incl. inactive) so the number agrees with the obligations/requirements
-  // filter dropdown. `assessments` arrives created_at DESC, so chronological
-  // #1 = oldest. Index into an ascending copy.
-  const chronological = useMemo(
-    () => [...assessments].sort((a, b) => a.created_at.localeCompare(b.created_at)),
-    [assessments],
-  );
-  const seqIndex = (a: ComplianceAssessment) => chronological.indexOf(a) + 1;
+  // Stored cycle number ("Assessment N") — the same `seq` as the backend title
+  // suffix "(#N)", so it agrees with the obligations/requirements filters and
+  // never shifts or collides after a cycle is deleted.
+  const seqIndex = (a: ComplianceAssessment) => a.seq;
 
   return (
     <div className="space-y-6">
@@ -1042,12 +1036,10 @@ function AssessmentsTab({
                                 View results
                               </Button>
                             )}
-                            {/* Only under-review and returned assessments get mutation
-                                actions. Approved rows must go through /historicize (never a
-                                raw delete), and inactive rows are terminal — neither exposes
-                                Delete/Submit. Under review → the reviewing CO deletes; returned
-                                (back with the Owner) → the Owner deletes. */}
-                            {(isUnderReview || isReturned) && (
+                            {/* Delete gating mirrors compliance _assert_may_delete:
+                                returned (back with the Owner) → the Owner; under review,
+                                approved or historicized → the reviewing CO only. */}
+                            {(isUnderReview || isReturned || isApproved || isInactive) && (
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                   <Button variant="ghost" size="icon" className="size-7">
@@ -1055,7 +1047,7 @@ function AssessmentsTab({
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem variant="destructive" disabled={isUnderReview ? !isAssignedCo : !isSystemOwner} onSelect={() => setDeleteTarget(a)}>
+                                  <DropdownMenuItem variant="destructive" disabled={isReturned ? !isSystemOwner : !isAssignedCo} onSelect={() => setDeleteTarget(a)}>
                                     <Trash2 className="size-3.5" /> Delete
                                   </DropdownMenuItem>
                                 </DropdownMenuContent>
@@ -1080,6 +1072,13 @@ function AssessmentsTab({
             <DialogTitle>Delete assessment?</DialogTitle>
             <DialogDescription>
               Are you sure you want to delete <strong>Assessment {deleteTarget ? seqIndex(deleteTarget) : ""}</strong>? This cannot be undone.
+              {deleteTarget && ["approved", "inactive"].includes(deleteTarget.status) && (
+                <span className="mt-2 block font-medium text-destructive">
+                  This is an issued assessment. Its approved classification, obligations,
+                  requirements and audit dossier are permanently removed
+                  {deleteTarget.status === "approved" ? ", and the system's risk classification is reset to pending" : ""}.
+                </span>
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1508,23 +1507,32 @@ function FilesTab({
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
+const DETAIL_TABS = ["overview", "assessments", "files"] as const;
+type DetailTab = (typeof DETAIL_TABS)[number];
+const isDetailTab = (v: string | null): v is DetailTab =>
+  (DETAIL_TABS as readonly string[]).includes(v ?? "");
+
 export default function SystemDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const showToast = useToast();
   const { mayWrite, mayApprove, mayWriteAssessments, username } = useModalControls();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  // Save current path under a refresh-restore key so a browser refresh can
-  // restore it. The cleanup runs on normal in-app navigation away (but NOT on
-  // page refresh), so it only lingers in sessionStorage after a real refresh.
-  // A separate key from the cross-MFE `lastSystemPath` handoff: the registry
-  // init only honours this one on a genuine shell reload, so a nav-menu click
-  // doesn't bounce back to this detail page.
-  useEffect(() => {
-    if (!id) return;
-    sessionStorage.setItem("registryRestorePath", `/systems/${id}`);
-    return () => sessionStorage.removeItem("registryRestorePath");
-  }, [id]);
+  // The active tab lives in the URL (`?tab=assessments`) so it is part of the
+  // mfePath useTopHistory stamps — a browser refresh or back-button restore
+  // reopens the same tab instead of falling back to Overview. Tab switches
+  // REPLACE the entry: switching tabs is not a back-button step.
+  const tabParam = searchParams.get("tab");
+  const activeTab: DetailTab = isDetailTab(tabParam) ? tabParam : "overview";
+  const setActiveTab = useCallback((tab: string) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (tab === "overview") next.delete("tab");
+      else next.set("tab", tab);
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
 
   const [system, setSystem] = useState<AISystem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1532,7 +1540,6 @@ export default function SystemDetailPage() {
   const [files, setFiles] = useState<IndexedDocument[]>([]);
   const [userMap, setUserMap] = useState<UserMap>({});
   const [allUsers, setAllUsers] = useState<AllUser[]>([]);
-  const [activeTab, setActiveTab] = useState("overview");
   const [rolesOpen, setRolesOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);

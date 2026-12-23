@@ -61,6 +61,24 @@ Usage: {{ include "ai-trust.jobName" (dict "base" "db-migrate" "rev" .Release.Re
 {{- end -}}
 
 {{/*
+Blocks the render if a switchable Service's serviceType is NodePort while
+ingress.enabled is true (the Gardener/cloud signal - see values-gardener.yaml).
+NodePort exposes the port on every node's IP, bypassing the Ingress entirely;
+it is supported for kind (local dev) only - values-kind.yaml is the only place
+that ever sets serviceType: NodePort. Call this once per switchable Service,
+anywhere in its template (it renders to nothing when the check passes, so it's
+safe to place right above the `apiVersion: v1 / kind: Service` block).
+This is the single enforcement point for every NodePort Service in the chart -
+adding a new switchable Service must call this too, or it is NOT protected.
+Usage: {{ include "ai-trust.assertNoNodePortInCloud" (dict "ctx" $ "name" "keycloak.serviceType" "serviceType" .Values.keycloak.serviceType) }}
+*/}}
+{{- define "ai-trust.assertNoNodePortInCloud" -}}
+{{- if and (eq (.serviceType | default "ClusterIP") "NodePort") .ctx.Values.ingress.enabled }}
+{{- fail (printf "%s must not be NodePort when ingress.enabled is true (Gardener/cloud) - NodePort Services bypass the Ingress and expose the port on every node's IP. NodePort is for kind only (values-kind.yaml)." .name) }}
+{{- end }}
+{{- end -}}
+
+{{/*
 initContainer that blocks until a Job reaches condition=complete. Requires the
 pod to run under the job-waiter ServiceAccount (RBAC created by bootstrap.sh).
 Mirrors docker-compose's `depends_on: condition: service_completed_successfully`.

@@ -1,3 +1,22 @@
+// Re-clicking the already-active side-nav node: Luigi doesn't push a history entry —
+// it drops the active iframe and posts {msg:"refreshRoute"} to this window, which
+// reloads the MFE at its root viewUrl. The current top-window entry still carries
+// the `mfePath` an MFE stamped on it (registry useTopHistory), and the fresh iframe
+// would read it as a back-button restore and bounce back to the deep page (#552).
+// Clear it so a nav click always lands on the MFE root. Back-button restores are
+// unaffected — they arrive via popstate, never refreshRoute. Timing is safe: this
+// handler runs as soon as the message is dispatched, long before the new iframe has
+// loaded and read history.state.
+// Verified against Luigi core 2.31.0 (shell/public/index.html): Luigi posts
+// window.postMessage({msg:"refreshRoute"}, "*") on a same-node click, and Luigi's own
+// route-change listener filters it with the same `origin === window.origin` check.
+// Re-verify the payload when bumping the Luigi version.
+window.addEventListener("message", (e) => {
+  if (e.origin !== window.origin || e.data?.msg !== "refreshRoute") return;
+  if (history.state?.mfePath === undefined) return;
+  history.replaceState({ ...history.state, mfePath: undefined }, "", location.href);
+});
+
 // Fetch the current user's permissions before building the nav so that each
 // nav node is only shown to users who hold at least one of its permissions.
 // A page a role has no permission for at all (e.g. Executive → Alerts/Evidence)

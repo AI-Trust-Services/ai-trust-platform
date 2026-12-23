@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import minio_client
+from app import object_store_client
 from app.ids import new_id
 from app.schemas import (
     DocumentStatusResponse,
@@ -58,7 +58,7 @@ def _ext(filename: str) -> str:
 async def _ensure_system_exists(session: AsyncSession, system_id: str) -> None:
     """Reject uploads for unknown AI systems. ``documents.ai_system_id`` has no FK
     (it points at the registry's table and retrieval scans by it directly), so without
-    this check an arbitrary path ID would create orphaned DB + MinIO data."""
+    this check an arbitrary path ID would create orphaned DB + object store data."""
     exists = (
         await session.execute(select(AISystem.id).where(AISystem.id == system_id))
     ).scalar_one_or_none()
@@ -132,7 +132,7 @@ def _next_version_label(versions: list[DocumentVersion]) -> str:
 async def upload_document(
     system_id: str, request: Request, file: UploadFile = File(...)
 ) -> UploadResponse:
-    """Upload a document for an AI system. Stores the original in MinIO and creates a
+    """Upload a document for an AI system. Stores the original in object store and creates a
     ``pending`` version; the worker picks it up and indexes it asynchronously."""
     filename, data = await _read_valid_upload(request, file)
 
@@ -142,8 +142,8 @@ async def upload_document(
     document_id = new_id("DOC")
     version_id = new_id("DOCV")
 
-    await minio_client.ensure_bucket()
-    key = await minio_client.upload_file(
+    await object_store_client.ensure_bucket()
+    key = await object_store_client.upload_file(
         document_id, version_id, filename, data, file.content_type or ""
     )
 
@@ -173,7 +173,7 @@ async def upload_document(
     except Exception:
         # Compensating delete so a failed insert doesn't orphan the object.
         try:
-            await minio_client.delete_file(key)
+            await object_store_client.delete_file(key)
         except Exception:
             logger.exception(
                 "document.upload_cleanup_failed",
@@ -267,8 +267,8 @@ async def upload_version(
     filename, data = await _read_valid_upload(request, file)
     new_version_id = new_id("DOCV")
 
-    await minio_client.ensure_bucket()
-    key = await minio_client.upload_file(
+    await object_store_client.ensure_bucket()
+    key = await object_store_client.upload_file(
         document_id, new_version_id, filename, data, file.content_type or ""
     )
 
@@ -304,7 +304,7 @@ async def upload_version(
     except Exception:
         # Compensating delete so a failed swap doesn't orphan the object.
         try:
-            await minio_client.delete_file(key)
+            await object_store_client.delete_file(key)
         except Exception:
             logger.exception(
                 "document.version_upload_cleanup_failed",
@@ -379,7 +379,7 @@ async def document_download_url(
                     404, f"Version {version_id} not found for document {document_id}"
                 )
         key = version.minio_key
-    url = await minio_client.get_presigned_url(key)
+    url = await object_store_client.get_presigned_url(key)
     return DownloadUrlResponse(url=url, expires_hours=1)
 
 
@@ -434,7 +434,7 @@ async def _assert_not_in_dossier(session: AsyncSession, document_id: str) -> Non
 )
 async def delete_document(document_id: str) -> dict:
     """Hard delete — the document row is removed; the ON DELETE CASCADE FKs drop every
-    version and chunk with it, and the originals are purged from MinIO. Nothing of a
+    version and chunk with it, and the originals are purged from object store. Nothing of a
     deleted document is retained (chunks naturally stop appearing in retrieval).
 
     Refused with 409 if any assessment dossier references the document (#366) — the
@@ -444,11 +444,11 @@ async def delete_document(document_id: str) -> dict:
         await _assert_not_in_dossier(session, document_id)
         keys = await _purge_document(session, document_id)
         await session.commit()
-    # MinIO has no cascade — delete each version's original after the DB row is gone
+    # object store has no cascade — delete each version's original after the DB row is gone
     # (best-effort: delete_file logs failures instead of raising, so an orphaned object
     # never blocks the delete; a dangling DB row would be the worse outcome).
     for key in keys:
-        await minio_client.delete_file(key)
+        await object_store_client.delete_file(key)
     logger.info("document.deleted", extra={"document_id": document_id})
     return {"deleted": True, "document_id": document_id}
 
@@ -486,7 +486,7 @@ async def delete_system_documents(
     system_id: str, user: str = Depends(get_current_user)
 ) -> dict:
     """Hard-delete every document for an AI system (cascade drops versions + chunks,
-    MinIO originals purged). The registry's ``ai_systems`` row and these documents live
+    object store originals purged). The registry's ``ai_systems`` row and these documents live
     in separate services with no FK, so deleting a system there cannot cascade here —
     the registry/UI calls this to avoid orphaning documents when a system (e.g. an
     abandoned draft registration) is removed. Idempotent: an unknown or document-less
@@ -511,7 +511,7 @@ async def delete_system_documents(
         keys, count = await _purge_system_documents(session, system_id)
         await session.commit()
     for key in keys:
-        await minio_client.delete_file(key)
+        await object_store_client.delete_file(key)
     logger.info(
         "system.documents_deleted",
         extra={"system_id": system_id, "count": count},
@@ -521,7 +521,7 @@ async def delete_system_documents(
 
 async def _purge_document(session: AsyncSession, document_id: str) -> list[str]:
     """Delete the document row (cascading to its versions + chunks) and return the
-    MinIO keys of every version so the caller can purge the originals. Raises 404 if
+    object store keys of every version so the caller can purge the originals. Raises 404 if
     the document does not exist."""
     doc = (
         await session.execute(select(Document).where(Document.id == document_id))
@@ -547,7 +547,7 @@ async def _purge_system_documents(
     session: AsyncSession, system_id: str
 ) -> tuple[list[str], int]:
     """Delete every document for a system (each cascading to its versions + chunks) and
-    return (all version MinIO keys, document count). Empty/unknown system → ([], 0)."""
+    return (all version object store keys, document count). Empty/unknown system → ([], 0)."""
     docs = list(
         (
             await session.execute(

@@ -79,6 +79,7 @@ class AssessmentResponse(BaseModel):
     ai_system_id: str
     framework_id: str
     title: str
+    seq: int
     type: str
     status: str
     score: float | None

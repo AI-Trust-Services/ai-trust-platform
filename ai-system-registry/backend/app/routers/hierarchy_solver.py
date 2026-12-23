@@ -1,6 +1,6 @@
 """POST /v1/systems/{system_id}/classification/resolve — hierarchy solver.
 
-Reads the latest classification run from MinIO, applies optional user overrides,
+Reads the latest classification run from object store, applies optional user overrides,
 resolves the risk hierarchy to a single winner, and returns confidence bands for
 all labels. Stateless — nothing is written to the database.
 """
@@ -36,7 +36,7 @@ async def resolve_classification(
 ) -> ResolveResponse:
     """Resolve the latest classification run for a system.
 
-    Reads the most recent MinIO classification result, applies ``overrides``
+    Reads the most recent object store classification result, applies ``overrides``
     (per-question answer re-evaluation, per-label bool, or direct ``riskWinner``),
     resolves the risk hierarchy to one winner, and returns confidence bands for
     all labels. Every call is stateless — safe to call on each UI interaction.

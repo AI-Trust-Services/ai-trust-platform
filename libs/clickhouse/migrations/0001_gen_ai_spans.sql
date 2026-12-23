@@ -27,5 +27,5 @@ CREATE TABLE IF NOT EXISTS otel.gen_ai_spans
 ) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(received_at)
 ORDER BY (received_at, service_name, request_model)
-TTL received_at + INTERVAL 7 DAY TO DISK 'minio'
+TTL received_at + INTERVAL 7 DAY TO DISK 'seaweedfs'
 SETTINGS storage_policy = 'tiered';

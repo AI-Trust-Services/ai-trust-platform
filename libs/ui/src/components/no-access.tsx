@@ -1,5 +1,9 @@
 import { Lock } from "lucide-react";
 
+/**
+ * Shown when the current user holds none of the permissions required for a
+ * page. UX-only — the backend enforces permissions independently.
+ */
 export function NoAccess() {
   return (
     <div className="flex flex-col items-center justify-center px-5 py-16 text-center">

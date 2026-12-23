@@ -72,6 +72,8 @@ class QuestionStateResponse(BaseModel):
     # cycle so the owner's "View results" shows the issued answer consistently with
     # the issued classification; the UI labels it "Adjusted by Compliance Officer".
     co_overridden: bool = False
+    # True when the answer was changed after a prior confirmation (#554).
+    needs_fresh_comment: bool = False
 
 
 class AnswerRequest(BaseModel):

@@ -6,11 +6,12 @@ Run the whole platform locally on a single-node [kind](https://kind.sigs.k8s.io/
 > gateway) instead of kind? See [SHOOT-INSTALL.md](SHOOT-INSTALL.md).
 
 Both paths use the exact same host ports (see the "Service URLs" table in
-`CLAUDE.md`). **Exception:** MinIO's API port is
-mapped to **19000** (not 9000) for the kind path — port 9000 is commonly held by
-corporate VPN/proxy agents (e.g. Zscaler) on managed laptops. The MinIO console stays
-on 9001. If you need to reach the MinIO API from the host with the kind deployment,
-use `http://localhost:19000` instead of `:9000`.
+`CLAUDE.md`). **Exception:** the SeaweedFS S3 gateway is
+mapped to host port **19000** (kind NodePort 30900, via a separate `seaweedfs-s3-nodeport` Service
+because the operator exposes no nodePort field) — port 9000 is commonly held by
+corporate VPN/proxy agents (e.g. Zscaler) on managed laptops. The S3 gateway has no console;
+reach it from the host at `http://localhost:19000`. On Gardener, the master (9333) and filer (8888)
+expose web UIs via `kubectl port-forward` — see [infra/seaweedfs/README.md](../infra/seaweedfs/README.md).
 
 ## Prerequisites
 
@@ -27,7 +28,7 @@ This platform runs in one of two tenancy modes, selected by the `TENANCY_MODE` e
 | Mode | `TENANCY_MODE` | What it means | Use it for |
 |---|---|---|---|
 | **Single-tenant** (default) | `single` | One organization. One Keycloak realm, one shared Postgres schema, no per-tenant isolation. | This kind install, any standalone single-org deployment. |
-| **Multi-tenant** | `jwt` | Tenant resolved from a `tenant_id` OIDC claim; data isolated per tenant (schema-per-tenant Postgres + role, per-tenant Keycloak realm, per-tenant ClickHouse DB / MinIO bucket). Requires `TENANCY_JWKS_ISSUER_BASE`. | SaaS / MSP deployments. Normally installed via the MSP operator bundle, **not** this kind path. |
+| **Multi-tenant** | `jwt` | Tenant resolved from a `tenant_id` OIDC claim; data isolated per tenant (schema-per-tenant Postgres + role, per-tenant Keycloak realm, per-tenant ClickHouse DB / SeaweedFS bucket). Requires `TENANCY_JWKS_ISSUER_BASE`. | SaaS / MSP deployments. Normally installed via the MSP operator bundle, **not** this kind path. |
 
 **`make up` PROMPTS you to pick one** (the `configure` step) and writes `TENANCY_MODE`
 into `.env` before anything is deployed. To skip the prompt (CI / scripted installs),
@@ -66,10 +67,10 @@ Then open http://localhost:8080 and log in via Keycloak.
    The `values-kind.yaml` overlay switches all infra services from `ClusterIP` (the chart default,
    safe for any real cluster) to `NodePort` so that `kind-config.yaml` `extraPortMappings` can bind
    them to localhost. **Never apply `values-kind.yaml` on a real cluster** — it exposes postgres,
-   rabbitmq, clickhouse, minio, and the OTel collector on every node's IP.
+   rabbitmq, clickhouse, the SeaweedFS S3 gateway, and the OTel collector on every node's IP.
 
 Watch it come up with `make status` or `kubectl get pods -n ai-trust -w`. One-shot Jobs
-(`db-migrate`, `clickhouse-migrate`, `minio-init`, `keycloak-provision`, `openfga-migrate`,
+(`db-migrate`, `clickhouse-migrate`, `seaweedfs-bucket-init`, `keycloak-provision`, `openfga-migrate`,
 `openfga-provision`) should reach `Completed`; everything else should reach `Running`.
 
 ## Day-to-day
@@ -252,7 +253,7 @@ same commit is the only case that hits the same version string.
 
 ### Per-revision Job names (one-shot Jobs)
 
-All init/migration Jobs (`db-migrate`, `clickhouse-migrate`, `minio-init`, `keycloak-ssl-patch`,
+All init/migration Jobs (`db-migrate`, `clickhouse-migrate`, `seaweedfs-bucket-init`, `keycloak-ssl-patch`,
 `keycloak-provision`, `openfga-migrate`, `openfga-provision`) are **plain Helm resources** whose
 `metadata.name` carries a per-release-revision suffix — `<base>-r<.Release.Revision>` — via the
 `ai-trust.jobName` helper in `_helpers.tpl`.
@@ -267,7 +268,7 @@ how frequently they fire.
 
 On a **fresh install** the Jobs apply in the same pass as the infra Deployments; each Job's own
 `waitForTcp`/`waitForHttp` initContainer blocks until its backing service (postgres, clickhouse,
-minio, keycloak…) is reachable — there are no pre-install hooks to deadlock on. Ordering between
+seaweedfs-s3, keycloak…) is reachable — there are no pre-install hooks to deadlock on. Ordering between
 Jobs still uses the `waitForJob` initContainer, which resolves the **same** per-revision name through
 `ai-trust.jobName`, so the wait target always matches the current revision's Job
 (`keycloak-ssl-patch` → `keycloak-provision`, `openfga-migrate` → `openfga` → `openfga-provision`).
@@ -275,7 +276,7 @@ Jobs still uses the `waitForJob` initContainer, which resolves the **same** per-
 > Migrating an **already-deployed** cluster from the old hook-based scheme: the old Jobs were Helm
 > hook resources not tracked in the release manifest, so the first upgrade to this scheme won't prune
 > them. Delete them once manually (they're completed one-shots, safe to remove):
-> `kubectl delete job -n ai-trust db-migrate clickhouse-migrate minio-init keycloak-ssl-patch keycloak-provision openfga-migrate openfga-provision`.
+> `kubectl delete job -n ai-trust db-migrate clickhouse-migrate keycloak-ssl-patch keycloak-provision openfga-migrate openfga-provision`.
 > Fresh clusters and kind are unaffected.
 
 ### Cluster authentication — Structured Authentication + GitHub OIDC
@@ -316,7 +317,7 @@ bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name> [--namespace=<namesp
 # developer/PR namespace on a shared cluster (e.g. ai-trust-dev --namespace=alice)
 ```
 
-`shoot-cluster-init.sh` runs the same 5 steps for every namespace (nothing is special-cased) and
+`shoot-cluster-init.sh` runs the same 6 steps for every namespace (nothing is special-cased) and
 installs:
 - **Traefik** ingress controller (if not present)
 - A per-namespace Gardener-managed TLS certificate (DNS-01, Let's Encrypt, stored in
@@ -326,6 +327,10 @@ installs:
   sharing one cluster keep resolving
 - **OCM controller** via `ocm controller install`
 - **Flux** via `flux install` (source-controller + helm-controller)
+- **SeaweedFS operator** (`seaweedfs-operator` Helm chart, pinned in the script, namespace `seaweedfs-system`,
+  `rbac.clusterWide=true`) — CRDs + controller, **once per cluster**; skipped when already at the pinned
+  version. Each namespace's chart release then only creates its own namespaced `Seaweed` CR. Requires `helm`
+  on the machine running the script.
 - RBAC for the GitHub Actions OIDC identity, scoped to this namespace + `ocm-system`
 
 > **Do not install cert-manager manually.** Gardener provisions and manages it automatically in a
@@ -341,11 +346,47 @@ Required GitHub secrets in the `gardener` environment:
 
 All other config lives in `k8s/env/<cluster>/.env` (committed). No per-cluster GitHub secrets needed.
 
+### Initializing a fresh namespace
+
+A namespace (the long-running `ai-trust-platform`, or a per-developer/PR namespace on `ai-trust-dev`) is
+initialized **once** before its first deploy:
+
+```bash
+export KUBECONFIG=/path/to/kubeconfig-<shoot>.yaml
+bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name> [--namespace=<namespace>]
+```
+
+What that gives the namespace, and what is deliberately **not** done by the init script:
+
+| Done by `shoot-cluster-init.sh` (once per namespace) | Done at deploy time (every run) |
+|---|---|
+| Namespace, TLS cert (incl. the `seaweedfs.<namespace>.<domain>` host for presigned download URLs), Traefik DNS annotation, namespace-scoped CI RBAC | `bootstrap.sh` (via `apply-to-cluster`): `ai-trust-env`, plus the SeaweedFS Secrets `seaweedfs-filer-config` (filer metadata → this namespace's Postgres, db `seaweedfs_filer`) and `seaweedfs-s3-config` (shared root identity) |
+| SeaweedFS operator — **cluster-wide, installed on the first run for the cluster, a no-op afterwards** | Helm release: the namespaced `Seaweed` CR, `seaweedfs-bucket-init` Job (creates the `clickhouse` bucket) |
+
+Per-namespace object storage is fully isolated: its own master/volume/filer/S3 pods and PVC
+(`mount0-seaweedfs-volume-0`), with filer metadata in the namespace's own Postgres. Application buckets
+(`evidence-files`, `branding-assets`, `registration-docs`, `indexing-docs`, `tenant-*`) are created on demand
+by each backend's `ensure_bucket()`.
+
+Prerequisites / gotchas:
+- The `gardener` GitHub environment needs the secret **`OBJECT_STORE_ROOT_PASSWORD`** (renamed from
+  `MINIO_ROOT_PASSWORD`).
+- `SEAWEEDFS_HOST` (renamed from `MINIO_HOST`) in `k8s/gardener_init/env/<cluster>/.env` — for non-default
+  namespaces it is derived as `seaweedfs.<namespace>.<base-host>`.
+- Migrating a namespace that previously ran MinIO is a **fresh start**: object data is not migrated, the old
+  `minio-data` PVC is orphaned (delete it), and an existing ClickHouse PVC must be wiped because table
+  metadata references the renamed `seaweedfs` S3 disk.
+- Verify after the first deploy: `kubectl get seaweed,pods,pvc -n <namespace>` (expect
+  `seaweedfs-master-0`, `-volume-0`, `-filer-0`, `-s3-…`), the `seaweedfs-bucket-init` Job `Complete`.
+- `garden-reinstall` does not delete the `Seaweed` CR directly (the Helm uninstall does); if a wipe leaves
+  SeaweedFS pods respawning, delete the CR (`kubectl delete seaweed seaweedfs -n <namespace>`) with a
+  kubeconfig that has that right.
+
 ### Adding a new cluster
 
 1. Ask the Gardener project admin to apply StructuredAuthentication for the new shoot (see "Cluster authentication" above — one-time garden-cluster-level step)
 2. Copy `k8s/gardener_init/env/example/.env` → `k8s/gardener_init/env/<cluster-name>/.env` and fill in hostnames
-3. Run `bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name>` (installs OCM controller, Flux, Traefik, DNS, TLS cert, RBAC for the default `ai-trust` namespace; pass `--namespace=<name>` for additional namespaces)
+3. Run `bash k8s/gardener_init/shoot-cluster-init.sh <cluster-name>` (installs OCM controller, Flux, the SeaweedFS operator, Traefik, DNS, TLS cert, RBAC for the default `ai-trust` namespace; pass `--namespace=<name>` for additional namespaces)
 4. Create `k8s/env/<cluster-name>/.env` (copy from `k8s/env/ai-trust-dev/.env`, fill in Gardener connection vars and hostnames)
 5. Add `<cluster-name>` to the `options` list in the `build-push-deploy.yml` `workflow_dispatch` input for `gardener_cluster`, and add the matching `k8s/env/<cluster-name>/.env` entry for `integration-tests.yml`
 6. Trigger `build-push-deploy.yml` with `gardener_cluster=<cluster-name>`
@@ -394,9 +435,34 @@ kubectl get pods -n <github-username>
 
 Pass `--secrets-file=<path>` to use a credentials file at a different location.
 
+## Scaling
+
+### Storage infrastructure
+
+#### SeaweedFS
+
+All four components ship with `replicas: 1` — matching the former single-PVC MinIO setup. Scale by editing `seaweedfs.*` in `values.yaml`; the operator reconciles without manual restarts.
+
+| Component | Scale for | Notes |
+|---|---|---|
+| `master` | Upload availability | Use **3** (odd number, Raft quorum). With 1 replica every pod restart freezes volume growth until `volume.growth.resume` runs. With 3, leader election takes seconds and growth never freezes. |
+| `volume` | Storage capacity / read throughput | Add replicas for more capacity. Enable volume-level replication (`replication` field on the CR) only if Ceph storage-class replication is insufficient — on Gardener, Ceph already replicates PVCs. |
+| `filer` | Write throughput | Stateless (metadata in Postgres). Any number of replicas. |
+| `s3` | S3 gateway throughput | Stateless. Any number of replicas. |
+
+**Master HA is the highest-value change** for production: it eliminates the volume-growth-freeze on redeploy that currently requires the `seaweedfs-bucket-init` Job workaround.
+
+#### PostgreSQL
+
+_TBD_
+
+#### ClickHouse
+
+_TBD_
+
 ## Known limitations / gaps (local kind scope)
 
-- Single-node only for kind: `postgres-data`, `clickhouse-data`, and `minio-data`
+- Single-node only for kind: `postgres-data`, `clickhouse-data`, and the SeaweedFS volume server's `mount0-seaweedfs-volume-0`
   are `ReadWriteOnce` PVCs on kind's default local-path-provisioner — fine on a single schedulable
   node (kind's default), but won't work if you add worker nodes to `kind-config.yaml`.
   On Gardener (multi-node), all three are managed as **StatefulSet `volumeClaimTemplates`** so the

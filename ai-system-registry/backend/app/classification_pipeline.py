@@ -1,8 +1,8 @@
 """Pipeline 2 — risk & role classification.
 
-Reads completed questionnaire answers from MinIO (pipeline 1's output), runs one
+Reads completed questionnaire answers from object store (pipeline 1's output), runs one
 LLM call per active label in the classification config in parallel, and persists
-the aggregated result as a versioned JSON file in MinIO.
+the aggregated result as a versioned JSON file in object store.
 
 This is the **only** implementation of the classification run. It is called by
 ``POST /classification-llm-run`` and by the AI-assessment prefill pipeline
@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_trust_logging import get_logger
-from app import minio_client
+from app import object_store_client
 from app.classification_config import (
     DEFAULT_CLASSIFICATION_CONFIG_ID,
     DEFAULT_CLASSIFICATION_PROMPT_ID,
@@ -154,9 +154,9 @@ async def run_classification(
 ) -> dict[str, Any]:
     """Run risk & role label classification against completed questionnaire answers.
 
-    Reads the questionnaire result from MinIO by ``questionnaire_run_key``, runs
+    Reads the questionnaire result from object store by ``questionnaire_run_key``, runs
     one LLM call per active label in parallel, merges the results, and persists
-    the output to MinIO.
+    the output to object store.
 
     A label is **skipped** (not sent to the LLM, listed under ``skipped_labels``)
     when any question its rules reference has no answer in the questionnaire
@@ -170,13 +170,13 @@ async def run_classification(
 
     Raises:
         InvalidRunKeyError: the key is not a questionnaire result of ``system_id``.
-        KeyError: MinIO object not found.
+        KeyError: object store object not found.
         PromptTemplateError: config or prompt file not found.
     """
     _check_run_key(system_id, questionnaire_run_key)
 
-    # 1. Read the questionnaire result from MinIO.
-    questionnaire_output = await minio_client.get_json(questionnaire_run_key)
+    # 1. Read the questionnaire result from object store.
+    questionnaire_output = await object_store_client.get_json(questionnaire_run_key)
     questionnaire_results: list[dict] = questionnaire_output.get("results", [])
 
     # 2. Load config + prompt.
@@ -264,12 +264,14 @@ async def run_classification(
         "skipped_labels": skipped,
     }
 
-    # 6. Persist to MinIO.
+    # 6. Persist to object store.
     timestamp = datetime.now(UTC)
     iso = timestamp.strftime("%Y-%m-%dT%H-%M-%S-%fZ")
     run_key = f"classification-results/{system_id}/{config_id_short}/{iso}.json"
-    await minio_client.put_json(run_key, result)
-    presigned_url = await minio_client.get_presigned_url(run_key, expires_hours=24)
+    await object_store_client.put_json(run_key, result)
+    presigned_url = await object_store_client.get_presigned_url(
+        run_key, expires_hours=24
+    )
 
     logger.info(
         "classification_pipeline.completed",

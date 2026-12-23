@@ -78,7 +78,7 @@ BRANDING_FIELDS = [
     "mfe_bg_dark",
 ]
 
-# Logo fields that need MinIO copy from draft to published namespace
+# Logo fields that need object store copy from draft to published namespace
 LOGO_FIELDS = ["logo_horizontal_light", "logo_horizontal_dark", "logo_icon", "favicon"]
 
 
@@ -241,7 +241,7 @@ async def upload_logo(
     if len(data) > branding_storage.MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail="File too large")
 
-    # Upload to MinIO
+    # Upload to object store
     key = await branding_storage.upload_file(
         asset_type,
         file.filename or "file",
@@ -276,7 +276,7 @@ async def publish_branding(
 
     async with SessionLocal() as session:
         # Get all branding entries with drafts — FOR UPDATE locks rows so concurrent
-        # publishes queue rather than racing on the MinIO copy/delete sequence.
+        # publishes queue rather than racing on the object store copy/delete sequence.
         result = await session.execute(
             select(Branding).where(Branding.draft.isnot(None)).with_for_update()
         )
@@ -338,7 +338,7 @@ async def discard_branding(
 ) -> BrandingResponse:
     """Discard all draft changes and reset to published values."""
     async with SessionLocal() as session:
-        # Delete orphaned draft logo files from MinIO before clearing the DB column
+        # Delete orphaned draft logo files from object store before clearing the DB column
         result = await session.execute(
             select(Branding).where(
                 Branding.key.in_(LOGO_FIELDS), Branding.draft.isnot(None)
@@ -381,7 +381,7 @@ async def reset_branding(
     now = datetime.now(timezone.utc)
 
     async with SessionLocal() as session:
-        # Delete orphaned logo files from MinIO before removing the DB rows
+        # Delete orphaned logo files from object store before removing the DB rows
         result = await session.execute(
             select(Branding).where(Branding.key.in_(LOGO_FIELDS))
         )

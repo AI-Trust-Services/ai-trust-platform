@@ -58,6 +58,7 @@ spec:
             initialDelaySeconds: 60
             periodSeconds: 20
 ---
+{{- include "ai-trust.assertNoNodePortInCloud" (dict "ctx" $ "name" "keycloak.serviceType" "serviceType" .Values.keycloak.serviceType) }}
 apiVersion: v1
 kind: Service
 metadata:

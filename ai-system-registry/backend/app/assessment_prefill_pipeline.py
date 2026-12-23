@@ -13,7 +13,7 @@ how failures propagate. It has no HTTP endpoint: it is started by
 ``POST /assessment/open`` as a background task.
 
 The caller customises *persistence* through three optional hooks, so the pipelines
-themselves stay side-effect free (apart from their MinIO result files):
+themselves stay side-effect free (apart from their object store result files):
 
 * ``batch_callback`` — awaited with each questionnaire batch's results as it
   completes (``/open`` uses it to save answers into ``question_states``).

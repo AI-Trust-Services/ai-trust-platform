@@ -1,7 +1,7 @@
 """Startup guard: refuse to boot with known-default secrets in a multi-tenant deployment.
 
 SEC-M4: `.env.example` ships placeholder credentials (POSTGRES_PASSWORD=postgres,
-APP_ADMIN_PASSWORD=password, MINIO_ROOT_PASSWORD=minioadmin, …). Those are fine for local
+APP_ADMIN_PASSWORD=password, OBJECT_STORE_ROOT_PASSWORD=seaweedadmin, …). Those are fine for local
 single-tenant dev, but must never reach a shared multi-tenant deployment. This check is
 called from each backend's main.py; it raises (aborting startup) if any known-default
 secret is still set AND TENANCY_MODE != single.
@@ -17,7 +17,7 @@ from ai_trust_tenancy.config import MODE
 _KNOWN_DEFAULTS = {
     "POSTGRES_PASSWORD": "postgres",
     "APP_ADMIN_PASSWORD": "password",
-    "MINIO_ROOT_PASSWORD": "minioadmin",
+    "OBJECT_STORE_ROOT_PASSWORD": "seaweedadmin",
     "KEYCLOAK_ADMIN_PASSWORD": "admin",
     "RABBITMQ_PASSWORD": "guest",
 }

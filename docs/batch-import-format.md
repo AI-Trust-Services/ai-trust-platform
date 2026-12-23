@@ -66,7 +66,7 @@ artifacts with no meaning for an external import:
 | `classification_rationale` | LLM flag-inference audit trail; a foreign shape would not render in the UI and the tier is not recomputed. |
 | `field_confirmations` | Internal UI confirmation state. |
 | `questionnaire_answers` | 3-role governance workflow artifact. |
-| `registration_documents` | MinIO file references, created only on upload. |
+| `registration_documents` | SeaweedFS file references, created only on upload. |
 
 ## System-managed (never in the file)
 

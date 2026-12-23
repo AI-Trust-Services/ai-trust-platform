@@ -189,6 +189,11 @@ A namespace must be provisioned once before its first deploy (cert, DNS, namespa
 ```bash
 bash k8s/gardener_init/shoot-cluster-init.sh ai-trust-dev --namespace=<github-username>
 ```
+This also installs the cluster-wide SeaweedFS operator on first run (no-op afterwards); the namespace's own
+object store is then created by the Helm release. Full breakdown of what the init does vs. what each deploy
+does → [k8s/README.md](../k8s/README.md#initializing-a-fresh-namespace). The `gardener` environment needs
+the `OBJECT_STORE_ROOT_PASSWORD` secret.
+
 **RBAC prerequisite.** The CI service account cannot delete Pods/StatefulSets/ReplicaSets with the base
 `rbac.yaml`. `k8s/gardener_init/rbac-reinstall.yaml` grants exactly that per namespace, and
 `shoot-cluster-init.sh` applies it **only for the `ai-trust-dev` cluster** (`ai-trust-prod` keeps its

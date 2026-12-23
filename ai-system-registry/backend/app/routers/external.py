@@ -83,7 +83,7 @@ class ExternalSystemResponse(BaseModel):
 
     Deliberately withheld (internal operator state, not part of the data
     contract): assignee/owner usernames and ``git`` *owners* (PII),
-    ``registration_documents`` (MinIO object keys), ``field_confirmations``
+    ``registration_documents`` (object store object keys), ``field_confirmations``
     (UI state), ``workflow_status`` / ``info_requested_section`` /
     ``registration_mode`` (governance state), the ``compliance`` score, and the
     classification *detail* ``basis`` / ``annex_iii_area`` /

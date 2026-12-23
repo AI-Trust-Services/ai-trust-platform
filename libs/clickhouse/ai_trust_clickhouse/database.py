@@ -42,7 +42,7 @@ def db_for_tenant(tenant: str | None) -> str:
     """The ClickHouse database name for a tenant. Mirrors the Postgres schema naming
     (`tenant_<org>` with '-'→'_') so all stores agree.
 
-    Fail-closed, like the MinIO bucket + the Postgres role wall: in a multi-tenant mode
+    Fail-closed, like the object store bucket + the Postgres role wall: in a multi-tenant mode
     (`jwt`/`header`) an UNRESOLVED tenant raises rather than silently falling back to a shared
     database — a request that authenticated but carries no tenant is a bug and must never read
     from or write to a shared scope. Only in `single` mode (the single-tenant / local deploy,
