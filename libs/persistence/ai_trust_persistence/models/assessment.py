@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     DateTime,
@@ -13,7 +13,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from ai_trust_persistence.database import Base
 
@@ -100,7 +100,13 @@ class Assessment(Base):
 
     # Tracks whether the AI prefill pipeline is running in the background.
     # "pending" = pipeline running; null = done (or not started); "failed" = errored.
+    # "processing" = claimed by the prefill worker (set atomically with FOR UPDATE).
     llm_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Timestamp of the last llm_status write — used by the prefill worker to identify
+    # stale "processing" rows (abandoned by a crashed executor) vs. actively running ones.
+    llm_status_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -108,3 +114,8 @@ class Assessment(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+    @validates("llm_status")
+    def _stamp_llm_status_changed_at(self, key: str, value: str | None) -> str | None:
+        self.llm_status_changed_at = datetime.now(timezone.utc)
+        return value

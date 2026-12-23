@@ -137,6 +137,63 @@ def e2e_setup():
 
     email_sender.notify = _noop_notify
 
+    # The prefill pipeline is now driven by the external assessment-prefill-worker, which
+    # is not running in the e2e test environment.  Restore in-process prefill by wrapping
+    # the open_assessment and start_new_assessment route handlers: after each call, if the
+    # assessment is now pending, run _run_prefill_background synchronously.  FastAPI stores
+    # the callable in route.dependant.call; patching that is what actually changes dispatch.
+    import app.routers.assessment as _ar
+    from ai_trust_persistence.models.assessment import Assessment as _Assessment
+    from ai_trust_persistence.database import SessionLocal as _SL
+    from sqlalchemy import select as _select
+
+    async def _run_inline_prefill(system_id: str) -> None:
+        async with _SL() as _s:
+            _row = (
+                (
+                    await _s.execute(
+                        _select(_Assessment).where(
+                            _Assessment.ai_system_id == system_id,
+                            _Assessment.status != "inactive",
+                            _Assessment.llm_status == "pending",
+                        )
+                    )
+                )
+                .scalars()
+                .first()
+            )
+        if _row:
+            await _ar._run_prefill_background(system_id, _row.id, "test-user")
+
+    _orig_open = _ar.open_assessment
+
+    async def _open_with_prefill(system_id: str, request, _: str = None):
+        result = await _orig_open(system_id, request, _)
+        await _run_inline_prefill(system_id)
+        return result
+
+    _orig_start_new = _ar.start_new_assessment
+
+    async def _start_new_with_prefill(system_id: str, request, _: str = None):
+        result = await _orig_start_new(system_id, request, _)
+        await _run_inline_prefill(system_id)
+        return result
+
+    # Patch dependant.call on the compiled app route tree — _ar.router.routes are
+    # copied into the app when include_router() runs, so they are separate objects.
+    # Walk the full app route tree to find the right nodes.
+    def _patch_app_routes(node) -> None:
+        for _route in getattr(node, "routes", []):
+            dep = getattr(_route, "dependant", None)
+            if dep is not None:
+                if dep.call is _orig_open:
+                    dep.call = _open_with_prefill
+                elif dep.call is _orig_start_new:
+                    dep.call = _start_new_with_prefill
+            _patch_app_routes(_route)
+
+    _patch_app_routes(app)
+
 
 @pytest.fixture(autouse=True)
 def truncate_tables():
