@@ -93,3 +93,45 @@ async def test_organization_contacts_skips_members_missing_in_keycloak(
 
     assert r.status_code == 200
     assert r.json()["compliance_officer"]["username"] == "bob"
+
+
+async def test_organization_contacts_resolve_by_permission_not_role_name(
+    client: httpx.AsyncClient,
+):
+    """#387: a user whose only role is a custom one holding assessments:approve
+    is a valid compliance contact."""
+
+    async def _subjects(relation: str, obj: str):
+        if relation == "can_approve_assessments":
+            return ["role:reviewer#member"]
+        if relation == "can_manage_iam":
+            return ["role:it_admins#member"]
+        return []
+
+    async def _members(obj: str):
+        return {"role:reviewer": ["user:rita"], "role:it_admins": ["user:ivan"]}.get(
+            obj, []
+        )
+
+    with (
+        patch(
+            "ai_trust_authorization.openfga_client.read_permission_subjects",
+            new=AsyncMock(side_effect=_subjects),
+        ),
+        patch(
+            "ai_trust_authorization.openfga_client.read_role_members",
+            new=AsyncMock(side_effect=_members),
+        ),
+        patch("app.routers.organization.admin_client") as mock_ctx,
+    ):
+        kc = MagicMock()
+        mock_ctx.return_value.__enter__ = MagicMock(return_value=kc)
+        mock_ctx.return_value.__exit__ = MagicMock(return_value=False)
+        kc.get.side_effect = lambda path, params=None: _make_kc_response(
+            200, [_kc_for(params["username"])]
+        )
+        r = await client.get("/v1/me/organization-contacts")
+
+    assert r.status_code == 200
+    assert r.json()["compliance_officer"]["username"] == "rita"
+    assert r.json()["organization_admin"]["username"] == "ivan"

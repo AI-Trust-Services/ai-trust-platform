@@ -2,7 +2,7 @@ import type {
   AISystem, ModelCard, ModelCardCreate, ModelCardPatch, Metric,
   Source, Dataset, MetricCreate, SourceCreate, DatasetCreate,
   DatasetPatch, ModelSystemResponse, PermissionsResponse,
-  UserSummary, ChatMessage,
+  DirectoryUser, ChatMessage,
   RegisterSystemInput, IndexedDocument, AssessmentRow,
   ComplianceAssessment, AuditEventListResponse,
   AssessmentState, QuestionState, QuestionComment,
@@ -323,32 +323,9 @@ export const api = {
 
   myPermissions: () => request<PermissionsResponse>("/me/permissions", {}, USERS_API_BASE),
 
-  getUsersByRole: (role: string) =>
-    request<UserSummary[]>(`/users/by-role?role=${encodeURIComponent(role)}`, {}, USERS_API_BASE),
-
-  getAllUsers: async (): Promise<Array<{ username: string; firstName: string; lastName: string; role: string }>> => {
-    const ROLES = [
-      "platform_administrator", "ai_engineer", "ai_compliance_officer",
-      "business_owner", "auditor", "executive",
-    ];
-    const lists = await Promise.all(
-      ROLES.map((role) =>
-        request<Array<{ username: string; firstName: string; lastName: string }>>(
-          `/users/by-role?role=${encodeURIComponent(role)}`,
-          {},
-          USERS_API_BASE,
-        )
-          .then((users) => users.map((u) => ({ ...u, role })))
-          .catch(() => [] as Array<{ username: string; firstName: string; lastName: string; role: string }>),
-      ),
-    );
-    const seen = new Set<string>();
-    return lists.flat().filter((u) => {
-      if (seen.has(u.username)) return false;
-      seen.add(u.username);
-      return true;
-    });
-  },
+  // Every user with the permissions their roles grant — built-in and custom roles
+  // alike (#387). Decide eligibility from `permissions`, never from a role name.
+  getAllUsers: () => request<DirectoryUser[]>("/users/directory", {}, USERS_API_BASE),
 
   // Full-manual supporting documents.
   uploadDocument: (systemId: string, file: File) => {

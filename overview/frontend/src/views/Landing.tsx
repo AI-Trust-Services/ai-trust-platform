@@ -24,17 +24,14 @@ import {
   MOCK_MY_SYSTEMS,
   MOCK_OPEN_TASKS,
 } from "../components/landing/mockLandingData";
-import ComplianceLanding, {
-  COMPLIANCE_OFFICER_ROLE,
-} from "./ComplianceLanding";
+import ComplianceLanding from "./ComplianceLanding";
 
 type LoadState = "loading" | "ready" | "error";
 
 export default function Landing() {
-  const { can } = usePermissions();
+  const { can, loading: permsLoading } = usePermissions();
   const canRegister = can("systems:write");
   const [firstName, setFirstName] = useState<string | null>(null);
-  const [roles, setRoles] = useState<string[] | null>(null);
   const [complianceOfficer, setComplianceOfficer] =
     useState<OrganizationContact | null>(null);
   const [organizationAdmin, setOrganizationAdmin] =
@@ -51,11 +48,9 @@ export default function Landing() {
       .me()
       .then((me) => {
         setFirstName(me.firstName || null);
-        setRoles(me.roles ?? []);
       })
       .catch(() => {
         setFirstName(null);
-        setRoles([]);
       });
   }, []);
 
@@ -72,12 +67,15 @@ export default function Landing() {
       });
   }, []);
 
-  const isComplianceOfficer = roles?.includes(COMPLIANCE_OFFICER_ROLE) ?? null;
+  // Branch on the permission, not the role name (#387): any role holding
+  // assessments:approve — built-in CO or a custom reviewer role — gets the
+  // review landing. Same gate as the "Organisation overview" nav node.
+  const isComplianceOfficer = permsLoading ? null : can("assessments:approve");
 
   // Pull the open-tasks + my-systems + assessments data up to Landing so we can
   // decide whether to render the two tables or the Hero curtain over mock
   // data. Compliance Officers have their own view that fetches a different
-  // slice, so we skip this once we know the role.
+  // slice, so we skip this once we know the permission.
   useEffect(() => {
     if (isComplianceOfficer !== false) return;
     Promise.all([
@@ -129,7 +127,7 @@ export default function Landing() {
     return filterContributorTasksForOwner(displayOpenTasks, ownedIds);
   }, [displayOpenTasks, displayMySystems]);
 
-  // Branch on role once we know it. Rendering nothing while loading avoids
+  // Branch once permissions have loaded. Rendering nothing while loading avoids
   // flashing the owner view at a CO (or vice versa) on slow networks. The
   // branch is placed AFTER all hooks so hook order stays stable across renders.
   if (isComplianceOfficer === null) {

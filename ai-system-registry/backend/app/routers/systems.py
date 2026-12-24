@@ -56,9 +56,18 @@ logger = get_logger(__name__)
 _USERS_BACKEND_URL = os.getenv("USERS_BACKEND_URL", "").rstrip("/")
 
 
+# Shared by the single-system (`_assert_valid_contributors`) and batch-import paths.
+INELIGIBLE_CONTRIBUTOR_MSG = (
+    "Users who approve risk classifications (compliance officers) cannot "
+    "be added as contributors"
+)
+
+
 async def _blocked_contributor_usernames() -> set[str]:
-    """Usernames ineligible as contributors — compliance officers (separation of
-    duties: they approve, they don't contribute).
+    """Usernames ineligible as contributors — everyone who holds `systems:approve`
+    (separation of duties: approvers issue the classification, they don't
+    contribute to it). Resolved by permission via the users backend, so a custom
+    role holding `systems:approve` is blocked too — never by role name (#387).
 
     Fail-open: returns an empty set when USERS_BACKEND_URL is unset or the users
     service is unreachable — the UI already enforces eligibility at selection time.
@@ -68,8 +77,8 @@ async def _blocked_contributor_usernames() -> set[str]:
     async with httpx.AsyncClient(timeout=3.0) as client:
         try:
             r = await client.get(
-                f"{_USERS_BACKEND_URL}/users/by-role",
-                params={"role": "ai_compliance_officer"},
+                f"{_USERS_BACKEND_URL}/users/by-permission",
+                params={"permission": SYSTEMS_APPROVE},
             )
             if not r.is_success:
                 return set()
@@ -82,7 +91,7 @@ async def _blocked_contributor_usernames() -> set[str]:
 
 
 async def _assert_valid_contributors(usernames: list[str]) -> None:
-    """Raise 422 if any username is a compliance officer (the only ineligible role)."""
+    """Raise 422 if any username holds `systems:approve` (approvers can't contribute)."""
     if not usernames:
         return
     blocked = await _blocked_contributor_usernames()
@@ -90,7 +99,7 @@ async def _assert_valid_contributors(usernames: list[str]) -> None:
     if ineligible:
         raise HTTPException(
             422,
-            f"Compliance officers cannot be added as contributors: {ineligible}",
+            f"{INELIGIBLE_CONTRIBUTOR_MSG}: {ineligible}",
         )
 
 

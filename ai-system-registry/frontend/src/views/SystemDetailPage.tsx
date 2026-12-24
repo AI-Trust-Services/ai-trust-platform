@@ -14,7 +14,8 @@ import { api, auditApi } from "../api/client";
 import { useToast, useModalControls } from "../App";
 import { fmtDate, fmtDateTime, LIFECYCLE_LABELS, SELECT_CLASS } from "../utils";
 import { isAssessmentComplete } from "../config/aiQuestionnaire";
-import type { AISystem, ComplianceAssessment, AuditEvent, IndexedDocument } from "../types";
+import type { AISystem, ComplianceAssessment, AuditEvent, DirectoryUser, IndexedDocument } from "../types";
+import { isEligibleContributor } from "../lib/contributors";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@ai-trust/ui";
 import { Button } from "@ai-trust/ui";
 import { Input } from "@ai-trust/ui";
@@ -165,7 +166,7 @@ function HistoryPanel({ systemId }: { systemId: string }) {
 
 // ── Roles Dialog ──────────────────────────────────────────────────────────────
 
-type AllUser = { username: string; firstName: string; lastName: string; role: string };
+type AllUser = DirectoryUser;
 
 function RolesDialog({
   open, system, allUsers, currentUsername, onClose, onSaved,
@@ -211,7 +212,7 @@ function RolesDialog({
   const showSuggestions = searchFocused || search.trim().length > 0;
   const suggestions = showSuggestions
     ? allUsers.filter(
-        (u) => u.role !== "ai_compliance_officer" &&
+        (u) => isEligibleContributor(u) &&
           !allMembers.includes(u.username) &&
           (!search.trim() ||
            u.username.toLowerCase().includes(search.toLowerCase()) ||
@@ -270,7 +271,7 @@ function RolesDialog({
   }
 
   const memberUsers = allMembers
-    .map((un) => allUsers.find((u) => u.username === un) ?? { username: un, firstName: "", lastName: "", role: "" });
+    .map((un) => allUsers.find((u) => u.username === un) ?? { username: un, firstName: "", lastName: "", permissions: [] });
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
@@ -1573,7 +1574,7 @@ export default function SystemDetailPage() {
       const allU: AllUser[] = [];
       for (const u of users) {
         map[u.username] = { firstName: u.firstName, lastName: u.lastName };
-        allU.push({ username: u.username, firstName: u.firstName, lastName: u.lastName, role: u.role });
+        allU.push(u);
       }
       setUserMap(map);
       setAllUsers(allU);
