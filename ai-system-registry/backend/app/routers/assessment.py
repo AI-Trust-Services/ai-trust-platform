@@ -1251,19 +1251,39 @@ async def save_answer(
             session.add(state)
         else:
             state.answer = body.answer or None
-            if new != prev:
+            if _norm_answer(new) != _norm_answer(prev):
                 # A genuine change: record when it happened (drives the mandatory-
                 # comment-on-change gate) and revert any prior confirmation (re-edit
-                # ⇒ Incomplete — including a revert back to the AI original).
+                # ⇒ Incomplete), UNLESS the user reverted back to the confirmed value
+                # (confirmed_answer), in which case the confirmation is restored.
                 # Rule C: if the answer was ALREADY confirmed, changing it voids the
                 # comment that justified that confirmation — require a fresh one before
                 # re-confirming. A change to a not-yet-confirmed answer carries no such
                 # debt (a comment made before the change still counts).
-                if state.confirmed_at is not None:
-                    state.needs_fresh_comment = True
-                state.answer_changed_at = change_ts
-                state.confirmed_at = None
-                state.confirmed_by = None
+                reverted_to_confirmed = (
+                    state.confirmed_answer is not None
+                    and _norm_answer(new) == _norm_answer(state.confirmed_answer)
+                )
+                if reverted_to_confirmed:
+                    # User undid their change back to the confirmed value — restore
+                    # the confirmation (confirmed_at/by were cleared by the earlier
+                    # change-away) and drop the stale gate flag, so a net-zero edit
+                    # does not demand a fresh comment. The reverting user re-owns the
+                    # confirmation.
+                    if not _changed_from_ai(state, new):
+                        state.confirmed_at = datetime.now(UTC)
+                        state.confirmed_by = user
+                        state.needs_fresh_comment = False
+                    else:
+                        state.confirmed_at = None
+                        state.confirmed_by = None
+                        state.needs_fresh_comment = True
+                else:
+                    if state.confirmed_at is not None:
+                        state.needs_fresh_comment = True
+                    state.answer_changed_at = change_ts
+                    state.confirmed_at = None
+                    state.confirmed_by = None
                 state.answer_source = (
                     "manual" if _changed_from_ai(state, new) else "ai_prefilled"
                 )
@@ -1342,6 +1362,7 @@ async def confirm_question(
 
         state.confirmed_at = datetime.now(UTC)
         state.confirmed_by = user
+        state.confirmed_answer = current
         # NB: needs_fresh_comment is NOT cleared here. It is a sticky "this answer has
         # been changed-after-confirmation" mode flag; once set, the gate keeps requiring
         # a comment at/after answer_changed_at, so deleting the fresh comment and trying
@@ -1419,6 +1440,7 @@ async def unconfirm_question(
             )
         state.confirmed_at = None
         state.confirmed_by = None
+        state.confirmed_answer = None
         await session.commit()
         return ConfirmResponse(question_key=question_key, confirmed=False)
 
