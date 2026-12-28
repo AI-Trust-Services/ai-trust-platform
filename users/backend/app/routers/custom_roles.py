@@ -69,19 +69,18 @@ def _validate_permissions(permissions: list[str]) -> None:
 
 
 async def _get_role_permissions(role_name: str) -> list[str]:
-    """Read current permission tuples for a role from OpenFGA."""
-    from openfga_sdk.models.read_request_tuple_key import ReadRequestTupleKey
+    """Read current permission tuples for a role from OpenFGA.
 
+    Reads every page: `_set_role_permissions` diffs against this, so a truncated
+    read would silently leave revoked permissions granted.
+    """
     target_user = f"{_role_object(role_name)}#member"
-    async with openfga_client.get_client() as client:
-        body = ReadRequestTupleKey(object=PLATFORM_OBJECT)
-        response = await client.read(body)
-        tuples = response.tuples or []
+    keys = await openfga_client.read_tuples(PLATFORM_OBJECT)
     relation_to_perm = {v: k for k, v in RELATION_BY_PERMISSION.items()}
     return [
-        relation_to_perm[t.key.relation]
-        for t in tuples
-        if t.key.user == target_user and t.key.relation in relation_to_perm
+        relation_to_perm[k.relation]
+        for k in keys
+        if k.user == target_user and k.relation in relation_to_perm
     ]
 
 
@@ -119,20 +118,15 @@ async def list_custom_roles(
             .all()
         )
 
-    # Fetch all platform:global tuples once and group by user to avoid N sequential reads.
-    from openfga_sdk.models.read_request_tuple_key import ReadRequestTupleKey
-
-    async with openfga_client.get_client() as client:
-        response = await client.read(ReadRequestTupleKey(object=PLATFORM_OBJECT))
-        all_tuples = response.tuples or []
+    # Fetch all platform:global tuples once (every page) and group by user to avoid
+    # N sequential reads.
+    all_keys = await openfga_client.read_tuples(PLATFORM_OBJECT)
 
     relation_to_perm = {v: k for k, v in RELATION_BY_PERMISSION.items()}
     perms_by_user: dict[str, list[str]] = {}
-    for t in all_tuples:
-        if t.key.relation in relation_to_perm:
-            perms_by_user.setdefault(t.key.user, []).append(
-                relation_to_perm[t.key.relation]
-            )
+    for k in all_keys:
+        if k.relation in relation_to_perm:
+            perms_by_user.setdefault(k.user, []).append(relation_to_perm[k.relation])
 
     result = []
     for row in rows:

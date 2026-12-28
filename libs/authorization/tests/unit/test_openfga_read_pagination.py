@@ -69,3 +69,17 @@ def test_read_permission_subjects_single_page_stops_without_token():
     assert len(fake.calls) == 1
     body = fake.calls[0][0]
     assert (body.relation, body.object) == ("can_write_systems", "platform:global")
+
+
+def test_read_tuples_without_relation_reads_whole_object_across_pages():
+    """read_tuples(obj) — no relation filter — is what custom_roles uses to read
+    every role→permission tuple on platform:global."""
+    fake = _FakeClient(
+        [_page(["role:a#member"], "tok-2"), _page(["role:b#member"], "")]
+    )
+    with patch.object(openfga_client, "get_client", return_value=fake):
+        keys = asyncio.run(openfga_client.read_tuples("platform:global"))
+
+    assert [k.user for k in keys] == ["role:a#member", "role:b#member"]
+    body = fake.calls[0][0]
+    assert (body.relation, body.object) == (None, "platform:global")
