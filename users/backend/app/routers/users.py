@@ -259,26 +259,35 @@ async def user_directory(
     names it includes users whose only role is a custom one. Callers decide
     eligibility from `permissions`, never from a role name.
     """
-    raw: list[dict] = []
-    with admin_client(current_realm()) as kc:
-        first = 0
-        while True:
-            resp = kc.get(
-                "/users",
-                params={
-                    "first": first,
-                    "max": _DIRECTORY_PAGE,
-                    "briefRepresentation": "true",
-                },
-            )
-            resp.raise_for_status()
-            page = resp.json()
-            raw.extend(page)
-            if len(page) < _DIRECTORY_PAGE:
-                break
-            first += _DIRECTORY_PAGE
+    # Resolve the realm on the event loop, where the tenant ContextVar is set,
+    # then page through Keycloak in a worker thread: admin_client() is a sync
+    # httpx client and this endpoint is hit on ordinary page loads.
+    realm = current_realm()
 
-    perms = await permissions_by_user()
+    def _fetch_all() -> list[dict]:
+        raw: list[dict] = []
+        with admin_client(realm) as kc:
+            first = 0
+            while True:
+                resp = kc.get(
+                    "/users",
+                    params={
+                        "first": first,
+                        "max": _DIRECTORY_PAGE,
+                        "briefRepresentation": "true",
+                    },
+                )
+                resp.raise_for_status()
+                page = resp.json()
+                raw.extend(page)
+                if len(page) < _DIRECTORY_PAGE:
+                    break
+                first += _DIRECTORY_PAGE
+        return raw
+
+    raw, perms = await asyncio.gather(
+        asyncio.to_thread(_fetch_all), permissions_by_user()
+    )
     order = {p: i for i, p in enumerate(ALL_PERMISSIONS)}
     return [
         DirectoryUser(
