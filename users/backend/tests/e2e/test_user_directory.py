@@ -35,6 +35,10 @@ async def _subjects_with_custom_reviewer(relation: str, obj: str) -> list[str]:
         return ["role:ai_compliance_officer#member", _CUSTOM_REVIEWER]
     if relation == "can_read_systems":
         return ["role:ai_engineer#member", "role:reviewer#member"]
+    if relation == "can_write_systems":
+        return ["role:ai_engineer#member", "role:reviewer#member"]
+    if relation == "can_manage_iam":
+        return ["role:platform_administrator#member"]
     return []
 
 
@@ -43,6 +47,7 @@ async def _members(role_obj: str) -> list[str]:
         "role:ai_compliance_officer": ["user:carol"],
         "role:reviewer": ["user:rita"],
         "role:ai_engineer": ["user:eve"],
+        "role:platform_administrator": ["user:carol"],
     }.get(role_obj, [])
 
 
@@ -130,9 +135,10 @@ async def test_directory_lists_all_users_with_their_permissions(
     by_name = {u["username"]: u for u in r.json()}
     assert set(by_name) == {"carol", "rita", "eve", "newbie"}
     assert by_name["carol"]["permissions"] == ["systems:approve"]
-    # ALL_PERMISSIONS order, union over the role's grants.
-    assert by_name["rita"]["permissions"] == ["systems:read", "systems:approve"]
-    assert by_name["eve"]["permissions"] == ["systems:read"]
+    # Only picker-relevant permissions (write, approve), in that order —
+    # systems:read / iam:manage are never exposed.
+    assert by_name["rita"]["permissions"] == ["systems:write", "systems:approve"]
+    assert by_name["eve"]["permissions"] == ["systems:write"]
     assert by_name["newbie"]["permissions"] == []
     assert by_name["rita"]["firstName"] == "Rita"
 

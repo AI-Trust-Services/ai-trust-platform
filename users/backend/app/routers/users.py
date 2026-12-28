@@ -25,6 +25,8 @@ from ai_trust_authorization.constants import (
     IAM_MANAGE,
     PLATFORM_OBJECT,
     RELATION_BY_PERMISSION,
+    SYSTEMS_APPROVE,
+    SYSTEMS_WRITE,
 )
 from ai_trust_persistence import SessionLocal
 from ai_trust_persistence.models.custom_role import CustomRole
@@ -246,18 +248,25 @@ async def users_by_permission(
 
 _DIRECTORY_PAGE = 200
 
+# The only permissions the directory exposes — exactly what the MFE pickers decide
+# on (registry `lib/contributors.isEligibleContributor`). The endpoint is readable
+# by anyone with `systems:read`, so it must not reveal e.g. who holds iam:manage.
+# Add a permission here only when a frontend needs to decide on it.
+_DIRECTORY_PERMISSIONS = [SYSTEMS_WRITE, SYSTEMS_APPROVE]
+
 
 @router.get("/directory", response_model=list[DirectoryUser])
 async def user_directory(
     _: str = Depends(require_permission("systems:read")),
 ):
-    """Every human user with the permissions their roles grant (#387).
+    """Every human user, with which picker-relevant permissions they hold (#387).
 
     Powers the name resolution + user pickers in the registry, compliance and
     overview MFEs. Unlike `GET /users` (iam:manage) this is readable by anyone
     with `systems:read`, and unlike looping `/by-role` over the built-in role
     names it includes users whose only role is a custom one. Callers decide
-    eligibility from `permissions`, never from a role name.
+    eligibility from `permissions`, never from a role name. `permissions` only
+    ever contains entries of `_DIRECTORY_PERMISSIONS`.
     """
     # Resolve the realm on the event loop, where the tenant ContextVar is set,
     # then page through Keycloak in a worker thread: admin_client() is a sync
@@ -286,9 +295,9 @@ async def user_directory(
         return raw
 
     raw, perms = await asyncio.gather(
-        asyncio.to_thread(_fetch_all), permissions_by_user()
+        asyncio.to_thread(_fetch_all), permissions_by_user(_DIRECTORY_PERMISSIONS)
     )
-    order = {p: i for i, p in enumerate(ALL_PERMISSIONS)}
+    order = {p: i for i, p in enumerate(_DIRECTORY_PERMISSIONS)}
     return [
         DirectoryUser(
             username=u["username"],

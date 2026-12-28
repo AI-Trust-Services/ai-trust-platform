@@ -38,13 +38,14 @@ async def users_with_permission(permission: str) -> set[str]:
     return holders
 
 
-async def permissions_by_user() -> dict[str, set[str]]:
-    """Map every role member to the full set of permissions their roles grant.
+async def permissions_by_user(permissions: list[str]) -> dict[str, set[str]]:
+    """Map every role member to which of `permissions` their roles grant.
 
-    One read per permission relation plus one per distinct role — independent of
-    the number of users.
+    Only the requested permissions are resolved — callers ask for exactly what
+    they decide on, so nothing else leaks. One read per requested permission plus
+    one per distinct role — independent of the number of users.
     """
-    relation_to_perm = {v: k for k, v in RELATION_BY_PERMISSION.items()}
+    relation_to_perm = {RELATION_BY_PERMISSION[p]: p for p in permissions}
     subject_lists = await asyncio.gather(
         *[
             openfga_client.read_permission_subjects(rel, PLATFORM_OBJECT)

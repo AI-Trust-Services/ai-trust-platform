@@ -78,5 +78,6 @@ class UserName(BaseModel):
 
 
 class DirectoryUser(UserName):
-    # Permission strings the user's roles grant (ALL_PERMISSIONS order).
+    # Picker-relevant permissions the user's roles grant — only entries of
+    # `routers.users._DIRECTORY_PERMISSIONS`, in that order.
     permissions: list[str] = []
