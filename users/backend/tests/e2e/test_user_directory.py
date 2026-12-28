@@ -154,3 +154,31 @@ async def test_directory_pages_through_keycloak(client: httpx.AsyncClient):
     assert r.status_code == 200
     assert len(r.json()) == users_router._DIRECTORY_PAGE + 1
     assert kc.get.call_count == 2
+
+
+async def test_internal_by_permission_returns_usernames_without_identity(
+    client: httpx.AsyncClient,
+):
+    """Service-to-service route for the registry's contributor check: no caller
+    identity needed, returns bare sorted usernames incl. custom-role holders."""
+    with (
+        patch(
+            "ai_trust_authorization.openfga_client.read_permission_subjects",
+            new=AsyncMock(side_effect=_subjects_with_custom_reviewer),
+        ),
+        patch(
+            "ai_trust_authorization.openfga_client.read_role_members",
+            new=AsyncMock(side_effect=_members),
+        ),
+    ):
+        r = await client.get("/internal/users/by-permission?permission=systems:approve")
+
+    assert r.status_code == 200
+    assert r.json() == ["carol", "rita"]
+
+
+async def test_internal_by_permission_rejects_unknown_permission(
+    client: httpx.AsyncClient,
+):
+    r = await client.get("/internal/users/by-permission?permission=systems:fly")
+    assert r.status_code == 422

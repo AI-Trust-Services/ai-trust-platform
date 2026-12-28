@@ -511,6 +511,19 @@ async def email_lookup(username: str = Body(..., embed=True)) -> dict:
     return {"email": users[0].get("email") or None}
 
 
+@internal_router.get("/users/by-permission", response_model=list[str])
+async def internal_users_by_permission(permission: str = Query(...)) -> list[str]:
+    """Usernames holding `permission` — service-to-service, no caller identity.
+
+    Used by the registry's server-side contributor check (`systems:approve`
+    holders are ineligible). Returns bare usernames: no Keycloak lookup is
+    needed, and stale OpenFGA tuples can only over-block, never under-block.
+    """
+    if permission not in ALL_PERMISSIONS:
+        raise HTTPException(422, f"Unknown permission '{permission}'.")
+    return sorted(await users_with_permission(permission))
+
+
 @internal_router.get("/stats")
 async def internal_stats() -> dict:
     """User and role counts for the admin dashboard — no auth, internal only."""

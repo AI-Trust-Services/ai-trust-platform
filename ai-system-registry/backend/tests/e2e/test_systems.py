@@ -655,7 +655,7 @@ async def test_intake_rejects_approver_as_contributor_by_permission(
         calls.append((url, params))
         return httpx.Response(
             200,
-            json=[{"username": "rita", "firstName": "Rita", "lastName": "R"}],
+            json=["rita"],
             request=httpx.Request("GET", url),
         )
 
@@ -671,5 +671,26 @@ async def test_intake_rejects_approver_as_contributor_by_permission(
     assert "rita" in r.json()["detail"]
     assert "alice" not in r.json()["detail"]
     assert calls == [
-        ("http://users/users/by-permission", {"permission": "systems:approve"})
+        ("http://users/internal/users/by-permission", {"permission": "systems:approve"})
     ]
+
+
+async def test_intake_contributor_check_fails_open_on_users_backend_error(
+    client: httpx.AsyncClient, monkeypatch
+):
+    """A failing approver lookup (e.g. 404 from a wrong route) must not block
+    registration — fail-open, the UI picker already filters approvers."""
+    from app.routers import systems as systems_router
+
+    async def _fake_get(self, url, params=None, **_kw):
+        return httpx.Response(404, json={}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(systems_router, "_USERS_BACKEND_URL", "http://users")
+    monkeypatch.setattr(httpx.AsyncClient, "get", _fake_get)
+
+    r = await client.post(
+        "/v1/intake",
+        json={"name": "Fail-open System", "contributors": ["rita"]},
+        headers=_HEADERS,
+    )
+    assert r.status_code == 201, r.text
