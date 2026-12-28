@@ -69,3 +69,15 @@ class OrganizationContact(BaseModel):
 class OrganizationContactsResponse(BaseModel):
     compliance_officer: Optional[OrganizationContact] = None
     organization_admin: Optional[OrganizationContact] = None
+
+
+class UserName(BaseModel):
+    username: str
+    firstName: str = ""
+    lastName: str = ""
+
+
+class DirectoryUser(UserName):
+    # Picker-relevant permissions the user's roles grant — only entries of
+    # `routers.users._DIRECTORY_PERMISSIONS`, in that order.
+    permissions: list[str] = []

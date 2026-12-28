@@ -8,15 +8,26 @@ from sqlalchemy import select, func as sa_func
 
 from app.keycloak import admin_client, current_realm
 from ai_trust_logging import get_logger
+from app.permission_holders import permissions_by_user, users_with_permission
 from app.schemas import (
+    DirectoryUser,
     InviteUserRequest,
     UpdateUserRequest,
     UserDetail,
+    UserName,
     UserSummary,
     UsersListResponse,
 )
 from ai_trust_authorization import openfga_client, require_permission
-from ai_trust_authorization.constants import BUILT_IN_ROLES
+from ai_trust_authorization.constants import (
+    ALL_PERMISSIONS,
+    BUILT_IN_ROLES,
+    IAM_MANAGE,
+    PLATFORM_OBJECT,
+    RELATION_BY_PERMISSION,
+    SYSTEMS_APPROVE,
+    SYSTEMS_WRITE,
+)
 from ai_trust_persistence import SessionLocal
 from ai_trust_persistence.models.custom_role import CustomRole
 from app.routers.custom_roles import _role_object
@@ -168,17 +179,11 @@ async def invite_user(
         return await _to_detail(user_resp.json())
 
 
-@router.get("/by-role", response_model=list[dict])
-async def users_by_role(
-    role: str = Query(...),
-    _: str = Depends(require_permission("systems:read")),
-):
-    members = await openfga_client.read_role_members(f"role:{role}")
-    usernames = [m.removeprefix("user:") for m in members]
-    if not usernames:
-        return []
+async def _lookup_names(usernames: list[str]) -> list[dict]:
+    """Resolve usernames to `{username, firstName, lastName}` via Keycloak.
 
-    results: list[dict] = []
+    Usernames with no Keycloak record (stale OpenFGA tuples) are skipped.
+    """
     sem = asyncio.Semaphore(10)
 
     async def _fetch(username: str) -> dict | None:
@@ -199,14 +204,110 @@ async def users_by_role(
                     "lastName": u.get("lastName", ""),
                 }
             except Exception:
-                logger.warning(
-                    "user.by_role_fetch_failed", extra={"username": username}
-                )
+                logger.warning("user.name_lookup_failed", extra={"username": username})
                 return None
 
     fetched = await asyncio.gather(*[_fetch(u) for u in usernames])
-    results = [r for r in fetched if r is not None]
-    return results
+    return [r for r in fetched if r is not None]
+
+
+@router.get("/by-role", response_model=list[dict])
+async def users_by_role(
+    role: str = Query(...),
+    _: str = Depends(require_permission("systems:read")),
+):
+    """Members of one role by name — display/seeding/tooling only.
+
+    No platform code calls this any more (#387): to answer "who may do X" use
+    `/by-permission`, and for name resolution or pickers use `/directory`.
+    """
+    members = await openfga_client.read_role_members(f"role:{role}")
+    usernames = [m.removeprefix("user:") for m in members]
+    if not usernames:
+        return []
+    return await _lookup_names(usernames)
+
+
+@router.get("/by-permission", response_model=list[UserName])
+async def users_by_permission(
+    permission: str = Query(...),
+    _: str = Depends(require_permission("systems:read")),
+):
+    """Users holding `permission` through any role, built-in or custom (#387).
+
+    Use this instead of `/by-role` whenever the question is "who may do X" —
+    a role name says nothing about custom roles.
+    """
+    if permission not in ALL_PERMISSIONS:
+        raise HTTPException(422, f"Unknown permission '{permission}'.")
+    usernames = sorted(await users_with_permission(permission))
+    if not usernames:
+        return []
+    return await _lookup_names(usernames)
+
+
+_DIRECTORY_PAGE = 200
+
+# The only permissions the directory exposes — exactly what the MFE pickers decide
+# on (registry `lib/contributors.isEligibleContributor`). The endpoint is readable
+# by anyone with `systems:read`, so it must not reveal e.g. who holds iam:manage.
+# Add a permission here only when a frontend needs to decide on it.
+_DIRECTORY_PERMISSIONS = [SYSTEMS_WRITE, SYSTEMS_APPROVE]
+
+
+@router.get("/directory", response_model=list[DirectoryUser])
+async def user_directory(
+    _: str = Depends(require_permission("systems:read")),
+):
+    """Every human user, with which picker-relevant permissions they hold (#387).
+
+    Powers the name resolution + user pickers in the registry, compliance and
+    overview MFEs. Unlike `GET /users` (iam:manage) this is readable by anyone
+    with `systems:read`, and unlike looping `/by-role` over the built-in role
+    names it includes users whose only role is a custom one. Callers decide
+    eligibility from `permissions`, never from a role name. `permissions` only
+    ever contains entries of `_DIRECTORY_PERMISSIONS`.
+    """
+    # Resolve the realm on the event loop, where the tenant ContextVar is set,
+    # then page through Keycloak in a worker thread: admin_client() is a sync
+    # httpx client and this endpoint is hit on ordinary page loads.
+    realm = current_realm()
+
+    def _fetch_all() -> list[dict]:
+        raw: list[dict] = []
+        with admin_client(realm) as kc:
+            first = 0
+            while True:
+                resp = kc.get(
+                    "/users",
+                    params={
+                        "first": first,
+                        "max": _DIRECTORY_PAGE,
+                        "briefRepresentation": "true",
+                    },
+                )
+                resp.raise_for_status()
+                page = resp.json()
+                raw.extend(page)
+                if len(page) < _DIRECTORY_PAGE:
+                    break
+                first += _DIRECTORY_PAGE
+        return raw
+
+    raw, perms = await asyncio.gather(
+        asyncio.to_thread(_fetch_all), permissions_by_user(_DIRECTORY_PERMISSIONS)
+    )
+    order = {p: i for i, p in enumerate(_DIRECTORY_PERMISSIONS)}
+    return [
+        DirectoryUser(
+            username=u["username"],
+            firstName=u.get("firstName", ""),
+            lastName=u.get("lastName", ""),
+            permissions=sorted(perms.get(u["username"], set()), key=order.__getitem__),
+        )
+        for u in raw
+        if u.get("username") and not u["username"].startswith("service-account-")
+    ]
 
 
 @router.get("/{user_id}", response_model=UserDetail)
@@ -304,6 +405,42 @@ def delete_user(user_id: str, _: str = Depends(require_permission("iam:manage"))
         resp.raise_for_status()
 
 
+async def _assert_not_last_iam_manager(
+    username: str, new_role: str | None, removed_role: str | None = None
+) -> None:
+    """409 if the change would leave nobody holding `iam:manage` (IAM lockout).
+
+    Keyed off the permission, not the `platform_administrator` role name (#387):
+    a custom role holding `iam:manage` counts as an administrator, and a built-in
+    role that loses `iam:manage` does not.
+
+    - assign (`new_role` set): the user's current roles are replaced, so they
+      keep `iam:manage` only if `new_role` grants it.
+    - remove (`removed_role` set): the user loses `iam:manage` only if the
+      removed role was what granted it (single-role invariant).
+    """
+    iam_role_subjects = set(
+        await openfga_client.read_permission_subjects(
+            RELATION_BY_PERMISSION[IAM_MANAGE], PLATFORM_OBJECT
+        )
+    )
+
+    def _grants_iam(role: str) -> bool:
+        return f"{_role_object(role)}#member" in iam_role_subjects
+
+    if new_role is not None and _grants_iam(new_role):
+        return
+    if removed_role is not None and not _grants_iam(removed_role):
+        return
+    holders = await users_with_permission(IAM_MANAGE)
+    if holders == {username}:
+        raise HTTPException(
+            409,
+            "Cannot remove IAM access from the last administrator "
+            "(the only user holding iam:manage).",
+        )
+
+
 @router.post("/{user_id}/roles/{role_name}", response_model=UserDetail)
 async def assign_role(
     user_id: str, role_name: str, _: str = Depends(require_permission("iam:manage"))
@@ -324,15 +461,8 @@ async def assign_role(
 
     existing_fga_roles = await openfga_client.read_user_roles(f"user:{username}")
 
-    if (
-        "role:platform_administrator" in existing_fga_roles
-        and role_name != "platform_administrator"
-    ):
-        pa_members = await openfga_client.read_role_members(
-            "role:platform_administrator"
-        )
-        if len(pa_members) <= 1:
-            raise HTTPException(409, "Cannot reassign the last platform administrator.")
+    # Single-role invariant: the user's existing roles are all replaced below.
+    await _assert_not_last_iam_manager(username, role_name)
 
     for role_obj in existing_fga_roles:
         await openfga_client.delete_tuple(f"user:{username}", "member", role_obj)
@@ -362,6 +492,12 @@ async def remove_role(
     if not username:
         raise HTTPException(500, "Keycloak returned a user without a username.")
 
+    # Removing a role the user doesn't hold changes nothing, so it can't lock
+    # anyone out — only guard a real removal.
+    existing_fga_roles = await openfga_client.read_user_roles(f"user:{username}")
+    if _role_object(role_name) in existing_fga_roles:
+        await _assert_not_last_iam_manager(username, None, removed_role=role_name)
+
     await openfga_client.delete_tuple(
         f"user:{username}", "member", _role_object(role_name)
     )
@@ -382,6 +518,19 @@ async def email_lookup(username: str = Body(..., embed=True)) -> dict:
     if not users:
         return {"email": None}
     return {"email": users[0].get("email") or None}
+
+
+@internal_router.get("/users/by-permission", response_model=list[str])
+async def internal_users_by_permission(permission: str = Query(...)) -> list[str]:
+    """Usernames holding `permission` — service-to-service, no caller identity.
+
+    Used by the registry's server-side contributor check (`systems:approve`
+    holders are ineligible). Returns bare usernames: no Keycloak lookup is
+    needed, and stale OpenFGA tuples can only over-block, never under-block.
+    """
+    if permission not in ALL_PERMISSIONS:
+        raise HTTPException(422, f"Unknown permission '{permission}'.")
+    return sorted(await users_with_permission(permission))
 
 
 @internal_router.get("/stats")

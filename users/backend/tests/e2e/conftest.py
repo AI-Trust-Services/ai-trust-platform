@@ -80,10 +80,22 @@ def _make_kc_response(
 @pytest.fixture(scope="session", autouse=True)
 def patch_openfga():
     """Replace OpenFGA check/write/delete/list_relations with no-ops for all tests."""
-    from ai_trust_authorization.constants import BUILT_IN_ROLES
+    from ai_trust_authorization.constants import (
+        BUILT_IN_ROLES,
+        RELATION_BY_PERMISSION,
+        ROLE_PERMISSIONS,
+    )
 
     async def _is_valid_role_stub(role_name: str) -> bool:
         return role_name in BUILT_IN_ROLES
+
+    async def _permission_subjects_stub(relation: str, obj: str) -> list[str]:
+        # The provisioned model: each built-in role's permissions as role#member grants.
+        return [
+            f"role:{role}#member"
+            for role, perms in ROLE_PERMISSIONS.items()
+            if any(RELATION_BY_PERMISSION[p] == relation for p in perms)
+        ]
 
     with (
         patch(
@@ -103,6 +115,10 @@ def patch_openfga():
         patch(
             "ai_trust_authorization.openfga_client.read_role_members",
             new=AsyncMock(return_value=[]),
+        ),
+        patch(
+            "ai_trust_authorization.openfga_client.read_permission_subjects",
+            new=AsyncMock(side_effect=_permission_subjects_stub),
         ),
         patch("app.routers.users._is_valid_role", new=_is_valid_role_stub),
         # _build_slug_map reads custom roles from Postgres; stub it so the list

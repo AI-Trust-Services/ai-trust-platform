@@ -4,7 +4,6 @@ import { Download } from "lucide-react";
 import { api, type MeResponse } from "../api/client";
 import { usePermissions } from "../hooks/usePermissions";
 import { Button } from "@ai-trust/ui";
-import { COMPLIANCE_OFFICER_ROLE } from "./ComplianceLanding";
 import RiskClassificationBreakdown from "../components/org-overview/RiskClassificationBreakdown";
 import SystemsByStatus from "../components/org-overview/SystemsByStatus";
 import RiskAcrossBusinessAreas from "../components/org-overview/RiskAcrossBusinessAreas";
@@ -39,12 +38,10 @@ export default function OrgOverview() {
   if (!can("assessments:approve")) return <Navigate to="/overview" replace />;
 
   const name = [me?.firstName, me?.lastName].filter(Boolean).join(" ").trim();
-  const isCO = (me?.roles ?? []).includes(COMPLIANCE_OFFICER_ROLE);
-  // The CO is the normal (built-in) viewer → Figma eyebrow "Compliance Officer · Name".
-  // A non-CO custom role holding assessments:approve falls back to its own name.
-  const eyebrow = isCO
-    ? `Compliance Officer${name ? ` · ${name}` : ""}`
-    : name || "Organisation overview";
+  // Everyone past the assessments:approve gate is a reviewer — the CO persona —
+  // whether via the built-in role or a custom one (#387), so the Figma eyebrow
+  // "Compliance Officer · Name" applies uniformly; no role-name lookup.
+  const eyebrow = `Compliance Officer${name ? ` · ${name}` : ""}`;
 
   return (
     <main className="min-h-screen bg-muted print:min-h-0 print:bg-white">

@@ -5,14 +5,12 @@ import { api } from "../api/client";
 import { useToast } from "../App";
 import { usePermissions } from "../hooks/usePermissions";
 import { SELECT_CLASS, LIFECYCLE_LABELS } from "../utils";
-import type { LifecycleKey } from "../types";
+import type { DirectoryUser, LifecycleKey } from "../types";
+import { isEligibleContributor } from "../lib/contributors";
 import { Input } from "@ai-trust/ui";
 import { Textarea } from "@ai-trust/ui";
 import { Label } from "@ai-trust/ui";
 import { Button } from "@ai-trust/ui";
-
-// Only AI engineers and business owners may be assigned as contributors.
-const CONTRIBUTOR_ROLES = ["ai_engineer", "business_owner"];
 
 // Mirrors the document-indexing service limits (document-indexing/backend). The
 // form restricts to the three formats named in the ticket; the service also
@@ -24,12 +22,7 @@ const MAX_SIZE = 50 * 1024 * 1024; // 50 MB
 const ALLOWED_EXT = ["pdf", "docx", "md"];
 const ACCEPT = ".pdf,.docx,.md";
 
-interface PlatformUser {
-  username: string;
-  firstName: string;
-  lastName: string;
-  role: string;
-}
+type PlatformUser = DirectoryUser;
 
 interface UploadItem {
   localId: string;
@@ -82,7 +75,7 @@ export default function RegisterSystem() {
 
   useEffect(() => {
     api.getAllUsers().catch(() => []).then((all) => {
-      setUsers(all.filter((u) => CONTRIBUTOR_ROLES.includes(u.role)));
+      setUsers(all.filter(isEligibleContributor));
     });
   }, []);
 

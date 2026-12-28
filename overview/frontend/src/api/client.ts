@@ -111,15 +111,6 @@ export interface UserSummary {
   lastName: string;
 }
 
-const USER_ROLES = [
-  "platform_administrator",
-  "ai_engineer",
-  "ai_compliance_officer",
-  "business_owner",
-  "auditor",
-  "executive",
-];
-
 export const api = {
   myPermissions: () =>
     request<{ permissions: string[] }>("/me/permissions", USERS_API_BASE),
@@ -160,20 +151,6 @@ export const api = {
     );
     return perChunk.flat();
   },
-  allUsers: async (): Promise<UserSummary[]> => {
-    const lists = await Promise.all(
-      USER_ROLES.map((role) =>
-        request<UserSummary[]>(
-          `/users/by-role?role=${encodeURIComponent(role)}`,
-          USERS_API_BASE,
-        ).catch(() => [] as UserSummary[]),
-      ),
-    );
-    const seen = new Set<string>();
-    return lists.flat().filter((u) => {
-      if (seen.has(u.username)) return false;
-      seen.add(u.username);
-      return true;
-    });
-  },
+  // Every user (built-in and custom roles alike, #387) — name resolution only.
+  allUsers: () => request<UserSummary[]>("/users/directory", USERS_API_BASE),
 };

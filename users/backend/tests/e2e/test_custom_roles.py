@@ -50,6 +50,7 @@ def _patch_openfga_client(tuples=None):
     client_mock.__aexit__ = AsyncMock(return_value=False)
     read_resp = MagicMock()
     read_resp.tuples = tuples
+    read_resp.continuation_token = None  # single page
     client_mock.read = AsyncMock(return_value=read_resp)
     return patch(
         "app.routers.custom_roles.openfga_client.get_client", return_value=client_mock
@@ -313,3 +314,94 @@ async def test_delete_custom_role_not_found(client: httpx.AsyncClient):
         r = await client.delete("/v1/iam/custom-roles/ROLE-MISSING")
 
     assert r.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# OpenFGA Read pagination — platform:global holds ~44 built-in tuples, so any
+# custom role pushes a full read past OpenFGA's 50-tuple page.
+# ---------------------------------------------------------------------------
+
+
+def _tuple(user: str, relation: str) -> MagicMock:
+    t = MagicMock()
+    t.key.user = user
+    t.key.relation = relation
+    return t
+
+
+def _patch_paged_openfga_client(*reads: list[list[MagicMock]]):
+    """One argument per full Read: its pages, chained by continuation tokens."""
+    responses = []
+    for pages in reads:
+        for i, tuples in enumerate(pages):
+            resp = MagicMock()
+            resp.tuples = tuples
+            resp.continuation_token = f"tok-{i + 1}" if i + 1 < len(pages) else ""
+            responses.append(resp)
+    client_mock = AsyncMock()
+    client_mock.__aenter__ = AsyncMock(return_value=client_mock)
+    client_mock.__aexit__ = AsyncMock(return_value=False)
+    client_mock.read = AsyncMock(side_effect=responses)
+    return patch(
+        "app.routers.custom_roles.openfga_client.get_client", return_value=client_mock
+    ), client_mock
+
+
+# 50 built-in-style tuples that fill the first page completely.
+_FULL_FIRST_PAGE = [
+    _tuple(f"role:builtin_{i}#member", "can_read_systems") for i in range(50)
+]
+
+
+async def test_list_custom_roles_reads_permissions_beyond_first_page(
+    client: httpx.AsyncClient,
+):
+    row = _db_row(name="Reviewer")
+    db_patch, _ = _patch_db([row])
+    fga_patch, fga = _patch_paged_openfga_client(
+        [_FULL_FIRST_PAGE, [_tuple("role:reviewer#member", "can_approve_systems")]]
+    )
+    with db_patch, fga_patch:
+        r = await client.get("/v1/iam/custom-roles")
+
+    assert r.status_code == 200
+    assert r.json()[0]["permissions"] == ["systems:approve"]
+    assert fga.read.await_count == 2
+
+
+async def test_update_revokes_permission_whose_tuple_is_beyond_first_page(
+    client: httpx.AsyncClient,
+):
+    """The bug: a revoked permission on page 2 was never seen, so never deleted —
+    the role silently kept it."""
+    row = _db_row(name="Reviewer")
+    db_patch, session = _patch_db([])
+    result_mock = MagicMock()
+    result_mock.scalar_one_or_none.return_value = row
+    session.execute = AsyncMock(return_value=result_mock)
+
+    second_page = [
+        _tuple("role:reviewer#member", "can_read_systems"),
+        _tuple("role:reviewer#member", "can_approve_systems"),
+    ]
+    # _set_role_permissions reads once (before), the response re-reads once (after).
+    fga_patch, _ = _patch_paged_openfga_client(
+        [_FULL_FIRST_PAGE, second_page], [_FULL_FIRST_PAGE, second_page[:1]]
+    )
+    delete_tuple = AsyncMock()
+    with (
+        db_patch,
+        fga_patch,
+        patch("app.routers.custom_roles.openfga_client.delete_tuple", new=delete_tuple),
+        patch("app.routers.custom_roles.openfga_client.write_tuple", new=AsyncMock()),
+    ):
+        r = await client.put(
+            "/v1/iam/custom-roles/ROLE-ABCD1234",
+            json={"permissions": ["systems:read"]},
+        )
+
+    assert r.status_code == 200
+    delete_tuple.assert_awaited_once_with(
+        "role:reviewer#member", "can_approve_systems", "platform:global"
+    )
+    assert r.json()["permissions"] == ["systems:read"]

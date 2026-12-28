@@ -6,9 +6,11 @@ import asyncio
 
 from fastapi import APIRouter, Depends
 
-from ai_trust_authorization import get_current_user, openfga_client
+from ai_trust_authorization import get_current_user
+from ai_trust_authorization.constants import ASSESSMENTS_APPROVE, IAM_MANAGE
 from ai_trust_logging import get_logger
 from app.keycloak import admin_client, current_realm
+from app.permission_holders import users_with_permission
 from app.schemas import OrganizationContact, OrganizationContactsResponse
 
 router = APIRouter(tags=["organization"])
@@ -16,7 +18,7 @@ logger = get_logger(__name__)
 
 
 async def _fetch_one(
-    username: str, role_name: str, realm: str
+    username: str, permission: str, realm: str
 ) -> OrganizationContact | None:
     def _fetch() -> dict | None:
         try:
@@ -28,7 +30,7 @@ async def _fetch_one(
         except Exception:
             logger.warning(
                 "organization.contact_fetch_failed",
-                extra={"role": role_name, "username": username},
+                extra={"permission": permission, "username": username},
             )
             return None
 
@@ -43,18 +45,18 @@ async def _fetch_one(
     )
 
 
-async def _first_contact_for_role(
-    role_name: str, realm: str
+async def _first_contact_with_permission(
+    permission: str, realm: str
 ) -> OrganizationContact | None:
-    """Return the alphabetically-first Keycloak-valid member of role_name, or None.
+    """Return the alphabetically-first Keycloak-valid holder of `permission`.
 
-    All members are looked up in parallel so stale OpenFGA tuples (users deleted
-    from Keycloak but not from OpenFGA) don't cause O(N) sequential latency.
+    Resolved by permission, not role name (#387), so a custom role holding it
+    counts. All holders are looked up in parallel so stale OpenFGA tuples (users
+    deleted from Keycloak but not from OpenFGA) don't cause O(N) sequential latency.
     """
-    members = await openfga_client.read_role_members(f"role:{role_name}")
-    usernames = sorted(m.removeprefix("user:") for m in members)
+    usernames = sorted(await users_with_permission(permission))
     results = await asyncio.gather(
-        *[_fetch_one(u, role_name, realm) for u in usernames]
+        *[_fetch_one(u, permission, realm) for u in usernames]
     )
     return next((r for r in results if r), None)
 
@@ -65,8 +67,10 @@ async def my_organization_contacts(
 ) -> OrganizationContactsResponse:
     realm = current_realm()
     co, admin = await asyncio.gather(
-        _first_contact_for_role("ai_compliance_officer", realm),
-        _first_contact_for_role("platform_administrator", realm),
+        # The reviewer contact: whoever may approve assessments (same gate as the
+        # overview CO landing); the admin contact: whoever manages IAM.
+        _first_contact_with_permission(ASSESSMENTS_APPROVE, realm),
+        _first_contact_with_permission(IAM_MANAGE, realm),
     )
     return OrganizationContactsResponse(
         compliance_officer=co,

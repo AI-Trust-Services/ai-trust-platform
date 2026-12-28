@@ -88,6 +88,3 @@ export default function ComplianceLanding({
     </main>
   );
 }
-
-/** Keycloak role name for the Compliance Officer — single source of truth. */
-export const COMPLIANCE_OFFICER_ROLE = "ai_compliance_officer";

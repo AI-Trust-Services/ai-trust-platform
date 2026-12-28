@@ -1,8 +1,7 @@
 const API_BASE = import.meta.env.VITE_REGISTRY_API_BASE;
-const USERS_API_BASE = import.meta.env.VITE_USERS_API_BASE;
 
-async function request<T>(path: string, options: RequestInit = {}, base: string = API_BASE): Promise<T> {
-  const res = await fetch(`${base}${path}`, options);
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, options);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || `HTTP ${res.status}`);
@@ -19,7 +18,7 @@ function json(body: unknown): RequestInit {
 // flow-agnostic workflow utilities the compliance MFE still uses — recording
 // assignees/intended-purpose at assessment creation (`assignWorkflow`) and
 // resetting a system's workflow state when an in-progress assessment is deleted
-// (`resetWorkflow`) — plus user lookups for the create modal.
+// (`resetWorkflow`).
 export const registryClient = {
   assignWorkflow: (
     systemId: string,
@@ -42,28 +41,4 @@ export const registryClient = {
     request<unknown>(`/systems/${encodeURIComponent(systemId)}/assessment/start-new`, {
       method: "POST",
     }),
-
-  getAllUsers: async (): Promise<Array<{ username: string; firstName: string; lastName: string; role: string }>> => {
-    const ROLES = [
-      "platform_administrator", "ai_engineer", "ai_compliance_officer",
-      "business_owner", "auditor", "executive",
-    ];
-    const lists = await Promise.all(
-      ROLES.map((role) =>
-        request<Array<{ username: string; firstName: string; lastName: string }>>(
-          `/users/by-role?role=${encodeURIComponent(role)}`,
-          {},
-          USERS_API_BASE,
-        )
-          .then((users) => users.map((u) => ({ ...u, role })))
-          .catch(() => [] as Array<{ username: string; firstName: string; lastName: string; role: string }>),
-      ),
-    );
-    const seen = new Set<string>();
-    return lists.flat().filter((u) => {
-      if (seen.has(u.username)) return false;
-      seen.add(u.username);
-      return true;
-    });
-  },
 };

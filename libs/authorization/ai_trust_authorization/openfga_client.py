@@ -119,14 +119,48 @@ async def delete_tuple(user: str, relation: str, obj: str) -> None:
             raise
 
 
-async def read_role_members(role_object: str) -> list[str]:
-    """Return the user IDs (e.g. 'user:alice') that are members of a role object."""
+async def read_tuples(obj: str, relation: str | None = None) -> list:
+    """Return every tuple key on `obj` (optionally only `relation`), following
+    continuation tokens.
+
+    OpenFGA's Read API is paginated (server default page size 50) — reading only
+    the first page silently truncates large result sets. `platform:global` alone
+    carries ~44 built-in role→permission tuples, so any custom role pushes a full
+    read past one page. Each returned key has `.user`, `.relation`, `.object`.
+    """
     from openfga_sdk.models.read_request_tuple_key import ReadRequestTupleKey
 
+    keys: list = []
+    token: str | None = None
     async with get_client() as client:
-        body = ReadRequestTupleKey(relation="member", object=role_object)
-        response = await client.read(body)
-        return [t.key.user for t in (response.tuples or [])]
+        while True:
+            options = {"continuation_token": token} if token else {}
+            response = await client.read(
+                ReadRequestTupleKey(relation=relation, object=obj), options
+            )
+            keys.extend(t.key for t in (response.tuples or []))
+            token = response.continuation_token or None
+            if not token:
+                return keys
+
+
+async def _read_users(relation: str, obj: str) -> list[str]:
+    """Return every tuple user for (relation, obj), across all Read pages."""
+    return [k.user for k in await read_tuples(obj, relation)]
+
+
+async def read_role_members(role_object: str) -> list[str]:
+    """Return the user IDs (e.g. 'user:alice') that are members of a role object."""
+    return await _read_users("member", role_object)
+
+
+async def read_permission_subjects(relation: str, obj: str) -> list[str]:
+    """Return the subjects granted `relation` on `obj` directly by a tuple.
+
+    Subjects are either users (`user:alice`) or role usersets (`role:x#member`).
+    Used to resolve "who holds permission X" without hardcoding role names.
+    """
+    return await _read_users(relation, obj)
 
 
 async def read_user_roles(user: str) -> list[str]:

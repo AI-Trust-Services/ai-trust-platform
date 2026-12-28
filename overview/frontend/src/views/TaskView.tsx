@@ -20,7 +20,7 @@ import {
   deriveOwnerTasks,
   filterContributorTasksForOwner,
 } from "../components/landing/ownerTasks";
-import { COMPLIANCE_OFFICER_ROLE } from "./ComplianceLanding";
+import { usePermissions } from "../hooks/usePermissions";
 
 type LoadState = "loading" | "ready" | "error";
 type SortDir = "asc" | "desc";
@@ -31,26 +31,16 @@ type SortDir = "asc" | "desc";
  * Role-aware, mirroring the per-role split of the Overview landing: owners (and
  * contributors) get their open-task table, while a Compliance Officer gets the
  * same "Ready for review" queue they see on their landing. The branch sits in a
- * thin wrapper that only resolves the role, so each inner view keeps a stable
+ * thin wrapper that only resolves the permission, so each inner view keeps a stable
  * hook order and only fetches the slice it needs.
  */
 export default function TaskView() {
-  const [isComplianceOfficer, setIsComplianceOfficer] = useState<
-    boolean | null
-  >(null);
+  // Branch on the permission, not the role name (#387) — same gate as the
+  // Landing's CO variant.
+  const { can, loading } = usePermissions();
+  const isComplianceOfficer = loading ? null : can("assessments:approve");
 
-  useEffect(() => {
-    api
-      .me()
-      .then((me) =>
-        setIsComplianceOfficer(
-          (me.roles ?? []).includes(COMPLIANCE_OFFICER_ROLE),
-        ),
-      )
-      .catch(() => setIsComplianceOfficer(false));
-  }, []);
-
-  // Hold a blank placeholder until the role resolves so we never flash the
+  // Hold a blank placeholder until permissions resolve so we never flash the
   // owner view at a CO (or vice versa) on slow networks.
   if (isComplianceOfficer === null) {
     return <main className="min-h-screen bg-[#f6f7fb]" />;
