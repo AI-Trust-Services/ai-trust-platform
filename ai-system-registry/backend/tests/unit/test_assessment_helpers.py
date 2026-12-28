@@ -211,3 +211,11 @@ def test_has_confirmable_answer_rejects_mixed_none_of_the_above():
     assert f('["NOT_APPLICABLE"]') is True
     assert f('["Defense"]') is True
     assert f('["Defense","NOT_APPLICABLE"]') is False
+
+
+def test_clearing_a_prefilled_multiselect_is_not_a_change_requiring_a_comment():
+    # #388: user changes/removes the selection so the answer is empty again; an empty
+    # answer must not count as "changed from AI" (which gates Confirm on a comment).
+    st = _qstate('["BIOMETRICS"]', "high")
+    assert assessment._changed_from_ai(st, "[]") is False
+    assert assessment._changed_from_ai(st, "") is False

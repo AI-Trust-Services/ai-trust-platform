@@ -3217,3 +3217,52 @@ async def test_open_emits_assessment_created_audit_event(client: httpx.AsyncClie
         "POST /assessment/open must emit an assessment.created AuditEvent"
     )
     assert row.ai_system_id == system_id
+
+
+@pytest.mark.asyncio
+async def test_clearing_multiselect_selection_does_not_require_change_comment(
+    client: httpx.AsyncClient,
+):
+    """#388: select something in a MULTISELECT question, then remove the selection so
+    the answer is empty. An empty answer is not a "changed AI answer" — /state must
+    not flag it as changed_from_ai (answer_source "manual"), otherwise the UI keeps
+    saying "You changed the answer — add a comment explaining the change"."""
+    from ai_trust_persistence.database import SessionLocal
+    from ai_trust_persistence.models.question_state import QuestionState
+    from sqlalchemy import select
+
+    system_id = await _create_system(client)
+    state = await _open_with_concrete(client, system_id)
+    qkey = "Scope_2"  # MULTISELECT, ungated by Scope_1=YES
+    async with SessionLocal() as session:
+        qs = (
+            await session.execute(
+                select(QuestionState).where(
+                    QuestionState.assessment_id == state["assessment_id"],
+                    QuestionState.question_key == qkey,
+                )
+            )
+        ).scalar_one()
+        qs.answer = '["NOT_APPLICABLE"]'
+        qs.ai_original_answer = '["NOT_APPLICABLE"]'
+        qs.confidence = "high"
+        await session.commit()
+
+    # User selects something, then removes the selection (UI serialises to "[]").
+    for ans in ('["Defense"]', "[]"):
+        r = await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+            json={"answer": ans},
+            headers=_hdr(_OWNER),
+        )
+        assert r.status_code == 200, r.text
+
+    st = (
+        await client.get(
+            f"/v1/systems/{system_id}/assessment/state", headers=_hdr(_OWNER)
+        )
+    ).json()
+    q = next(x for x in st["questions"] if x["question_key"] == qkey)
+    assert q["answer_source"] != "manual", (
+        "empty answer is flagged as a change from the AI answer -> UI asks for a comment"
+    )

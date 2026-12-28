@@ -424,8 +424,15 @@ def _changed_from_ai(state: QuestionState, new_answer: str) -> bool:
     ``confidence is None`` is the AI declining to answer (null / CONFLICT /
     NOT_ENOUGH_INFORMATION): there is no answer to have "changed", so manual
     input is free of the warning and comment requirement. A concrete band
-    (high/medium/low) keeps the existing behaviour."""
+    (high/medium/low) keeps the existing behaviour.
+
+    An EMPTY new answer ("", or a MULTISELECT cleared to "[]") is likewise not a
+    change: nothing is being asserted in place of the AI's answer, and confirming an
+    empty answer is rejected anyway — so a comment requirement would be misleading
+    (#388)."""
     if state.confidence is None or not (state.ai_original_answer or "").strip():
+        return False
+    if not _norm_answer(new_answer):
         return False
     return _norm_answer(new_answer) != _norm_answer(state.ai_original_answer)
 
