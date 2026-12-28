@@ -472,10 +472,7 @@ export default function QuestionView() {
   const coHasOwnComment = comments.some(
     (c) => c.author_username === currentUser && Date.parse(c.created_at) >= coStampMs,
   );
-  // #554 — a stamped question (changed after the CO confirmed it) needs a fresh
-  // comment even when reverted to the owner's answer. Mirrors the /issue gate.
-  const coCommentRequired =
-    coReviewMode && (coChanged || !!coChangeStamp) && !coHasOwnComment;
+  // (`coCommentRequired` is defined below, after `coHasAnswer` — it depends on it.)
   // #498 / #532 — whether an answer value is "real" (not a sentinel or empty).
   // "Not enough information" / "Conflict" / empty are not real answers — the user
   // must pick something before confirming, otherwise a confirm persists nothing
@@ -502,6 +499,13 @@ export default function QuestionView() {
     : isPredefined(def)
       ? _isRealPredefined(coValue[0])
       : _isRealVal(answer.trim() || null);
+  // #554 — a stamped question (changed after the CO confirmed it) needs a fresh
+  // comment even when reverted to the owner's answer. Mirrors the /issue gate.
+  // #388 — never while the CO's answer is empty: there is nothing to justify yet, the
+  // Confirm button is already blocked by "Select an answer", and the comment hint would
+  // contradict it. The requirement returns as soon as a real answer is picked.
+  const coCommentRequired =
+    coReviewMode && coHasAnswer && (coChanged || !!coChangeStamp) && !coHasOwnComment;
   // #532 — owner equivalent: same per-type rules applied to the owner's live answer.
   const ownerHasAnswer = isMultiselect(def)
     ? selectedMulti.some(_isRealMultiOpt)
@@ -509,8 +513,10 @@ export default function QuestionView() {
       ? _isRealPredefined(answer)
       : _isRealVal(answer.trim() || null);
   // The CONFIRM gate: must be editable, have a real answer, and (if changed from AI)
-  // a qualifying comment recorded after the change.
-  const commentRequired = changedFromAi || needsFreshComment;
+  // a qualifying comment recorded after the change. #388 — the comment requirement
+  // (and its hint) only applies once there is an answer; an empty answer shows only
+  // "Select an answer before confirming".
+  const commentRequired = (changedFromAi || needsFreshComment) && ownerHasAnswer;
   const confirmDisabled =
     busy || !canEdit || !ownerHasAnswer || (commentRequired && !hasQualifyingComment);
   // Per-option provenance markers (CO review mode): literal "AI" / "Owner" pills (not

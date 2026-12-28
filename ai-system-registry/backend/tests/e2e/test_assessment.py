@@ -3217,3 +3217,51 @@ async def test_open_emits_assessment_created_audit_event(client: httpx.AsyncClie
         "POST /assessment/open must emit an assessment.created AuditEvent"
     )
     assert row.ai_system_id == system_id
+
+
+@pytest.mark.asyncio
+async def test_confirm_rejects_cleared_multiselect_with_valid_answer_error(
+    client: httpx.AsyncClient,
+):
+    """#388: a MULTISELECT whose selection was removed (UI serialises to "[]") cannot be
+    confirmed. The backend rejects it with the "valid answer" 422 BEFORE the comment gate
+    runs, so it never asks for a change comment on an empty answer — the UI must not
+    either (QuestionView hides the comment hint until a real answer is chosen)."""
+    from ai_trust_persistence.database import SessionLocal
+    from ai_trust_persistence.models.question_state import QuestionState
+    from sqlalchemy import select
+
+    system_id = await _create_system(client)
+    state = await _open_with_concrete(client, system_id)
+    qkey = "Scope_2"  # MULTISELECT, ungated by Scope_1=YES
+    async with SessionLocal() as session:
+        qs = (
+            await session.execute(
+                select(QuestionState).where(
+                    QuestionState.assessment_id == state["assessment_id"],
+                    QuestionState.question_key == qkey,
+                )
+            )
+        ).scalar_one()
+        qs.answer = '["NOT_APPLICABLE"]'
+        qs.ai_original_answer = '["NOT_APPLICABLE"]'
+        qs.confidence = "high"
+        await session.commit()
+
+    # User selects something, then removes the selection (UI serialises to "[]").
+    for ans in ('["Defense"]', "[]"):
+        r = await client.post(
+            f"/v1/systems/{system_id}/assessment/questions/{qkey}/answer",
+            json={"answer": ans},
+            headers=_hdr(_OWNER),
+        )
+        assert r.status_code == 200, r.text
+
+    r = await client.post(
+        f"/v1/systems/{system_id}/assessment/questions/{qkey}/confirm",
+        headers=_hdr(_OWNER),
+    )
+    assert r.status_code == 422, r.text
+    assert "valid answer" in r.text, (
+        "empty answer must fail on the 'valid answer' gate, not the comment gate"
+    )
