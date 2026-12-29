@@ -10,7 +10,7 @@ from __future__ import annotations
 import httpx
 
 # Minimum business questionnaire answers that satisfy the approval gate.
-# Keys map to REQUIRED_BUSINESS in ai-system-registry/backend/app/questionnaire_required.py.
+# Keys map to REQUIRED_BUSINESS in ai-model-registry/backend/app/questionnaire_required.py.
 # All placed in questionnaire_answers; "department" / "use_case" also have dedicated system
 # columns but the approval check accepts answers from either location.
 BUSINESS_ANSWERS: dict[str, str] = {

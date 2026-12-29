@@ -155,7 +155,7 @@ export interface TracesResponse {
 }
 
 // Read the backend base URL from a build-time env var (per repo convention —
-// alerts / ai-system-registry do the same). Defaults to the relative "/v1"
+// alerts / ai-model-registry do the same). Defaults to the relative "/v1"
 // so the deliberate proxy setup keeps working out of the box: Vite proxies it
 // in dev, nginx proxies it in prod. Override VITE_DTA_API_BASE only when the
 // platform is deployed behind a path prefix or a proxy that doesn't preserve

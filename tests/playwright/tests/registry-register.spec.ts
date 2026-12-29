@@ -9,7 +9,7 @@ import { readRun } from "../src/run";
  * the flow never depends on Thalamus/LLM and lands as a `pending`-tier stub. The system name
  * carries the run suffix so the cleanup teardown can find and delete it.
  *
- * Form per ai-system-registry/frontend/src/views/RegisterSystem.tsx: the submit button is enabled
+ * Form per ai-model-registry/frontend/src/views/RegisterSystem.tsx: the submit button is enabled
  * only once name + intended purpose are non-empty; success shows a toast and redirects to the list.
  */
 test.use({ storageState: ENGINEER.storageState });

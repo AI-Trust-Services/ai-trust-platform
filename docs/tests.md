@@ -208,7 +208,7 @@ Legend: ✅ test covered · ⬜ test missing, functionality exists
 
 | Kind | Scenario | State |
 |---|---|---|
-| Smoke | Registry MFE mounts (heading "AI System Registry") + backend healthy | ✅ `tests/playwright/tests/smoke-engineer.spec.ts` |
+| Smoke | Registry MFE mounts (heading "AI Model Registry") + backend healthy | ✅ `tests/playwright/tests/smoke-engineer.spec.ts` |
 | Smoke | Compliance MFE mounts (heading "Assessments") + backend healthy | ✅ `tests/playwright/tests/smoke-engineer.spec.ts` |
 | Smoke | Audit MFE mounts (heading "Audit Trail") + backend healthy | ✅ `tests/playwright/tests/smoke-engineer.spec.ts` |
 | Smoke | Overview MFE mounts — landing zone (`#/overview`, "Hi <name>,") and dashboard (`#/dashboard`, heading "Compliance Overview") — + backend healthy | ✅ `tests/playwright/tests/smoke-engineer.spec.ts` |

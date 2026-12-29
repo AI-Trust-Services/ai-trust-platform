@@ -256,7 +256,7 @@ export default function RegisterSystem() {
       <div className="border-b border-border bg-card px-6 py-4">
         <nav className="mb-2 flex items-center gap-1.5 text-[13px] text-muted-foreground">
           <button className="hover:text-foreground" onClick={() => navigate("/systems")}>
-            AI Systems Registry
+            AI Model Registry
           </button>
           <span>›</span>
           <span className="font-medium text-foreground">Create new AI System</span>

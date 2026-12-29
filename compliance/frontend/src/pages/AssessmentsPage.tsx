@@ -184,7 +184,7 @@ export default function AssessmentsPage() {
       "registry.openAssessment",
       JSON.stringify({ systemId: a.ai_system_id }),
     );
-    LuigiClient.linkManager().navigate("/home/ai-system-registry");
+    LuigiClient.linkManager().navigate("/home/ai-model-registry");
   }
 
   async function act(fn: (id: string) => Promise<Assessment>, id: string, successMsg: string | ((r: Assessment) => string)) {
@@ -396,7 +396,7 @@ export default function AssessmentsPage() {
             return;
           }
           localStorage.setItem("registry.openAssessment", JSON.stringify({ systemId }));
-          LuigiClient.linkManager().navigate("/home/ai-system-registry");
+          LuigiClient.linkManager().navigate("/home/ai-model-registry");
         }}
       />
     </>

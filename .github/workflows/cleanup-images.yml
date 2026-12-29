@@ -20,7 +20,7 @@ jobs:
       matrix:
         image:
           - users-backend
-          - ai-system-registry-backend
+          - ai-model-registry-backend
           - monitoring-backend
           - overview-backend
           - alerts-backend
@@ -34,7 +34,7 @@ jobs:
           - keycloak-provision
           - shell
           - otel-rmq-bridge
-          - ai-system-registry-frontend
+          - ai-model-registry-frontend
           - monitoring-frontend
           - overview-frontend
           - alerts-frontend

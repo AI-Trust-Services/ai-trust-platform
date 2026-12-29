@@ -15,7 +15,7 @@ service principal (``EXTERNAL_API_SERVICE_PRINCIPAL``) so document-indexing's ow
 
 Single-tenant only: the bearer caller carries no tenant OIDC claim, so under
 ``TENANCY_MODE=jwt`` the tenant middleware fail-closes this whole surface with
-401 before any route here runs. That is by design — see ai-system-registry/CLAUDE.md.
+401 before any route here runs. That is by design — see ai-model-registry/CLAUDE.md.
 """
 
 from __future__ import annotations

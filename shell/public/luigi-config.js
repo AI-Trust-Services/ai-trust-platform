@@ -70,7 +70,7 @@ window.addEventListener("message", (e) => {
     "overview": ["systems:read", "systems:write", "assessments:read", "assessments:write", "assessments:approve", "evidence:read", "evidence:write", "evidence:approve", "monitoring:read", "alerts:read", "alerts:handle", "alerts:manage_rules", "audit:read"],
     "dashboard": ["assessments:approve"],
     "task-view": ["systems:read", "systems:write", "assessments:read", "assessments:write", "assessments:approve"],
-    "ai-system-registry": ["systems:read", "systems:write"],
+    "ai-model-registry": ["systems:read", "systems:write"],
     "model-catalog": ["systems:read", "systems:write"],
     // DTA has no dedicated permission — reuse monitoring:read (same audience).
     "decision-trace-analyzer": ["monitoring:read"],
@@ -116,11 +116,11 @@ window.addEventListener("message", (e) => {
         navigationContext: "dashboard",
       },
       {
-        pathSegment: "ai-system-registry",
-        label: "AI System Registry",
+        pathSegment: "ai-model-registry",
+        label: "AI Model Registry",
         icon: "database",
         viewUrl: "/registry/",
-        navigationContext: "ai-system-registry",
+        navigationContext: "ai-model-registry",
       },
       {
         pathSegment: "model-catalog",
@@ -289,7 +289,12 @@ window.addEventListener("message", (e) => {
     // Luigi's navigateTo sets location.hash verbatim, so the target MUST be an absolute path with
     // a leading slash ("/home/not-found") — without it the hash becomes "#home/not-found" and the
     // route never resolves.
-    pageNotFoundHandler: () => ({ redirectTo: "/home/not-found" }),
+    // The registry node was renamed from "ai-system-registry" to "ai-model-registry" (#459);
+    // old bookmarks / shared links are redirected to the new node instead of not-found.
+    pageNotFoundHandler: (wantedPath) =>
+      /^\/?home\/ai-system-registry(\/|$)/.test(wantedPath || "")
+        ? { redirectTo: "/home/ai-model-registry" }
+        : { redirectTo: "/home/not-found" },
   },
 
   settings: {

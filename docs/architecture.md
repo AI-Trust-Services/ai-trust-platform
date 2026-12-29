@@ -28,7 +28,7 @@ ai-trust-platform/
 │   │       └── tables.py         ← GEN_AI_SPANS table name + COLUMNS list
 │   └── logging/                  ← shared structured JSON logging package
 ├── shell/                        ← Luigi host (nginx + luigi-config.js); reverse proxy for all MFEs and APIs
-├── ai-system-registry/           ← EU AI Act registry component
+├── ai-model-registry/           ← EU AI Act registry component
 │   ├── frontend/                 ← React 19 + Vite SPA (nginx, internal port 80, served at /registry/)
 │   └── backend/                  ← FastAPI + SQLAlchemy async (internal port 8001, served at /api/registry/)
 ├── overview/                     ← Compliance overview MFE
@@ -105,7 +105,7 @@ flowchart TD
 
         subgraph Services["Services"]
             direction TB
-            Registry["AI System Registry"]
+            Registry["AI Model Registry"]
             Overview["Overview"]
             Monitoring["Monitoring"]
             Alerts["Alerts"]
@@ -165,8 +165,8 @@ The diagram below reflects the dependency chain enforced by Helm initContainers 
 flowchart TD
     PG["postgres\n(healthy)"]
     Migrate["db-migrate\nruns alembic upgrade head\nthen exits"]
-    Backend["ai-system-registry-backend\n(healthy)"]
-    Frontend["ai-system-registry-frontend\n(service_started)"]
+    Backend["ai-model-registry-backend\n(healthy)"]
+    Frontend["ai-model-registry-frontend\n(service_started)"]
     MonBackend["monitoring-backend\n(healthy)"]
     MonFrontend["monitoring-frontend\n(service_started)"]
     OvBackend["overview-backend\n(healthy)"]

@@ -10,7 +10,7 @@ COPY package.json package-lock.json ./
 COPY libs/react-hooks/package.json libs/react-hooks/
 COPY libs/ui/package.json libs/ui/
 COPY admin/frontend/package.json admin/frontend/
-COPY ai-system-registry/frontend/package.json ai-system-registry/frontend/
+COPY ai-model-registry/frontend/package.json ai-model-registry/frontend/
 COPY alerts/frontend/package.json alerts/frontend/
 COPY audit/frontend/package.json audit/frontend/
 COPY compliance/frontend/package.json compliance/frontend/
@@ -29,7 +29,7 @@ COPY libs/ui libs/ui
 COPY context/prompts/ai-questionnaire.json /app/context/prompts/ai-questionnaire.json
 
 # This frontend's source
-COPY ai-system-registry/frontend/ ai-system-registry/frontend/
+COPY ai-model-registry/frontend/ ai-model-registry/frontend/
 
 ARG VITE_REGISTRY_API_BASE
 ENV VITE_REGISTRY_API_BASE=$VITE_REGISTRY_API_BASE
@@ -41,8 +41,8 @@ ARG VITE_COMPLIANCE_API_BASE
 ENV VITE_COMPLIANCE_API_BASE=$VITE_COMPLIANCE_API_BASE
 ARG VITE_AUDIT_API_BASE
 ENV VITE_AUDIT_API_BASE=$VITE_AUDIT_API_BASE
-RUN npm -w ai-system-registry/frontend run build
+RUN npm -w ai-model-registry/frontend run build
 
 FROM nginx:alpine
-COPY ai-system-registry/frontend/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/ai-system-registry/frontend/dist /usr/share/nginx/html
+COPY ai-model-registry/frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/ai-model-registry/frontend/dist /usr/share/nginx/html

@@ -84,6 +84,6 @@ sequenceDiagram
 
 ## Where to look
 
-- Per-pipeline details (evidence allowlist, storage keys, config, stub mode, manual `curl` triggers): [`ai-system-registry/CLAUDE.md`](../ai-system-registry/CLAUDE.md).
-- Code: `ai-system-registry/backend/app/` — `questionnaire_pipeline.py`, `classification_pipeline.py`, `assessment_prefill_pipeline.py`, `llm/parsing.py`, `llm/validators.py`, `routers/assessment.py` (`_run_prefill_background`).
+- Per-pipeline details (evidence allowlist, storage keys, config, stub mode, manual `curl` triggers): [`ai-model-registry/CLAUDE.md`](../ai-model-registry/CLAUDE.md).
+- Code: `ai-model-registry/backend/app/` — `questionnaire_pipeline.py`, `classification_pipeline.py`, `assessment_prefill_pipeline.py`, `llm/parsing.py`, `llm/validators.py`, `routers/assessment.py` (`_run_prefill_background`).
 - Tests: `tests/unit/test_{questionnaire_pipeline,classification_pipeline,assessment_prefill_pipeline,validators,parsing}.py` and `tests/e2e/test_assessment.py` (parity + failure policy).

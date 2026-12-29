@@ -202,7 +202,7 @@ function OwnerRow({
 }) {
   function openSystem() {
     sessionStorage.setItem("lastSystemPath", `/systems/${task.system_id}`);
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
   // Both "Start" and "Continue" land in the registry's single-page assessment
   // app; its start page decides new-vs-continue. (Replaces the old compliance
@@ -212,7 +212,7 @@ function OwnerRow({
       "lastSystemPath",
       `/systems/${task.system_id}/assessment`,
     );
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
 
   const label =
@@ -307,9 +307,9 @@ function TaskRow({
   function openSystem() {
     // Hand off via sessionStorage.lastSystemPath — the registry MFE reads this
     // on Luigi init and navigates internally. Keeps the side-nav visible
-    // because Luigi stays on the top-level /home/ai-system-registry node.
+    // because Luigi stays on the top-level /home/ai-model-registry node.
     sessionStorage.setItem("lastSystemPath", `/systems/${group.system_id}`);
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
   // Jump the user into the registry's single-page assessment app (replaces the
   // old compliance questionnaire modal / assessment detail, removed in #358).
@@ -318,7 +318,7 @@ function TaskRow({
   const assessmentBase = `/systems/${group.system_id}/assessment`;
   function goToRegistry(path: string) {
     sessionStorage.setItem("lastSystemPath", path);
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
   function openQuestions() {
     if (group.is_review) {

@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="AI System Registry",
+    title="AI Model Registry",
     version="1.0.0",
     root_path=os.environ.get("ROOT_PATH", ""),
     lifespan=lifespan,

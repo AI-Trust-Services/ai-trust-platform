@@ -5,7 +5,7 @@ import { ENGINEER } from "../src/personas";
  * Regression suite for issue #511: browser back button should step through in-MFE
  * pages (system detail → systems list) rather than jumping directly to the landing page.
  *
- * The fix (useTopHistory + useLuigiInit in ai-system-registry/frontend/src/hooks/useLuigi.ts)
+ * The fix (useTopHistory + useLuigiInit in ai-model-registry/frontend/src/hooks/useLuigi.ts)
  * mirrors each React Router navigation into top-window history state so the browser back
  * button can reverse them one-by-one.
  *
@@ -66,7 +66,7 @@ async function createSystem(request: APIRequestContext, name: string): Promise<s
 
 async function goToSystemsList(page: Page) {
   await page.goto("/registry/#/systems");
-  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "AI Model Registry" })).toBeVisible({ timeout: 10_000 });
 }
 
 async function clickSystemInList(page: Page, name: string, systemId: string) {
@@ -141,7 +141,7 @@ test("back button steps through registry navigation hierarchy", async ({ page, r
     console.log("PASS: Back from assessment → system detail ✓");
   } else {
     expect(new URL(afterBack1).hash).toBe("#/systems");
-    await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "AI Model Registry" })).toBeVisible();
     console.log("PASS: Back from detail → systems list ✓");
   }
 
@@ -167,7 +167,7 @@ test("back button steps through registry navigation hierarchy", async ({ page, r
 // ─────────────────────────────────────────────────────────────────────────────
 test("sidebar click on registry lands on systems list (not last visited page)", async ({ page }) => {
   await page.goto("/registry/#/systems");
-  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AI Model Registry" })).toBeVisible();
 
   // Plant stale mfePath in top-window history — simulates a prior visit to a detail page.
   await page.evaluate(() => {
@@ -185,7 +185,7 @@ test("sidebar click on registry lands on systems list (not last visited page)", 
   const finalUrl = page.url();
   console.log("After fresh /registry/ navigation:", finalUrl);
   expect(finalUrl).not.toContain("SYS-FAKE12");
-  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "AI Model Registry" })).toBeVisible({ timeout: 10_000 });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -240,7 +240,7 @@ test("back from system detail returns to systems list", async ({ page, request }
   const back1 = await goBack(page);
   expect(back1).toContain("/registry/");
   expect(new URL(back1).hash).toBe("#/systems");
-  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AI Model Registry" })).toBeVisible();
   console.log("PASS: detail → systems list ✓");
 
   await request.delete(`/api/registry/v1/systems/${id}`);
@@ -361,7 +361,7 @@ test("back from register-new-system returns to systems list", async ({ page }) =
   console.log("After back from register:", back1);
   expect(back1).toContain("/registry/");
   expect(new URL(back1).hash).toBe("#/systems");
-  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AI Model Registry" })).toBeVisible();
   console.log("PASS: back from register-new → systems list ✓");
 });
 
@@ -450,7 +450,7 @@ test("fresh registry load with no mfePath lands on systems list", async ({ page 
   await page.waitForTimeout(400);
 
   console.log("After fresh /registry/ load:", page.url());
-  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "AI Model Registry" })).toBeVisible({ timeout: 10_000 });
   console.log("PASS: fresh load → systems list ✓");
 });
 
@@ -459,7 +459,7 @@ test("fresh registry load with no mfePath lands on systems list", async ({ page 
 // ─────────────────────────────────────────────────────────────────────────────
 test("stale mfePath in history state is cleared on fresh registry load", async ({ page }) => {
   await page.goto("/registry/#/systems");
-  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AI Model Registry" })).toBeVisible();
 
   await page.evaluate(() => {
     window.top!.history.pushState(
@@ -476,7 +476,7 @@ test("stale mfePath in history state is cleared on fresh registry load", async (
   const url = page.url();
   console.log("After fresh /registry/ with stale prior state:", url);
   expect(url).not.toContain("SYS-STALE999");
-  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "AI Model Registry" })).toBeVisible({ timeout: 10_000 });
   console.log("PASS: stale mfePath cleared on fresh load ✓");
 });
 
@@ -521,7 +521,7 @@ test("multi-step back traverses assessment → detail → systems list", async (
   console.log("Back #3 (detail → systems list):", back3);
   expect(back3).toContain("/registry/");
   expect(new URL(back3).hash).toBe("#/systems");
-  await expect(page.getByRole("heading", { name: "AI System Registry" })).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByRole("heading", { name: "AI Model Registry" })).toBeVisible({ timeout: 5_000 });
   console.log("PASS: multi-step back systems list ← detail ← assessment ← question ✓");
 
   await request.delete(`/api/registry/v1/systems/${id}`);

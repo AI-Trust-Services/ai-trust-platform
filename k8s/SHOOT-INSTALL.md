@@ -132,7 +132,7 @@ curl -sk --resolve <host>:443:$LB https://<host>/                       # 200/30
 curl -sk --resolve <host>:443:$LB https://<host>/keycloak/realms/ai-trust   # realm JSON
 ```
 Then in a browser: open `https://<host>/`, log in as `admin` — you should see the **full** navigation
-(Overview, AI System Registry, Monitoring, Decision Trace Analyzer, Alerts, Compliance, Role Management).
+(Overview, AI Model Registry, Monitoring, Decision Trace Analyzer, Alerts, Compliance, Role Management).
 `https://<host>/api/users/v1/me/permissions` returns the full permission set. `openfga-provision` seeds
 `APP_ADMIN_USERNAME` as `platform_administrator` automatically.
 

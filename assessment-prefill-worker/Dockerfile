@@ -10,7 +10,7 @@ COPY libs/authorization /app/libs/authorization
 
 # Copy the full registry backend so app.* is importable (single source of truth
 # for the prefill pipeline — no code duplication).
-COPY ai-system-registry/backend/ .
+COPY ai-model-registry/backend/ .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Externalized prompt templates required by assessment_catalogue.py at import time.

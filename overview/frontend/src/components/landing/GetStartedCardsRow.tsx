@@ -18,12 +18,12 @@ interface GetStartedCardsRowProps {
 export function GetStartedCardsRow({ canRegister }: GetStartedCardsRowProps) {
   function handleRegister() {
     sessionStorage.setItem("lastSystemPath", "/systems/new");
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
 
   function handleViewAll() {
     sessionStorage.setItem("lastSystemPath", "/systems");
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
 
   return (
@@ -137,7 +137,7 @@ function Star({ cx, cy, r }: { cx: number; cy: number; r: number }) {
 }
 
 // ─── Registry glyph (right card) ────────────────────────────────────────────
-// The AI System Registry's nav icon is the "database" glyph (shell
+// The AI Model Registry's nav icon is the "database" glyph (shell
 // luigi-config.js). Echo it here so the card reads as the shortcut into the
 // registry, large and faint in the top-right corner.
 function RegistryGlyph() {

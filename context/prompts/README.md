@@ -17,14 +17,14 @@ assembles and sends the model call.
 
 ## Who loads these
 
-`ai-system-registry/backend/app/llm/templates.py` resolves this directory, loads a template by id,
+`ai-model-registry/backend/app/llm/templates.py` resolves this directory, loads a template by id,
 and renders it. Callers use `render_template("<id>", <var>=...)` or `load_template("<id>")` directly.
 A missing template file or a missing required variable raises `PromptTemplateError` with an actionable
 message.
 
 The directory is resolved at runtime by walking up from the loader module to find `context/prompts/`,
 or from the `PROMPTS_DIR` env var if set. The Docker image bakes this directory in at
-`/app/context/prompts` (see `ai-system-registry/backend/Dockerfile`).
+`/app/context/prompts` (see `ai-model-registry/backend/Dockerfile`).
 
 ## Templates
 

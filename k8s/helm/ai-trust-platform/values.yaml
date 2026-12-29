@@ -1,6 +1,6 @@
 # Default values for any cluster. Service names are intentionally NOT prefixed
 # with the release name - shell/nginx.conf and every backend's env vars hardcode
-# plain docker-compose service names (e.g. "postgres", "ai-system-registry-backend")
+# plain docker-compose service names (e.g. "postgres", "ai-model-registry-backend")
 # and are baked into images at build time. Only ever install one release of
 # this chart per cluster.
 #
@@ -182,7 +182,7 @@ cogneeEval:
 #   also gets `envFrom: secretRef: ai-trust-env` for credentials (see components.yaml)
 # openfgaConfig: mount the openfga-config PVC read-only at /config
 components:
-  - name: ai-system-registry
+  - name: ai-model-registry
     backendPort: 8001
     rootPath: /api/registry
     extraEnv:

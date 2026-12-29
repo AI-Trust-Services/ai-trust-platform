@@ -40,7 +40,7 @@
 │  Routes /api/registry/, /api/compliance/, … → backend FastAPI services   │
 └──────────────────────────────────────────────────────────────────────────┘
          │
-         ├─── ai-system-registry (FastAPI, port 8001)
+         ├─── ai-model-registry (FastAPI, port 8001)
          ├─── compliance (FastAPI, port 8007)
          ├─── overview (FastAPI, port 8004)
          ├─── audit (FastAPI, port 8009)
@@ -121,7 +121,7 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 
 ## 2. Functional Modules
 
-### 2.1 AI System Registry (`ai-system-registry/`)
+### 2.1 AI Model Registry (`ai-model-registry/`)
 
 **Purpose:** Central catalogue of all AI systems. Owns registration, classification, and the AI-assisted registration workflow.
 
@@ -237,7 +237,7 @@ audit-flush-worker polls Postgres AuditEvent table (5 s interval)
 2. `document-indexing-worker` claims pending rows, parses with Docling, embeds via embedding-service (`intfloat/multilingual-e5-small`, 384-dim), writes `document_chunks` with `embedding vector(384)`, sets status `indexed`
 3. Retrieval: hybrid dense (pgvector cosine) + FTS (`websearch_to_tsquery`) fused with Reciprocal Rank Fusion (RRF)
 
-### 2.8 Compliance Advisor (`ai-system-registry/backend/app/advisor/`)
+### 2.8 Compliance Advisor (`ai-model-registry/backend/app/advisor/`)
 
 **Purpose:** A grounded EU AI Act chatbot embedded in the single-page assessment. Answers compliance questions with every answer grounded in cited sources.
 
@@ -727,7 +727,7 @@ The platform implements support for **Regulation (EU) 2024/1689**:
 
 ### 9.3 Deterministic classification
 
-The hierarchy solver (`ai-system-registry/backend/app/hierarchy_solver.py`) is a pure Python function with no I/O and no randomness. Given the same label confidences from the classification pipeline, it always produces the same tier:
+The hierarchy solver (`ai-model-registry/backend/app/hierarchy_solver.py`) is a pure Python function with no I/O and no randomness. Given the same label confidences from the classification pipeline, it always produces the same tier:
 
 - The EU AI Act risk tier is always reproducible from the pipeline-2 classification results stored in SeaweedFS.
 - Auditors can verify any classification by inspecting the stored questionnaire answers, pipeline outputs, and hierarchy-solver logic.

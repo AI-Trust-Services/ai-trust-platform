@@ -132,7 +132,7 @@ def _build_config_snapshot() -> dict[str, Any]:
         },
         "classification": {
             "id": "hierarchy_solver",
-            "source": "ai-system-registry/backend/app/hierarchy_solver.py",
+            "source": "ai-model-registry/backend/app/hierarchy_solver.py",
             "sha256": _sha256(hierarchy_solver_src),
         },
     }

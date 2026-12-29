@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { ENGINEER } from "../src/personas";
 
 /**
- * #552: on a system detail page, clicking "AI System Registry" in the shell side-nav must land on
+ * #552: on a system detail page, clicking "AI Model Registry" in the shell side-nav must land on
  * the systems list — not reload the same detail page.
  *
  * Root cause: re-clicking the already-active Luigi node pushes no history entry; Luigi drops the
@@ -19,7 +19,7 @@ import { ENGINEER } from "../src/personas";
 test.use({ storageState: ENGINEER.storageState });
 
 // Luigi derives a nav item's data-testid from `${pathSegment}_${label}` (lower-cased, no spaces).
-const REGISTRY_NAV = '[data-testid="ai-system-registry_aisystemregistry"]';
+const REGISTRY_NAV = '[data-testid="ai-model-registry_aimodelregistry"]';
 const OVERVIEW_NAV = '[data-testid="overview_overview"]';
 
 async function createSystem(request: APIRequestContext, name: string): Promise<string> {
@@ -40,9 +40,9 @@ function registryFrameUrl(page: Page): string {
 
 /** Open the registry through the shell and click into the given system's detail page. */
 async function openDetailViaShell(page: Page, name: string, id: string) {
-  await page.goto("/#/home/ai-system-registry");
+  await page.goto("/#/home/ai-model-registry");
   const frame = registryFrame(page);
-  await expect(frame.getByRole("heading", { name: "AI System Registry" })).toBeVisible({ timeout: 15_000 });
+  await expect(frame.getByRole("heading", { name: "AI Model Registry" })).toBeVisible({ timeout: 15_000 });
   await frame.getByText(name).first().click();
   await expect(frame.getByRole("heading", { name })).toBeVisible({ timeout: 10_000 });
   await expect.poll(() => registryFrameUrl(page)).toContain(`/systems/${id}`);
@@ -51,7 +51,7 @@ async function openDetailViaShell(page: Page, name: string, id: string) {
 /** The registry iframe shows the systems list and does not bounce back to the detail page. */
 async function expectSystemsList(page: Page, name: string, id: string) {
   const frame = registryFrame(page);
-  await expect(frame.getByRole("heading", { name: "AI System Registry" })).toBeVisible({ timeout: 15_000 });
+  await expect(frame.getByRole("heading", { name: "AI Model Registry" })).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => new URL(registryFrameUrl(page) || "about:blank").hash).toBe("#/systems");
   // A regressed restore would navigate to the detail page shortly after the list rendered.
   // Sample over a stability window and fail on the first bounce, instead of a single check

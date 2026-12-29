@@ -95,7 +95,7 @@ export function ReviewQueueTable({ rows, userMap }: ReviewQueueTableProps) {
       "lastSystemPath",
       `/systems/${row.system_id}/assessment`,
     );
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
 
   return (

@@ -18,7 +18,7 @@ export function HeroEmptyState({ canRegister }: HeroEmptyStateProps) {
     // Same sessionStorage trampoline the registry MFE reads on Luigi init.
     // Keeps the side-nav visible because Luigi stays on the top-level node.
     sessionStorage.setItem("lastSystemPath", "/systems/new");
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
 
   return (

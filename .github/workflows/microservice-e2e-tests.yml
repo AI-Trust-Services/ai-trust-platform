@@ -62,7 +62,7 @@ jobs:
         run: |
           COMPONENTS=(
             admin/backend
-            ai-system-registry/backend
+            ai-model-registry/backend
             alerts/backend
             audit/backend
             cognee-eval/backend

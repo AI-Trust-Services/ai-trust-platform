@@ -6,7 +6,7 @@ import * as LuigiClient from "@luigi-project/client";
 /**
  * Completes the Luigi iframe handshake. Loading the client is not enough —
  * Luigi keeps its "Loading…" spinner up until the MFE calls addInitListener,
- * so this must run once on mount. Mirrors the alerts / ai-system-registry MFEs
+ * so this must run once on mount. Mirrors the alerts / ai-model-registry MFEs
  * (imported from the npm package, not a CDN script).
  */
 export function useLuigiInit(onInit: (ctx: unknown) => void) {

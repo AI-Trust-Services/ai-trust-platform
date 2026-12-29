@@ -1664,7 +1664,7 @@ export default function SystemDetailPage() {
         >
           <Home className="size-3.5" />
           <ChevronLeft className="size-3 -mx-0.5" />
-          AI Systems Registry
+          AI Model Registry
         </button>
 
         <div className="flex flex-wrap items-start gap-4">
