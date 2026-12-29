@@ -1,4 +1,4 @@
-"""E2E tests for AI System Registry — in-process via ASGITransport against ai_trust_test DB."""
+"""E2E tests for AI Model Registry — in-process via ASGITransport against ai_trust_test DB."""
 
 from __future__ import annotations
 

@@ -20,7 +20,7 @@
  *   verbatim (zero visual change).
  * - `--danger` was the ONE token that had drifted (#ef4444 / #b91c1c / #dc2626
  *   across the MFEs). It is corrected here to the Figma ground truth.
- * - Ground truth: Figma "EU AI Act MVP PoC", AI System Registry screen
+ * - Ground truth: Figma "EU AI Act MVP PoC", AI Model Registry screen
  *   (node 149:5825), design variables read 2026-12-08. Light mode only — the
  *   `.dark` block is the existing code value set (Figma has no dark variant).
  *

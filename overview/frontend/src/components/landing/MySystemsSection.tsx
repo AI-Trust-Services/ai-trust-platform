@@ -114,9 +114,9 @@ function SystemRowView({
   function openSystem() {
     // Hand off via sessionStorage.lastSystemPath — the registry MFE reads this
     // on Luigi init and navigates internally. Keeps the side-nav visible
-    // because Luigi stays on the top-level /home/ai-system-registry node.
+    // because Luigi stays on the top-level /home/ai-model-registry node.
     sessionStorage.setItem("lastSystemPath", `/systems/${system.id}`);
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
   // Open the system's assessment in the registry single-page app (replaces the
   // old compliance assessment-detail handoff, removed in #358).
@@ -126,7 +126,7 @@ function SystemRowView({
       "lastSystemPath",
       `/systems/${system.id}/assessment`,
     );
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
 
   const team = teamMembers(system);
@@ -381,7 +381,7 @@ function EmptyState({ canRegister }: { canRegister: boolean }) {
     // Same sessionStorage trampoline the registry MFE reads on Luigi init.
     // Keeps the side-nav visible because Luigi stays on the top-level node.
     sessionStorage.setItem("lastSystemPath", "/systems/new");
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
   return (
     <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-6 py-12 text-center">

@@ -1,4 +1,4 @@
-"""Prefixed ID generation for the AI System Registry."""
+"""Prefixed ID generation for the AI Model Registry."""
 
 from __future__ import annotations
 

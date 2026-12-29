@@ -30,7 +30,7 @@ export function RecentSystemsPanel({ systems }: RecentSystemsPanelProps) {
 function RecentSystemCard({ system }: { system: RecentSystemRow }) {
   function openInRegistry() {
     sessionStorage.setItem("lastSystemPath", `/systems/${system.id}`);
-    navigateTo("/home/ai-system-registry", REGISTRY_URL);
+    navigateTo("/home/ai-model-registry", REGISTRY_URL);
   }
   return (
     <button

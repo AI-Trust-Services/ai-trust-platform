@@ -2,7 +2,7 @@
 
 Guidance for Claude Code (claude.ai/code) when working in this repository.
 
-> **Nested docs** — component- and service-specific detail lives in a `CLAUDE.md` next to that code (e.g. [compliance/CLAUDE.md](compliance/CLAUDE.md), [ai-system-registry/CLAUDE.md](ai-system-registry/CLAUDE.md)). Claude Code loads those automatically when you work on files in that directory. This root file keeps only cross-cutting guidance. When you add/change a component feature, update **that component's** `CLAUDE.md`; update this root file only for cross-cutting concerns (commands, conventions, auth, deployment, env vars).
+> **Nested docs** — component- and service-specific detail lives in a `CLAUDE.md` next to that code (e.g. [compliance/CLAUDE.md](compliance/CLAUDE.md), [ai-model-registry/CLAUDE.md](ai-model-registry/CLAUDE.md)). Claude Code loads those automatically when you work on files in that directory. This root file keeps only cross-cutting guidance. When you add/change a component feature, update **that component's** `CLAUDE.md`; update this root file only for cross-cutting concerns (commands, conventions, auth, deployment, env vars).
 
 ## Commands
 
@@ -226,7 +226,7 @@ Static HTML + `luigi-config.js` served by nginx (Luigi core from CDN). The shell
 - If a pod restarts and nginx returns 502, run `kubectl rollout restart deployment/shell -n ai-trust` to clear stale DNS.
 - **Sidebar** — `responsiveNavigation: "Fiori3"`, collapsed by default. Alerts is `hideFromNav: true`. "Sign out" links to `/oauth2/sign_out`.
 - **Re-clicking the active nav node** — Luigi pushes no history entry; it reloads the iframe via a `refreshRoute` message. `luigi-config.js` clears the top-window `mfePath` history state on `refreshRoute`, so the MFE lands on its root instead of restoring the deep page meant for back-button returns (#552).
-- **Not-found** — any route that doesn't map to a visible nav node (non-existent, or a permission-gated node filtered out of the tree) is handled by `routing.pageNotFoundHandler`, which redirects to a hidden `not-found` node rendering the static `shell/public/not-found.html` — never Luigi's raw "Could not map exact target node" error.
+- **Not-found** — any route that doesn't map to a visible nav node (non-existent, or a permission-gated node filtered out of the tree) is handled by `routing.pageNotFoundHandler`, which redirects to a hidden `not-found` node rendering the static `shell/public/not-found.html` — never Luigi's raw "Could not map exact target node" error. Exception: the pre-rename path `home/ai-system-registry` (#459) is redirected to `/home/ai-model-registry` so old bookmarks keep working.
 
 ## MVP scope — disabling services without removing code
 
@@ -266,9 +266,9 @@ When you add a new service, update all of these together — nothing enforces pa
 1. Create `new-component/frontend/` and `new-component/backend/`.
 2. Add `libs/persistence/ai_trust_persistence/models/your_model.py` and import it in `models/__init__.py`.
 3. Add a migration to `libs/persistence/migrations/versions/` and `alembic upgrade head`.
-4. Copy `ai-system-registry/backend/Dockerfile` (build context = repo root).
+4. Copy `ai-model-registry/backend/Dockerfile` (build context = repo root).
 5. Add needed libs to `requirements.txt`: `-e /app/libs/persistence`, `-e /app/libs/clickhouse`, `-e /app/libs/logging`.
-6. Add `healthcheck.py` (copy from ai-system-registry, update port).
+6. Add `healthcheck.py` (copy from ai-model-registry, update port).
 7. Add the service to the Helm chart with a `healthcheck` and appropriate initContainers. Do **not** expose ports outside the cluster.
 8. Add proxy routes to `shell/nginx.conf` (`/new-component/`, `/api/new-component/`).
 9. Add `base: "/new-component/"` to the frontend `vite.config.ts`.
@@ -276,10 +276,10 @@ When you add a new service, update all of these together — nothing enforces pa
 11. Add the Deployment+Service to the Helm chart — generic backend+frontend → entry in `components` in `values.yaml`; otherwise a new template file. Add image(s) to `build-and-load-images.sh`, `docker-bake.hcl` `group "default"`, and `.ocm/component-constructor.yaml`.
 12. Add a `new-component/CLAUDE.md` documenting its routes, data model, and conventions.
 
-### ai-system-registry/ (port 8001, `/api/registry/`)
-AI system registration and EU AI Act classification. LLM prompt wording is externalized to `context/prompts/*.md` (loaded by `ai-system-registry/backend/app/llm/templates.py`). Details → [ai-system-registry/CLAUDE.md](ai-system-registry/CLAUDE.md).
+### ai-model-registry/ (port 8001, `/api/registry/`)
+AI system registration and EU AI Act classification. LLM prompt wording is externalized to `context/prompts/*.md` (loaded by `ai-model-registry/backend/app/llm/templates.py`). Details → [ai-model-registry/CLAUDE.md](ai-model-registry/CLAUDE.md).
 
-**External read API** (`/v1/external/*`) — read-only, guarded by static bearer token (`EXTERNAL_API_TOKEN`; unset → 503). **Single-tenant only** — 401 in `jwt` mode. Details → [ai-system-registry/CLAUDE.md](ai-system-registry/CLAUDE.md).
+**External read API** (`/v1/external/*`) — read-only, guarded by static bearer token (`EXTERNAL_API_TOKEN`; unset → 503). **Single-tenant only** — 401 in `jwt` mode. Details → [ai-model-registry/CLAUDE.md](ai-model-registry/CLAUDE.md).
 
 **Model Cards** (`routers/model_cards.py`, IDs `MDL-`) — standalone model documentation, N:M-linked to AI systems. Full route list → [docs/model-cards-api.md](docs/model-cards-api.md).
 
@@ -323,10 +323,10 @@ See `.env.example` for the full list. Notable groups:
 - **Auth** — `KEYCLOAK_*`, `USERS_BACKEND_CLIENT_SECRET`, `APP_PUBLIC_URL`, `APP_ADMIN_*`, `OAUTH2_PROXY_COOKIE_SECRET` (exactly 16/24/32 chars).
 - **Object store (SeaweedFS S3)** — `OBJECT_STORE_ENDPOINT` (in-cluster uploads), `OBJECT_STORE_PUBLIC_ENDPOINT` (presigned URLs), `OBJECT_STORE_SECURE` (in-cluster TLS, normally `false`), `OBJECT_STORE_PUBLIC_SECURE` (presigned URL scheme — set `true` on Gardener where Traefik terminates TLS; falls back to `OBJECT_STORE_SECURE`), `OBJECT_STORE_REGION`.
 - **alerts** — `ALERT_POLL_INTERVAL` (10 dev, 60+ prod).
-- **external read API** — `EXTERNAL_API_TOKEN` (static bearer for `/api/registry/v1/external/*`; unset → 503), `EXTERNAL_API_SERVICE_PRINCIPAL` (default `svc-external-api`). Single-tenant only. Details → [ai-system-registry/CLAUDE.md](ai-system-registry/CLAUDE.md).
+- **external read API** — `EXTERNAL_API_TOKEN` (static bearer for `/api/registry/v1/external/*`; unset → 503), `EXTERNAL_API_SERVICE_PRINCIPAL` (default `svc-external-api`). Single-tenant only. Details → [ai-model-registry/CLAUDE.md](ai-model-registry/CLAUDE.md).
 - **admin SMTP** — `SMTP_*` seed `platform_settings` on first startup; DB value wins afterwards. The registry reads these vars **directly from env** for notifications — it does not read `platform_settings`, so Admin UI SMTP changes do not affect registry emails.
 - **registry LLM (Thalamus)** — `THALAMUS_BASE_URL` (unset or `"stub"` = offline stub), `THALAMUS_BEARER_TOKEN` (required with real URL), `THALAMUS_MODEL`, `THALAMUS_VISION_MODEL`; also `ASSIST_TURN_CAP`, `ASSIST_MAX_TEXT_LENGTH`, `QUESTIONNAIRE_MAX_TOKENS`. Thalamus is OpenAI-compatible and is the **platform-default inference backend** for both the registry and cognee-eval; switching models is a config-only change to `THALAMUS_MODEL` (no code change).
-- **Bring-your-own-LLM (issue #406)** — a tenant admin can override the platform default with a custom **OpenAI-compatible** endpoint, configured at runtime in the Admin UI (`/llm-provider`), not via env. Config lives in a single-row `llm_provider_config` table (`libs/persistence`, migration `0053`; per-tenant via schema-per-tenant). The registry resolves the provider **per unit of work** via `ai_trust_persistence.llm_config.resolve_llm_config` + `ai-system-registry/backend/app/llm/client.resolve_runtime_config` — precedence is **active BYO row > platform-default Thalamus env > stub**. A long-running assessment-prefill run resolves once and **pins** one provider across all its batches + the dossier; the compliance advisor resolves per chat turn. There is **no silent fallback** between providers on error — a failing active provider surfaces as a 502. Scope is the registry's three AI workflows (AI-assisted intake, assessment prefill/classification, compliance advisor); cognee-eval stays on the Thalamus default. Endpoints are validated against an SSRF guard (`validate_endpoint_url`: https-only, blocks loopback/private/link-local/metadata IPs). Admin owns the CRUD + Test Connection + activate/restore-default endpoints and audits every change — see [admin/CLAUDE.md](admin/CLAUDE.md); the resolved model + provider host is recorded in the assessment dossier for traceability.
+- **Bring-your-own-LLM (issue #406)** — a tenant admin can override the platform default with a custom **OpenAI-compatible** endpoint, configured at runtime in the Admin UI (`/llm-provider`), not via env. Config lives in a single-row `llm_provider_config` table (`libs/persistence`, migration `0053`; per-tenant via schema-per-tenant). The registry resolves the provider **per unit of work** via `ai_trust_persistence.llm_config.resolve_llm_config` + `ai-model-registry/backend/app/llm/client.resolve_runtime_config` — precedence is **active BYO row > platform-default Thalamus env > stub**. A long-running assessment-prefill run resolves once and **pins** one provider across all its batches + the dossier; the compliance advisor resolves per chat turn. There is **no silent fallback** between providers on error — a failing active provider surfaces as a 502. Scope is the registry's three AI workflows (AI-assisted intake, assessment prefill/classification, compliance advisor); cognee-eval stays on the Thalamus default. Endpoints are validated against an SSRF guard (`validate_endpoint_url`: https-only, blocks loopback/private/link-local/metadata IPs). Admin owns the CRUD + Test Connection + activate/restore-default endpoints and audits every change — see [admin/CLAUDE.md](admin/CLAUDE.md); the resolved model + provider host is recorded in the assessment dossier for traceability.
 - **Langfuse tracing** (optional) — `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` (blank = off). `LANGFUSE_TRACING_ENVIRONMENT` is auto-derived from the namespace — never set by hand.
 
 ## otel-pipeline/

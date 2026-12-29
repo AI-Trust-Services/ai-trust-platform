@@ -64,7 +64,7 @@ build() {
 
 # ── backends built from repo root (context .) ──
 build users-backend . users/backend/Dockerfile
-build ai-system-registry-backend . ai-system-registry/backend/Dockerfile
+build ai-model-registry-backend . ai-model-registry/backend/Dockerfile
 build monitoring-backend . monitoring/backend/Dockerfile
 build overview-backend . overview/backend/Dockerfile
 build alerts-backend . alerts/backend/Dockerfile
@@ -89,7 +89,7 @@ build shell ./shell ./shell/Dockerfile
 build otel-rmq-bridge ./otel-pipeline/rmq-bridge ./otel-pipeline/rmq-bridge/Dockerfile
 
 # ── frontends (Vite build args baked in) ──
-build ai-system-registry-frontend . ./ai-system-registry/frontend/Dockerfile \
+build ai-model-registry-frontend . ./ai-model-registry/frontend/Dockerfile \
   --build-arg "VITE_REGISTRY_API_BASE=${VITE_REGISTRY_API_BASE}" \
   --build-arg "VITE_INDEXING_API_BASE=${VITE_INDEXING_API_BASE:-/api/indexing/v1}" \
   --build-arg "VITE_COMPLIANCE_API_BASE=${VITE_COMPLIANCE_API_BASE:-/api/compliance/v1}" \

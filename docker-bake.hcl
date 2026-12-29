@@ -28,7 +28,7 @@ group "default" {
   # See the "MVP scope" section in the root CLAUDE.md.
   targets = [
     "users-backend",
-    "ai-system-registry-backend",
+    "ai-model-registry-backend",
     # "monitoring-backend",               # [MVP-off] GenAI-Observability
     "overview-backend",
     # "alerts-backend",                   # [MVP-off] GenAI-Observability
@@ -50,7 +50,7 @@ group "default" {
     "seaweedfs",
     "shell",
     # "otel-rmq-bridge",                  # [MVP-off] OTLP pipeline (needs RabbitMQ)
-    "ai-system-registry-frontend",
+    "ai-model-registry-frontend",
     # "monitoring-frontend",              # [MVP-off] GenAI-Observability
     "overview-frontend",
     # "alerts-frontend",                  # [MVP-off] GenAI-Observability
@@ -74,13 +74,13 @@ target "users-backend" {
   cache-to   = ["type=gha,mode=max,scope=users-backend"]
 }
 
-target "ai-system-registry-backend" {
+target "ai-model-registry-backend" {
   context    = "."
-  dockerfile = "ai-system-registry/backend/Dockerfile"
+  dockerfile = "ai-model-registry/backend/Dockerfile"
   platforms  = ["linux/amd64"]
-  tags       = [tag("ai-system-registry-backend")]
-  cache-from = ["type=gha,scope=ai-system-registry-backend"]
-  cache-to   = ["type=gha,mode=max,scope=ai-system-registry-backend"]
+  tags       = [tag("ai-model-registry-backend")]
+  cache-from = ["type=gha,scope=ai-model-registry-backend"]
+  cache-to   = ["type=gha,mode=max,scope=ai-model-registry-backend"]
 }
 
 target "monitoring-backend" {
@@ -276,11 +276,11 @@ target "otel-rmq-bridge" {
 
 # ── frontends: dockerfile is relative to context dir ──
 
-target "ai-system-registry-frontend" {
+target "ai-model-registry-frontend" {
   context    = "."
-  dockerfile = "ai-system-registry/frontend/Dockerfile"
+  dockerfile = "ai-model-registry/frontend/Dockerfile"
   platforms  = ["linux/amd64"]
-  tags       = [tag("ai-system-registry-frontend")]
+  tags       = [tag("ai-model-registry-frontend")]
   args = {
     VITE_REGISTRY_API_BASE   = VITE_REGISTRY_API_BASE
     VITE_USERS_API_BASE      = VITE_USERS_API_BASE
@@ -288,8 +288,8 @@ target "ai-system-registry-frontend" {
     VITE_COMPLIANCE_API_BASE = VITE_COMPLIANCE_API_BASE
     VITE_AUDIT_API_BASE      = VITE_AUDIT_API_BASE
   }
-  cache-from = ["type=gha,scope=ai-system-registry-frontend"]
-  cache-to   = ["type=gha,mode=max,scope=ai-system-registry-frontend"]
+  cache-from = ["type=gha,scope=ai-model-registry-frontend"]
+  cache-to   = ["type=gha,mode=max,scope=ai-model-registry-frontend"]
 }
 
 target "monitoring-frontend" {

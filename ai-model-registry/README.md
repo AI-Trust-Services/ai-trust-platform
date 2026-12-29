@@ -1,4 +1,4 @@
-# AI System Registry
+# AI Model Registry
 
 EU AI Act compliance registry — register AI systems, get automatic risk classification, and link model cards.
 
@@ -25,7 +25,7 @@ docker run -d --name pg -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres 
 ## Running tests
 
 ```bash
-cd ai-system-registry/backend
+cd ai-model-registry/backend
 make setup        # first time only — creates .venv and installs deps
 
 make test-unit    # pure unit tests, no Docker needed

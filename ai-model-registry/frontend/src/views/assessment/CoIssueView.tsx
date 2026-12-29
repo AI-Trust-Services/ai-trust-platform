@@ -21,7 +21,7 @@ const ISSUABLE: { value: string; label: string }[] = [
 ];
 
 // Org roles the CO may confirm/adjust (#498). Must mirror ISSUABLE_ROLES in the
-// backend schema (ai-system-registry/backend/app/schemas/assessment.py): exactly the
+// backend schema (ai-model-registry/backend/app/schemas/assessment.py): exactly the
 // roles the hierarchy solver emits (org_role_from_roles → provider/deployer/both) and
 // that the governance layer generates obligations for. importer/distributor/
 // authorised_representative are excluded — issuing one produces no obligation chain.

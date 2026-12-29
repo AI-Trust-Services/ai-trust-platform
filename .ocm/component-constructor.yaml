@@ -18,12 +18,12 @@ resources:
       type: ociArtifact
       imageReference: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ai-trust-platform/users-backend:${IMAGE_TAG}
 
-  - name: ai-system-registry-backend
+  - name: ai-model-registry-backend
     type: ociImage
     version: "${VERSION}"
     access:
       type: ociArtifact
-      imageReference: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ai-trust-platform/ai-system-registry-backend:${IMAGE_TAG}
+      imageReference: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ai-trust-platform/ai-model-registry-backend:${IMAGE_TAG}
 
   # [MVP-off] GenAI-Observability — image not built (see docker-bake.hcl); must stay out of OCM or `ocm add` fails to resolve its digest
   # - name: monitoring-backend
@@ -157,12 +157,12 @@ resources:
   #     type: ociArtifact
   #     imageReference: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ai-trust-platform/otel-rmq-bridge:${IMAGE_TAG}
 
-  - name: ai-system-registry-frontend
+  - name: ai-model-registry-frontend
     type: ociImage
     version: "${VERSION}"
     access:
       type: ociArtifact
-      imageReference: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ai-trust-platform/ai-system-registry-frontend:${IMAGE_TAG}
+      imageReference: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ai-trust-platform/ai-model-registry-frontend:${IMAGE_TAG}
 
   # [MVP-off] GenAI-Observability — image not built (see docker-bake.hcl); must stay out of OCM or `ocm add` fails to resolve its digest
   # - name: monitoring-frontend

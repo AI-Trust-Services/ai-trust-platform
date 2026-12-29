@@ -10,7 +10,7 @@ Tests verify behavior through public interfaces, not implementation details. A g
 **Good:** test through the public API, assert on observable outcomes.
 **Bad:** mock internal collaborators, test private methods, assert on call counts.
 
-Existing examples to follow: `ai-system-registry/backend/tests/test_schemas.py` and `ai-system-registry/backend/tests/unit/test_hierarchy_solver.py` — pure functions, public interface only, no mocks, parametrize for variations.
+Existing examples to follow: `ai-model-registry/backend/tests/test_schemas.py` and `ai-model-registry/backend/tests/unit/test_hierarchy_solver.py` — pure functions, public interface only, no mocks, parametrize for variations.
 
 ## Anti-Pattern: Horizontal Slicing
 
@@ -79,6 +79,6 @@ For FastAPI routes that hit the DB, use `pytest-anyio` with a real test DB, or e
 
 ## Running Tests
 ```bash
-cd ai-system-registry/backend
+cd ai-model-registry/backend
 ALLOWED_ORIGINS=http://localhost:3001 .venv/bin/pytest tests/ -v
 ```

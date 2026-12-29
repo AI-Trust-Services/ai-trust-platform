@@ -25,7 +25,7 @@
 
 The platform is built on two layers:
 
-- **Governance layer** — AI system registry, deterministic EU AI Act classification, structured assessments, obligation and requirement tracking, evidence lifecycle, immutable audit trail, and compliance posture dashboards.
+- **Governance layer** — AI model registry, deterministic EU AI Act classification, structured assessments, obligation and requirement tracking, evidence lifecycle, immutable audit trail, and compliance posture dashboards.
 - **Intelligence layer** — Three LLM pipelines for assessment prefill, a grounded Compliance Advisor chatbot backed by EU AI Act graph Q&A and hybrid RAG over your own documents, and an optional GenAI observability stack.
 
 ### Why AI Trust Platform
@@ -56,7 +56,7 @@ The platform is built on two layers:
 Browser
   └─ oauth2-proxy (OIDC, port 8080)
        └─ nginx shell (MFE orchestrator — React micro-frontends)
-            ├─ ai-system-registry  — registration, classification, LLM pipelines, Compliance Advisor
+            ├─ ai-model-registry  — registration, classification, LLM pipelines, Compliance Advisor
             ├─ compliance          — assessments, obligations, requirements, evidence
             ├─ overview            — compliance posture dashboard and landing page
             ├─ audit               — immutable audit trail query UI
@@ -77,7 +77,7 @@ See [docs/architecture.md](docs/architecture.md) for the full component map, Gen
 
 | Capability | Status |
 |---|---|
-| AI system registry, EU AI Act classification, AI-assisted registration | ✅ Enabled |
+| AI model registry, EU AI Act classification, AI-assisted registration | ✅ Enabled |
 | Compliance assessments, obligations, requirements, evidence lifecycle | ✅ Enabled |
 | LLM assessment prefill (questionnaire → classification → prefill) | ✅ Enabled |
 | Compliance Advisor (grounded EU AI Act chatbot) | ✅ Enabled |

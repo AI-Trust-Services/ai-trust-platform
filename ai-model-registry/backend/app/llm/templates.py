@@ -46,7 +46,7 @@ def _resolve_prompts_dir() -> Path:
     Precedence: the ``PROMPTS_DIR`` env var (used in prod/tests when the layout
     differs), else walk up from this file to find a ``context/prompts`` dir.
     This resolves both in Docker (``/app/context/prompts`` with WORKDIR
-    ``/app``) and in local/test runs from ``ai-system-registry/backend`` where
+    ``/app``) and in local/test runs from ``ai-model-registry/backend`` where
     the repo-root dir is ``../../context/prompts``.
     """
     override = os.environ.get("PROMPTS_DIR")

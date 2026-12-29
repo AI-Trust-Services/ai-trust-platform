@@ -10,7 +10,7 @@ COPY package.json package-lock.json ./
 COPY libs/react-hooks/package.json libs/react-hooks/
 COPY libs/ui/package.json libs/ui/
 COPY admin/frontend/package.json admin/frontend/
-COPY ai-system-registry/frontend/package.json ai-system-registry/frontend/
+COPY ai-model-registry/frontend/package.json ai-model-registry/frontend/
 COPY alerts/frontend/package.json alerts/frontend/
 COPY audit/frontend/package.json audit/frontend/
 COPY compliance/frontend/package.json compliance/frontend/

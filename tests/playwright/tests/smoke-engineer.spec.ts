@@ -6,12 +6,12 @@ import { COMPLIANCE_OFFICER, ENGINEER } from "../src/personas";
  *
  * MFEs are reached directly behind oauth2-proxy (no Luigi iframe needed). "Mounted" = the view's
  * stable heading is visible; "healthy" = the per-MFE red health banner ("Backend is unavailable…")
- * is absent. Headings/banners per ai-system-registry|compliance|audit|overview frontend App views.
+ * is absent. Headings/banners per ai-model-registry|compliance|audit|overview frontend App views.
  */
 test.use({ storageState: ENGINEER.storageState });
 
 const MFES = [
-  { name: "registry", url: "/registry/#/systems", heading: "AI System Registry" },
+  { name: "registry", url: "/registry/#/systems", heading: "AI Model Registry" },
   { name: "compliance", url: "/compliance/#/assessments", heading: "Assessments" },
   { name: "audit", url: "/audit/", heading: "Audit Trail" },
   // The overview MFE landing zone — personalised page accessible to all roles.

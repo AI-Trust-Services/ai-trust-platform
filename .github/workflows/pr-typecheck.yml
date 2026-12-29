@@ -22,7 +22,7 @@ jobs:
         run: |
           COMPONENTS=(
             admin/frontend
-            ai-system-registry/frontend
+            ai-model-registry/frontend
             alerts/frontend
             audit/frontend
             compliance/frontend

@@ -5,7 +5,7 @@
     "libs/react-hooks",
     "libs/ui",
     "admin/frontend",
-    "ai-system-registry/frontend",
+    "ai-model-registry/frontend",
     "alerts/frontend",
     "audit/frontend",
     "compliance/frontend",

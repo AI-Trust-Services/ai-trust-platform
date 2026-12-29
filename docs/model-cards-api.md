@@ -1,4 +1,4 @@
-# Model Cards API (ai-system-registry)
+# Model Cards API (ai-model-registry)
 
 > Moved out of the root [CLAUDE.md](../CLAUDE.md) to keep it under the 40k-char limit.
 
