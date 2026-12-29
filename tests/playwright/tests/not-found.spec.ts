@@ -63,3 +63,13 @@ test("the escape button leaves the not-found page", async ({ page }) => {
   await frame.getByRole("button", { name: "Go to Overview" }).click();
   await expect(page).not.toHaveURL(/#\/home\/not-found/);
 });
+
+test("pre-rename registry path redirects to the AI Model Registry", async ({ page }) => {
+  // #459: the registry nav node was renamed ai-system-registry → ai-model-registry. Old bookmarks
+  // must land on the renamed node (engineer holds systems:read), not the not-found page.
+  await page.goto("/#/home/ai-system-registry");
+  await expect(page).toHaveURL(/#\/home\/ai-model-registry/);
+  await expect(page).not.toHaveURL(/#\/home\/not-found/);
+  const frame = page.frameLocator('iframe[src*="/registry/"]');
+  await expect(frame.getByRole("heading", { name: "AI Model Registry" })).toBeVisible({ timeout: 15_000 });
+});

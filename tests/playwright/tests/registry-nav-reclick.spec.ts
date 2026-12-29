@@ -19,7 +19,7 @@ import { ENGINEER } from "../src/personas";
 test.use({ storageState: ENGINEER.storageState });
 
 // Luigi derives a nav item's data-testid from `${pathSegment}_${label}` (lower-cased, no spaces).
-const REGISTRY_NAV = '[data-testid="ai-model-registry_aisystemregistry"]';
+const REGISTRY_NAV = '[data-testid="ai-model-registry_aimodelregistry"]';
 const OVERVIEW_NAV = '[data-testid="overview_overview"]';
 
 async function createSystem(request: APIRequestContext, name: string): Promise<string> {
