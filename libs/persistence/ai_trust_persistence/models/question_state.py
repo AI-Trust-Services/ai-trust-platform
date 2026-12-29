@@ -74,6 +74,10 @@ class QuestionState(Base):
     # answer; never cleared — a qualifying comment at/after answer_changed_at satisfies
     # the gate without unsetting this flag. null ⇒ False.
     needs_fresh_comment: Mapped[bool | None] = mapped_column(nullable=True)
+    # The answer VALUE frozen at the moment of confirmation. Lets save_answer detect a
+    # revert back to the confirmed state and restore the confirmation automatically
+    # (clearing the stale needs_fresh_comment gate). null ⇒ never confirmed.
+    confirmed_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # "ai_prefilled" until the owner/contributor changes the value → "manual".
     answer_source: Mapped[str] = mapped_column(String(20), default="ai_prefilled")
